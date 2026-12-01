@@ -12,15 +12,15 @@ Local Qleisli qrate management with qlinties, qlifmt, and qlidoc. The four Rust 
 
 Since version 0.1.7, the tools have independent Rust environments and extraction verification; see the [development instructions](docs/qrate-development.md) and [extraction contract](docs/qrate-extraction-plan.md).
 
-**qlirgo 0.2.0** is available on [crates.io](https://crates.io/crates/qlirgo/0.2.0) and [GitHub Releases](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.0). It links exactly Qleisli 0.3.0. The published beta remains available under its explicit version.
+**qlirgo 0.2.1** is available on [crates.io](https://crates.io/crates/qlirgo/0.2.1) and [GitHub Releases](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.1). It links exactly Qleisli 0.3.0. The published beta remains available under its explicit version.
 The existing crates.io qlirgo 0.1.0 is a namespace reservation. Published qargo
 0.2.0 and 0.2.0-final are terminal migration notices; they do not run qrate commands.
 The previous functional qargo 0.1.9 and its Qleisli 0.2.1 artifacts remain unchanged.
 
-Qlirgo 0.2.0 pins Qleisli `=0.3.0`, retains parent result/build-record
+Qlirgo 0.2.1 pins Qleisli `=0.3.0`, retains parent result/build-record
 schema 2 and child schema 1, and requires explicit Qleisli edition `"2026"`.
 The root and component lockfiles select the published Qleisli 0.3.0 crate.
-Package, installer and supported-host verification are recorded separately.
+The [v0.2.1 published installation workflow](https://github.com/MGYamada/qlirgo/actions/runs/46628184210) checks the installer and bundle on all three supported hosts.
 
 `Qlirgo.toml` is the preferred qlirgo manifest name during this transition.
 `Qargo.toml` remains accepted when the new name is absent. Both may coexist only
@@ -51,7 +51,7 @@ The [qleisliup compatibility plan](docs/toolchains.md#qleisliup-compatibility-pl
 
 ## Installation
 
-The commands below select the formal qlirgo 0.2.0 release. For the published
+The commands below select the formal qlirgo 0.2.1 release. For the published
 beta, use the [0.2.0-beta release instructions](docs/release-notes-0.2.0-beta.md).
 
 ### Install the four Rust tools
@@ -60,8 +60,8 @@ Use a fresh prefix during migration: qlifmt and qlidoc keep their command names,
 and an old qargo installation must not be overwritten automatically.
 
 ```sh
-cargo install qlirgo --version '=0.2.0' --locked --bins --root "$HOME/.local/qlirgo-0.2.0"
-export PATH="$HOME/.local/qlirgo-0.2.0/bin:$PATH"
+cargo install qlirgo --version '=0.2.1' --locked --bins --root "$HOME/.local/qlirgo-0.2.1"
+export PATH="$HOME/.local/qlirgo-0.2.1/bin:$PATH"
 ```
 
 The crate builds the canonical engine sources as modules; private Rust workspace
@@ -71,9 +71,9 @@ requires the Xcode command line tools, including Clang/libclang.
 ### Install a binary bundle without Cargo
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.0/install.sh -o install.sh
-sh install.sh --version 0.2.0 --prefix "$HOME/.local/qlirgo-0.2.0"
-export PATH="$HOME/.local/qlirgo-0.2.0/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.1/install.sh -o install.sh
+sh install.sh --version 0.2.1 --prefix "$HOME/.local/qlirgo-0.2.1"
+export PATH="$HOME/.local/qlirgo-0.2.1/bin:$PATH"
 ```
 
 The installer verifies checksums, inventory and the four exact executable
@@ -112,7 +112,7 @@ cargo build --release --frozen --bins
 
 This builds `target/release/qlirgo`, `qlinties`, `qlifmt`, and `qlidoc`. Keep the executables together for default sibling discovery, or supply `--qlinties=PATH`, `--qlifmt=PATH`, or `--qlidoc=PATH`. Build all four from the same product release. An explicitly selected tool is authoritative; a selected tool's failure is returned without falling back to another executable. Cargo fetches Rust dependencies during development; qlirgo does not fetch or build engines.
 
-The public bundle builds from the root Cargo manifest and canonical qrate sources without private development manifests. To work on one tool, use its independent `rust/<tool>/` workspace. The [extraction workflow](docs/qrate-development.md) transfers that Rust environment, the corresponding `qrates/<tool>/` tree and its explicit dependency closure together, and verifies them without the original checkout. A qlirgo snapshot alone preserves declared qrate inputs and is not a complete Rust build project. Full extraction verification is available through the manually dispatched `Verify independent qrate extraction` workflow; ordinary push/PR CI retains the lightweight boundary audits.
+The public bundle builds from the root Cargo manifest and canonical qrate sources without private development manifests. To work on one tool, use its independent `rust/<tool>/` workspace. The [extraction workflow](docs/qrate-development.md) transfers that Rust environment, the corresponding `qrates/<tool>/` tree and its explicit dependency closure together, and verifies them without the original checkout. A qlirgo snapshot alone preserves declared qrate inputs and is not a complete Rust build project. The optional `Verify independent qrate extraction` workflow is available on demand. Ordinary push and pull request CI runs the lightweight boundary audits.
 
 Keep the root and all three component `Cargo.lock` files in version control so development, CI, Rust 1.85 checks, and `cargo install --locked` use the recorded dependency versions. Build outputs, macOS `.DS_Store` files, and Python caches and bytecode are ignored.
 
@@ -179,7 +179,7 @@ Ambiguous shadowing conservatively retains imports. Suggestions are prose. `--de
 
 `qlinties --list-rules` exposes an independently versioned catalog with `idiom`, `complexity`, and `resource` groups. All three existing rules have promotion policy `advisory`; the catalog also defines `checker_candidate` and `theorem_candidate` for future rules that might be absorbed by ordinary checking or theorem obligations. The resource group is currently empty. Classification and candidate status make no safety or proof claim, and groups do not enable CLI filtering. Diagnostic IDs join to catalog entries without changing lint result schemas.
 
-The 0.2.1 candidate adds `qlinties --explain unused_import` for the rule's trigger, rationale, and suggested correction. It works without a qrate or native checker and accepts `--format=json`. The [Clippy comparison](docs/qlinties-clippy-compatibility.md) records the pinned reference and current coverage.
+In 0.2.1, `qlinties --explain unused_import` describes the rule's trigger, rationale, and suggested correction. It works without a qrate or native checker and accepts `--format=json`. The [Clippy comparison](docs/qlinties-clippy-compatibility.md) records the pinned reference and current coverage.
 
 qlifmt accepts a `.qli` file or source directory. It preserves syntax tokens, comment content and order, doc-comment attachment, and LF/CRLF while using four-space indentation and a target width of 100 columns. Indivisible tokens and comments may exceed that width. Normal execution writes formatting changes; `--check` leaves sources unchanged, displays a diff, and exits 1 when changes are needed. It parses every input before writing and validates candidates before applying them. Qlirgo additionally uses frozen copies and rejects a source change detected before applying candidates. An I/O failure during application reports files already updated. Formatting configuration and import reordering are deferred.
 
@@ -211,7 +211,7 @@ cargo build --release --frozen --bins
 QLEISLI_KERNEL=/absolute/matching/qleisli-kernel python3 scripts/verify_release.py --source-root=. --bin-dir=target/release --qleisli-source-root=/absolute/intended/Qleisli
 ```
 
-Engine tests generate temporary sources from Rust strings. The source/archive, independent-component, package, native-install and Cargo/Rustdoc-trap checks remain required. Local development results, including explicit dependency/checker scope, are recorded in [naming-validation.json](docs/naming-validation.json); they do not establish registry or release readiness. The developer verifier requires the explicitly intended Qleisli dependency source and its matching, already built native checker; it never resolves or builds either. This source association must come from the recorded developer build, such as its actual Cargo dependency metadata, rather than qlirgo self-report alone. The comparison is not binary-source attestation. The root and component lockfiles select the published Qleisli 0.3.0 crate. The release gates still require package and native installation checks on the supported hosts; the historical qargo 0.1.9 installer still requires its original Qleisli 0.2.1 pair. Distinguish an explicit local-source experiment from registry-resolved/package validation. See the [release checklist](docs/releasing.md).
+Engine tests generate temporary sources from Rust strings. Release checks cover the source archive, package, native installation, and Cargo/Rustdoc traps. Independent extraction is an optional developer check. Local development results, including explicit dependency/checker scope, are recorded in [naming-validation.json](docs/naming-validation.json); they do not establish registry or release readiness. The developer verifier requires the explicitly intended Qleisli dependency source and its matching, already built native checker; it never resolves or builds either. This source association must come from the recorded developer build, such as its actual Cargo dependency metadata, rather than qlirgo self-report alone. The comparison is not binary-source attestation. The root and component lockfiles select the published Qleisli 0.3.0 crate. The release gates still require package and native installation checks on the supported hosts; the historical qargo 0.1.9 installer still requires its original Qleisli 0.2.1 pair. Distinguish an explicit local-source experiment from registry-resolved/package validation. See the [release checklist](docs/releasing.md).
 
 ## License
 

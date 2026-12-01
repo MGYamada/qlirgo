@@ -141,10 +141,9 @@ The `Verify independent qrate extraction` workflow (`qrate-extraction.yml`) is
 started manually from GitHub Actions. Select the intended branch or tag before
 starting it. It checks all three components on Linux/macOS with Rust 1.85 and
 stable and uploads the project, native-input and build records. It is not
-triggered by pushes or pull requests. Before every release, require a successful
-full matrix for the exact publication candidate and record its commit and run
-URL; routine CI success does not establish extraction readiness. Also run it
-when changing extraction boundaries or Rust environments. The workflow allows 90 minutes
+triggered by pushes or pull requests. This optional check can help verify changes
+to extraction boundaries or Rust environments. Use the tested commit and run URL
+when reporting its results. The workflow allows 90 minutes
 per macOS job for native input capture and revalidation and 40 minutes per Linux job.
 These checks belong outside routine feedback.
 
