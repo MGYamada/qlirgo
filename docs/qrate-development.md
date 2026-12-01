@@ -144,8 +144,9 @@ stable and uploads the project, native-input and build records. It is not
 triggered by pushes or pull requests. Before every release, require a successful
 full matrix for the exact publication candidate and record its commit and run
 URL; routine CI success does not establish extraction readiness. Also run it
-when changing extraction boundaries or Rust environments. Native inventories can make
-a macOS run take about 30 minutes; this belongs outside routine feedback.
+when changing extraction boundaries or Rust environments. The workflow allows 90 minutes
+per macOS job for native input capture and revalidation and 40 minutes per Linux job.
+These checks belong outside routine feedback.
 
 Normal CI retains the lightweight project-identity, manifest, dependency and
 adapter checks, as well as the bundle source/package tests. Independent extraction

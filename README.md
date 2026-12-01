@@ -8,7 +8,7 @@ Qlirgo captures declared inputs, binds results to those bytes and the actual too
 and applies only validated effects. The [first principles and architecture](docs/architecture.md)
 define these responsibilities and their implementation boundaries.
 
-Local Qleisli qrate management with qlinties, qlifmt, and qlidoc. The four Rust executables use product version 0.2.0; the three bundled qrates retain base version 0.2.0. This explicit bundle-version mapping does not merge their independent environments. The three tool qrates retain independent boundaries and have no privileged qrate status; see [QRATEBOUNDARY.md](QRATEBOUNDARY.md).
+Local Qleisli qrate management with qlinties, qlifmt, and qlidoc. The four Rust executables share a product version, and the three bundled qrates use its three-part base. Each tool qrate retains its independent environment and ordinary qrate status. See [QRATEBOUNDARY.md](QRATEBOUNDARY.md).
 
 Since version 0.1.7, the tools have independent Rust environments and extraction verification; see the [development instructions](docs/qrate-development.md) and [extraction contract](docs/qrate-extraction-plan.md).
 
@@ -178,6 +178,8 @@ qlinties freezes original bytes, runs ordinary Qleisli source/IR checks, and the
 Ambiguous shadowing conservatively retains imports. Suggestions are prose. `--deny-warnings` makes a warning-bearing result fail with exit 1; otherwise warnings succeed.
 
 `qlinties --list-rules` exposes an independently versioned catalog with `idiom`, `complexity`, and `resource` groups. All three existing rules have promotion policy `advisory`; the catalog also defines `checker_candidate` and `theorem_candidate` for future rules that might be absorbed by ordinary checking or theorem obligations. The resource group is currently empty. Classification and candidate status make no safety or proof claim, and groups do not enable CLI filtering. Diagnostic IDs join to catalog entries without changing lint result schemas.
+
+The 0.2.1 candidate adds `qlinties --explain unused_import` for the rule's trigger, rationale, and suggested correction. It works without a qrate or native checker and accepts `--format=json`. The [Clippy comparison](docs/qlinties-clippy-compatibility.md) records the pinned reference and current coverage.
 
 qlifmt accepts a `.qli` file or source directory. It preserves syntax tokens, comment content and order, doc-comment attachment, and LF/CRLF while using four-space indentation and a target width of 100 columns. Indivisible tokens and comments may exceed that width. Normal execution writes formatting changes; `--check` leaves sources unchanged, displays a diff, and exits 1 when changes are needed. It parses every input before writing and validates candidates before applying them. Qlirgo additionally uses frozen copies and rejects a source change detected before applying candidates. An I/O failure during application reports files already updated. Formatting configuration and import reordering are deferred.
 

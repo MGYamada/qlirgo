@@ -12,6 +12,13 @@ const TOOLS: [(&str, &str); 4] = [
     ("qlidoc", env!("CARGO_BIN_EXE_qlidoc")),
 ];
 const QRATES: [&str; 3] = ["qlinties", "qlifmt", "qlidoc"];
+const QRATE_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION_MAJOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_MINOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_PATCH")
+);
 
 fn response(output: &Output) -> Value {
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
@@ -86,7 +93,7 @@ fn standard_qrates_capture_all_declared_sources_and_keep_developer_config_outsid
             toml::from_str(std::str::from_utf8(&files["Qlirgo.toml"]).unwrap()).unwrap();
         assert_eq!(manifest["schema-version"].as_integer(), Some(2));
         assert_eq!(manifest["qrate"]["name"].as_str(), Some(name));
-        assert_eq!(manifest["qrate"]["version"].as_str(), Some("0.2.0"));
+        assert_eq!(manifest["qrate"]["version"].as_str(), Some(QRATE_VERSION));
         assert_eq!(manifest["qrate"]["edition"].as_str(), Some("2026"));
         assert!(files.contains_key("src/lib.rs"), "{name}");
         assert!(files.contains_key(&format!("src/bin/{name}.rs")), "{name}");

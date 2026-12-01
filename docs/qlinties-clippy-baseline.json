@@ -1,0 +1,5708 @@
+{
+  "clippy_version": "0.1.100",
+  "configuration_keys": [
+    "absolute-paths-allowed-crates",
+    "absolute-paths-max-segments",
+    "accept-comment-above-attributes",
+    "accept-comment-above-statement",
+    "allow-comparison-to-zero",
+    "allow-dbg-in-tests",
+    "allow-exact-repetitions",
+    "allow-expect-in-consts",
+    "allow-expect-in-tests",
+    "allow-indexing-slicing-in-tests",
+    "allow-large-stack-frames-in-tests",
+    "allow-mixed-uninlined-format-args",
+    "allow-one-hash-in-raw-strings",
+    "allow-panic-in-tests",
+    "allow-print-in-tests",
+    "allow-private-module-inception",
+    "allow-renamed-params-for",
+    "allow-unwrap-in-consts",
+    "allow-unwrap-in-tests",
+    "allow-unwrap-types",
+    "allow-useless-vec-in-tests",
+    "allowed-dotfiles",
+    "allowed-duplicate-crates",
+    "allowed-idents-below-min-chars",
+    "allowed-prefixes",
+    "allowed-scripts",
+    "allowed-wildcard-imports",
+    "arithmetic-side-effects-allowed",
+    "arithmetic-side-effects-allowed-binary",
+    "arithmetic-side-effects-allowed-unary",
+    "array-size-threshold",
+    "avoid-breaking-exported-api",
+    "await-holding-invalid-types",
+    "cargo-ignore-publish",
+    "check-grouped-late-init",
+    "check-incompatible-msrv-in-tests",
+    "check-inconsistent-struct-field-initializers",
+    "check-private-items",
+    "cognitive-complexity-threshold",
+    "const-literal-digits-threshold",
+    "disallowed-fields",
+    "disallowed-macros",
+    "disallowed-methods",
+    "disallowed-names",
+    "disallowed-types",
+    "doc-valid-idents",
+    "enable-raw-pointer-heuristic-for-send",
+    "enforce-iter-loop-reborrow",
+    "enforced-import-renames",
+    "enum-variant-name-threshold",
+    "enum-variant-size-threshold",
+    "excessive-nesting-threshold",
+    "future-size-threshold",
+    "ignore-interior-mutability",
+    "inherent-impl-lint-scope",
+    "large-error-ignored",
+    "large-error-threshold",
+    "lint-commented-code",
+    "lint-inconsistent-struct-field-initializers",
+    "literal-representation-threshold",
+    "matches-for-let-else",
+    "max-fn-params-bools",
+    "max-include-file-size",
+    "max-struct-bools",
+    "max-suggested-slice-pattern-length",
+    "max-trait-bounds",
+    "min-ident-chars-lint-trait-impl",
+    "min-ident-chars-threshold",
+    "missing-docs-allow-unused",
+    "missing-docs-in-crate-items",
+    "module-item-order-groupings",
+    "module-items-ordered-within-groupings",
+    "msrv",
+    "pass-by-value-size-limit",
+    "pub-underscore-fields-behavior",
+    "recursive-self-in-type-definitions",
+    "semicolon-inside-block-ignore-singleline",
+    "semicolon-outside-block-ignore-multiline",
+    "single-char-binding-names-threshold",
+    "source-item-ordering",
+    "stack-size-threshold",
+    "standard-macro-braces",
+    "struct-field-name-threshold",
+    "suppress-restriction-lint-in-const",
+    "too-large-for-stack",
+    "too-many-arguments-threshold",
+    "too-many-lines-threshold",
+    "trait-assoc-item-kinds-order",
+    "trait-impl-item-order",
+    "trivial-copy-size-limit",
+    "type-complexity-threshold",
+    "unnecessary-box-size",
+    "unreadable-literal-lint-fractions",
+    "upper-case-acronyms-aggressive",
+    "vec-box-size-threshold",
+    "verbose-bit-mask-threshold",
+    "warn-on-all-wildcard-imports",
+    "warn-unsafe-macro-metavars-in-private-macros"
+  ],
+  "groups": [
+    "cargo",
+    "complexity",
+    "correctness",
+    "default",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious"
+  ],
+  "lints": {
+    "absolute_paths": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "absurd_extreme_comparisons": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "alloc_instead_of_core": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "allow_attributes": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "allow_attributes_without_reason": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "almost_complete_range": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "almost_swapped": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "approx_constant": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "arbitrary_source_item_ordering": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "arc_with_non_send_sync": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "arithmetic_side_effects": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "as_conversions": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "as_pointer_underscore": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "as_ptr_cast_mut": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "as_underscore": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "assert_is_empty": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "assertions_on_constants": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "assertions_on_result_states": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "assign_op_pattern": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "assigning_clones": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "async_yields_async": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "await_holding_invalid_type": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "await_holding_lock": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "await_holding_refcell_ref": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "bad_bit_mask": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "big_endian_bytes": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "bind_instead_of_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "blanket_clippy_restriction_lints": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "block_scrutinee": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "blocks_in_conditions": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "bool_assert_comparison": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "bool_comparison": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "bool_to_int_with_if": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "borrow_as_ptr": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "borrow_deref_ref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "borrow_interior_mutable_const": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "borrowed_box": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "box_collection": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "box_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "boxed_local": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "branches_sharing_code": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "builtin_type_shadow": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "by_ref_peekable_peek": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "byte_char_slices": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "bytes_count_to_len": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "bytes_nth": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "cargo_common_metadata": {
+      "default_level": "allow",
+      "groups": [
+        "cargo"
+      ]
+    },
+    "case_sensitive_file_extension_comparisons": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_abs_to_unsigned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "cast_enum_constructor": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "cast_enum_truncation": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "cast_lossless": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_nan_to_int": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "cast_possible_truncation": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_possible_wrap": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_precision_loss": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_ptr_alignment": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_sign_loss": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cast_slice_different_sizes": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "cast_slice_from_raw_parts": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "cfg_not_test": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "char_indices_as_byte_indices": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "char_lit_as_u8": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "chars_last_cmp": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "chars_next_cmp": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "checked_conversions": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "chunks_exact_to_as_chunks": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "clear_with_drain": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "clone_on_copy": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "clone_on_ref_ptr": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "cloned_instead_of_copied": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "cloned_ref_to_slice_refs": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "cmp_null": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "cmp_owned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "coerce_container_to_any": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "cognitive_complexity": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "collapsible_else_if": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "collapsible_if": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "collapsible_match": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "collapsible_str_replace": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "collection_is_never_read": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "comparison_chain": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "comparison_to_empty": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "confusing_method_to_numeric_cast": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "const_is_empty": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "copy_iterator": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "crate_in_macro_def": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "create_dir": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "crosspointer_transmute": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "dbg_macro": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "debug_assert_with_mut_call": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "decimal_bitwise_operands": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "decimal_literal_representation": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "declare_interior_mutable_const": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "default_constructed_unit_structs": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "default_instead_of_iter_empty": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "default_numeric_fallback": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "default_trait_access": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "default_union_representation": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "definition_in_module_root": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "deprecated_cfg_attr": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "deprecated_clippy_cfg_attr": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "deprecated_semver": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "deref_addrof": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "deref_by_slicing": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "derivable_impls": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "derive_ord_xor_partial_ord": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "derive_partial_eq_without_eq": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "derived_hash_with_manual_eq": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "disallowed_fields": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "disallowed_macros": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "disallowed_methods": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "disallowed_names": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "disallowed_script_idents": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "disallowed_types": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "diverging_sub_expression": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "doc_broken_link": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "doc_comment_double_space_linebreaks": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "doc_include_without_cfg": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "doc_lazy_continuation": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "doc_link_code": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "doc_link_with_quotes": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "doc_markdown": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "doc_nested_refdefs": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "doc_overindented_list_items": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "doc_paragraphs_missing_punctuation": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "doc_suspicious_footnotes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "double_comparisons": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "double_ended_iterator_last": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "double_must_use": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "double_parens": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "drain_collect": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "drop_non_drop": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "duplicate_mod": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "duplicate_underscore_argument": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "duplicated_attributes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "duration_suboptimal_units": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "duration_subsec": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "eager_transmute": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "elidable_lifetime_names": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "else_if_without_else": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "empty_docs": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "empty_drop": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "empty_enum_variants_with_brackets": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "empty_enums": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "empty_line_after_doc_comments": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "empty_line_after_outer_attr": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "empty_loop": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "empty_structs_with_brackets": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "enum_clike_unportable_variant": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "enum_glob_use": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "enum_variant_names": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "eq_op": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "equatable_if_let": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "erasing_op": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "err_expect": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "error_impl_error": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "excessive_nesting": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "excessive_precision": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "exhaustive_enums": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "exhaustive_structs": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "exit": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "expect_fun_call": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "expect_used": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "expl_impl_clone_on_copy": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "explicit_auto_deref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "explicit_counter_loop": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "explicit_deref_methods": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "explicit_into_iter_loop": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "explicit_iter_loop": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "explicit_write": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "extend_with_drain": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "extra_unused_lifetimes": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "extra_unused_type_parameters": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "fallible_impl_from": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "field_reassign_with_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "field_scoped_visibility_modifiers": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "filetype_is_file": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "filter_map_bool_then": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "filter_map_identity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "filter_map_next": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "filter_next": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "flat_map_identity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "flat_map_option": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "float_arithmetic": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "float_cmp": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "float_cmp_const": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "float_equality_without_abs": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "fn_params_excessive_bools": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "fn_to_numeric_cast": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "fn_to_numeric_cast_any": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "fn_to_numeric_cast_with_truncation": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "for_kv_map": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "for_unbounded_range": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "forget_non_drop": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "format_collect": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "format_in_format_args": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "format_push_string": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "four_forward_slashes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "from_over_into": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "from_raw_with_void_ptr": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "from_str_radix_10": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "future_not_send": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "get_first": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "get_last_with_len": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "get_unwrap": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "host_endian_bytes": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "identity_op": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "if_let_mutex": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "if_not_else": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "if_same_then_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "if_then_some_else_none": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "ifs_same_cond": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "ignore_without_reason": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ignored_unit_patterns": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "impl_hash_borrow_with_str_and_bytes": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "impl_trait_in_params": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "implicit_clone": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "implicit_hasher": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "implicit_return": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "implicit_saturating_add": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "implicit_saturating_sub": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "implied_bounds_in_impls": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "impossible_comparisons": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "imprecise_flops": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "incompatible_msrv": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "inconsistent_digit_grouping": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "inconsistent_struct_constructor": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "index_refutable_slice": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "indexing_slicing": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "ineffective_bit_mask": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "ineffective_open_options": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "inefficient_to_string": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "infallible_destructuring_match": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "infallible_try_from": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "infinite_iter": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "infinite_loop": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "inherent_to_string": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "inherent_to_string_shadow_display": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "init_numbered_fields": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "inline_always": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "inline_asm_x86_att_syntax": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "inline_asm_x86_intel_syntax": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "inline_fn_without_body": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "inline_modules": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "inline_trait_bounds": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "inspect_for_each": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "int_plus_one": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "integer_division": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "integer_division_remainder_used": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "into_iter_on_ref": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "into_iter_without_iter": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "invalid_regex": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "invalid_upcast_comparisons": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "inverted_saturating_sub": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "invisible_characters": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "io_other_error": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "ip_constant": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "is_digit_ascii_radix": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "items_after_statements": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "items_after_test_module": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_cloned_collect": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_count": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "iter_filter_is_ok": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "iter_filter_is_some": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "iter_kv_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "iter_next_loop": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "iter_next_slice": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_not_returning_iterator": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "iter_nth": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_nth_zero": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_on_empty_collections": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "iter_on_single_items": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "iter_out_of_bounds": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "iter_over_hash_type": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "iter_overeager_cloned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "iter_skip_next": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "iter_skip_zero": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "iter_with_drain": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "iter_without_into_iter": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "iterator_step_by_zero": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "join_absolute_paths": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "just_underscores_and_digits": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "large_const_arrays": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "large_digit_groups": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "large_enum_variant": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "large_futures": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "large_include_file": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "large_stack_arrays": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "large_stack_frames": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "large_types_passed_by_value": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "legacy_numeric_constants": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "len_without_is_empty": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "len_zero": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "let_and_return": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "let_underscore_future": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "let_underscore_lock": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "let_underscore_must_use": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "let_underscore_untyped": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "let_unit_value": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "let_with_type_underscore": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "lines_filter_map_ok": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "linkedlist": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "lint_groups_priority": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "literal_string_with_formatting_args": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "little_endian_bytes": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "lossy_float_literal": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "macro_metavars_in_unsafe": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "macro_use_imports": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "main_recursion": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_abs_diff": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_assert": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_assert_eq": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_async_fn": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_bit_width": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_bits": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_c_str_literals": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_checked_ops": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_clamp": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_clear": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_contains": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_dangling_ptr": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_div_ceil": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_filter": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_filter_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_find": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_find_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_flatten": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_hash_one": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_ignore_case_cmp": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_ilog2": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_inspect": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_instant_elapsed": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_is_ascii_check": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_is_finite": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_is_infinite": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_is_multiple_of": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_is_power_of_two": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_is_variant_and": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_isolate_lowest_one": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_let_else": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_main_separator_str": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_map": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_memcpy": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_midpoint": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_next_back": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_non_exhaustive": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_noop_waker": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_ok_err": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_ok_or": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_option_as_slice": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_option_zip": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_pattern_char_comparison": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_pop_if": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_range_contains": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_range_patterns": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_rem_euclid": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_repeat_n": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_retain": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_rotate": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_saturating_arithmetic": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_slice_fill": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "manual_slice_size_calculation": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_split_once": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_str_repeat": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_string_new": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "manual_strip": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_swap": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_take": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_try_fold": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "manual_unwrap_or": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "manual_unwrap_or_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "manual_while_let_some": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "many_single_char_names": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "map_all_any_identity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "map_clone": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "map_collect_result_unit": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "map_entry": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "map_err_ignore": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "map_flatten": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "map_identity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "map_or_identity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "map_unwrap_or": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "map_with_unused_argument_over_ranges": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "match_as_ref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "match_bool": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "match_like_matches_macro": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "match_overlapping_arm": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "match_ref_pats": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "match_result_ok": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "match_same_arms": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "match_single_binding": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "match_str_case_mismatch": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "match_wild_err_arm": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "match_wildcard_for_single_variants": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "maybe_infinite_iter": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "mem_forget": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "mem_replace_option_with_none": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mem_replace_option_with_some": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mem_replace_with_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mem_replace_with_uninit": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "min_ident_chars": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "min_max": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "mismatched_bit_width_type": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "mismatching_type_param_order": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "misnamed_getters": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "misrefactored_assign_op": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "missing_assert_message": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "missing_asserts_for_indexing": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "missing_const_for_fn": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "missing_const_for_thread_local": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "missing_docs_in_private_items": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "missing_enforced_import_renames": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "missing_errors_doc": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "missing_fields_in_debug": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "missing_inline_in_public_items": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "missing_panics_doc": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "missing_safety_doc": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "missing_spin_loop": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "missing_trait_methods": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "missing_transmute_annotations": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "mistyped_literal_suffixes": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "mixed_attributes_style": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mixed_case_hex_literals": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mixed_read_write_in_expression": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "mod_module_files": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "module_inception": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "module_name_repetitions": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "modulo_arithmetic": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "modulo_one": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "multi_assignments": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "multiple_bound_locations": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "multiple_crate_versions": {
+      "default_level": "allow",
+      "groups": [
+        "cargo"
+      ]
+    },
+    "multiple_inherent_impl": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "multiple_unsafe_ops_per_block": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "must_use_candidate": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "must_use_unit": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mut_from_ref": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "mut_mut": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "mut_mutex_lock": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "mut_range_bound": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "mutable_key_type": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "mutex_atomic": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "mutex_integer": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "naive_bytecount": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_arbitrary_self_type": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_as_bytes": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_bitwise_bool": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_bool": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_bool_assign": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_borrow": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_borrowed_reference": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_borrows_for_generic_args": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_character_iteration": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "needless_collect": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "needless_continue": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_doctest_main": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_for_each": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_ifs": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_late_init": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_lifetimes": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_match": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_maybe_sized": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "needless_nonzero_get": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_option_as_deref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_option_take": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_parens_on_range_literals": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_pass_by_ref_mut": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "needless_pass_by_value": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_pub_self": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_question_mark": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_range_loop": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_raw_string_hashes": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "needless_raw_strings": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "needless_return": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_return_with_question_mark": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "needless_splitn": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "needless_type_cast": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "needless_update": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "neg_cmp_op_on_partial_ord": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "neg_multiply": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "negative_feature_names": {
+      "default_level": "allow",
+      "groups": [
+        "cargo"
+      ]
+    },
+    "never_loop": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "new_ret_no_self": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "new_without_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "no_effect": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "no_effect_replace": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "no_effect_underscore_binding": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "no_mangle_with_rust_abi": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "non_ascii_literal": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "non_canonical_clone_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "non_canonical_partial_ord_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "non_minimal_cfg": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "non_octal_unix_permissions": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "non_send_fields_in_send_ty": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "non_std_lazy_statics": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "non_zero_suggestions": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "nonminimal_bool": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "nonnull_unchecked_on_box_ptr": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "nonsensical_open_options": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "nonstandard_macro_braces": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "not_unsafe_ptr_arg_deref": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "obfuscated_if_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "octal_escapes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "ok_expect": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "only_used_in_recursion": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "op_ref": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "option_as_ref_cloned": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "option_as_ref_deref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "option_env_unwrap": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "option_filter_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "option_if_let_else": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "option_map_or_none": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "option_map_unit_fn": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "option_option": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "option_zip_none": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "or_fun_call": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "or_then_unwrap": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "out_of_bounds_indexing": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "overly_complex_bool_expr": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "owned_cow": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "panic": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "panic_in_result_fn": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "panicking_overflow_checks": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "panicking_unwrap": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "partial_pub_fields": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "partialeq_ne_impl": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "partialeq_to_none": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "path_buf_push_overwrite": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "path_ends_with_ext": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "pathbuf_init_then_push": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "pattern_type_mismatch": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "permissions_set_readonly_false": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "pointer_format": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "pointers_in_nomem_asm_block": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "possible_missing_comma": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "possible_missing_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "precedence": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "precedence_bits": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "print_in_format_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "print_literal": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "print_stderr": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "print_stdout": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "print_with_newline": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "println_empty_string": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "ptr_arg": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "ptr_as_ptr": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ptr_cast_constness": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ptr_eq": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "ptr_offset_by_literal": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ptr_offset_with_cast": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "pub_underscore_fields": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "pub_use": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "pub_with_shorthand": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "pub_without_shorthand": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "question_mark": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "question_mark_used": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "range_minus_one": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "range_plus_one": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "range_zip_with_len": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "rc_buffer": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "rc_clone_in_vec_init": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "rc_mutex": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "read_line_without_trim": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "read_zero_byte_vec": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "readonly_write_lock": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "recursive_format_impl": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "redundant_allocation": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "redundant_as_str": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_async_block": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_at_rest_pattern": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_clone": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "redundant_closure": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "redundant_closure_call": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_closure_for_method_calls": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "redundant_comparisons": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "redundant_else": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "redundant_feature_names": {
+      "default_level": "allow",
+      "groups": [
+        "cargo"
+      ]
+    },
+    "redundant_field_names": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "redundant_guards": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_iter_cloned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "redundant_locals": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "redundant_pattern": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "redundant_pattern_matching": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "redundant_pub_crate": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "redundant_slicing": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "redundant_static_lifetimes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "redundant_test_prefix": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "redundant_type_annotations": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "ref_as_ptr": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ref_binding_to_reference": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ref_option": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ref_option_ref": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "ref_patterns": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "regex_creation_in_loops": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "renamed_function_params": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "repeat_once": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "repeat_vec_with_capacity": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "replace_box": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "repr_packed_without_abi": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "reserve_after_initialization": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "rest_pat_in_fully_bound_structs": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "rest_pattern_accessible_field": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "result_filter_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "result_large_err": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "result_map_or_into_option": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "result_map_unit_fn": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "result_unit_err": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "return_and_then": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "return_self_not_must_use": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "reversed_empty_ranges": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "same_functions_in_if_condition": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "same_item_push": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "same_length_and_capacity": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "same_name_method": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "search_is_some": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "seek_from_current": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "seek_to_start_instead_of_rewind": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "self_assignment": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "self_named_constructors": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "self_named_module_files": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "self_only_used_in_recursion": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "semicolon_if_nothing_returned": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "semicolon_inside_block": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "semicolon_outside_block": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "separated_literal_suffix": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "serde_api_misuse": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "set_contains_or_insert": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "shadow_reuse": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "shadow_same": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "shadow_unrelated": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "short_circuit_statement": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "should_implement_trait": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "should_panic_without_expect": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "significant_drop_in_scrutinee": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "significant_drop_tightening": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "similar_names": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "single_call_fn": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "single_char_add_str": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "single_char_lifetime_names": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "single_char_pattern": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "single_component_path_imports": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "single_element_loop": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "single_match": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "single_match_else": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "single_option_map": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "single_range_in_vec_init": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "size_of_in_element_count": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "size_of_ref": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "skip_while_next": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "sliced_string_as_bytes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "slow_vector_initialization": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "some_filter": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "stable_sort_primitive": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "std_instead_of_alloc": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "std_instead_of_core": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "str_split_at_newline": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "str_to_string": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "string_add": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "string_add_assign": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "string_extend_chars": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "string_from_utf8_as_bytes": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "string_lit_as_bytes": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "string_lit_chars_any": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "string_slice": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "strlen_on_c_strings": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "struct_excessive_bools": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "struct_field_names": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "suboptimal_flops": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "suspicious_arithmetic_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_assignment_formatting": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_command_arg_space": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_doc_comments": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_else_formatting": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_map": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_op_assign_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_open_options": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_operation_groupings": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "suspicious_splitn": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "suspicious_to_owned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_unary_op_formatting": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "suspicious_xor_used_as_pow": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "swap_ptr_to_ref": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "swap_with_temporary": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "tabs_in_doc_comments": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "temporary_assignment": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "test_attr_in_doctest": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "tests_outside_test_module": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "to_digit_is_some": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "to_string_in_format_args": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "to_string_trait_impl": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "todo": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "too_long_first_doc_paragraph": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "too_many_arguments": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "too_many_lines": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "toplevel_ref_arg": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "trailing_empty_array": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "trait_duplication_in_bounds": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "transmute_bytes_to_str": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "transmute_int_to_bool": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "transmute_int_to_non_zero": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "transmute_null_to_fn": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "transmute_ptr_to_ptr": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "transmute_ptr_to_ref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "transmute_undefined_repr": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "transmutes_expressible_as_ptr_casts": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "transmuting_null": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "trim_split_whitespace": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "trivial_regex": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "trivially_copy_pass_by_ref": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "try_err": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "tuple_array_conversions": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "type_complexity": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "type_id_on_box": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "type_repetition_in_bounds": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "unbuffered_bytes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "unchecked_time_subtraction": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unconditional_recursion": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "undocumented_unsafe_blocks": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unicode_not_nfc": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unimplemented": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "uninhabited_references": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "uninit_assumed_init": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "uninit_vec": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "uninlined_format_args": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unit_arg": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unit_cmp": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "unit_hash": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "unit_return_expecting_ord": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "unnecessary_box_returns": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_cast": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_clippy_cfg": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "unnecessary_debug_formatting": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_fallible_conversions": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_filter_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_find_map": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_first_then_check": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_fold": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_get_then_check": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_join": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_lazy_evaluations": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_literal_bound": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_literal_unwrap": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_map_on_constructor": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_map_or": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_min_or_max": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_mut_passed": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_operation": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_option_map_or_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "unnecessary_owned_empty_strings": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unnecessary_rest_pattern": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unnecessary_result_map_or_else": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "unnecessary_safety_comment": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unnecessary_safety_doc": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unnecessary_self_imports": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unnecessary_semicolon": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_sort_by": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_struct_initialization": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "unnecessary_to_owned": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "unnecessary_trailing_comma": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unnecessary_unwrap": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_unwrap_unchecked": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnecessary_wraps": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unneeded_field_pattern": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unneeded_struct_pattern": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unneeded_wildcard_pattern": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unnested_or_patterns": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unreachable": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unreadable_literal": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unsafe_derive_deserialize": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unsafe_removed_from_name": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unseparated_literal_suffix": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unsound_collection_transmute": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "unused_async": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unused_async_trait_impl": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unused_enumerate_index": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unused_format_specs": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "unused_io_amount": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "unused_peekable": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "unused_result_ok": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unused_rounding": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "unused_self": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "unused_trait_names": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unused_unit": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unusual_byte_groupings": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unwrap_in_result": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "unwrap_or_default": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "unwrap_used": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "upper_case_acronyms": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "use_debug": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "use_self": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "used_underscore_binding": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "used_underscore_items": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "useless_asref": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_attribute": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "useless_borrows_in_formatting": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "useless_concat": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_conversion": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_format": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_let_if_seq": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "useless_nonzero_new_unchecked": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_transmute": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "useless_vec": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "vec_box": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "vec_init_then_push": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "vec_resize_to_zero": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "verbose_bit_mask": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "verbose_file_reads": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "volatile_composites": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "waker_clone_wake": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "perf"
+      ]
+    },
+    "while_float": {
+      "default_level": "allow",
+      "groups": [
+        "nursery"
+      ]
+    },
+    "while_immutable_condition": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "while_let_loop": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "while_let_on_iterator": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "wildcard_dependencies": {
+      "default_level": "allow",
+      "groups": [
+        "cargo"
+      ]
+    },
+    "wildcard_enum_match_arm": {
+      "default_level": "allow",
+      "groups": [
+        "restriction"
+      ]
+    },
+    "wildcard_imports": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "wildcard_in_or_patterns": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "with_capacity_zero": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "write_literal": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "write_with_newline": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "writeln_empty_string": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "wrong_self_convention": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "wrong_transmute": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    },
+    "zero_divided_by_zero": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "zero_prefixed_literal": {
+      "default_level": "warn",
+      "groups": [
+        "complexity",
+        "default"
+      ]
+    },
+    "zero_ptr": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "style"
+      ]
+    },
+    "zero_repeat_side_effects": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "zero_sized_map_values": {
+      "default_level": "allow",
+      "groups": [
+        "pedantic"
+      ]
+    },
+    "zombie_processes": {
+      "default_level": "warn",
+      "groups": [
+        "default",
+        "suspicious"
+      ]
+    },
+    "zst_offset": {
+      "default_level": "deny",
+      "groups": [
+        "correctness",
+        "default"
+      ]
+    }
+  },
+  "removed_lints": [
+    "assign_ops",
+    "extend_from_slice",
+    "from_iter_instead_of_collect",
+    "match_on_vec_items",
+    "misaligned_transmute",
+    "option_map_or_err_ok",
+    "pub_enum_variant_names",
+    "range_step_by_zero",
+    "regex_macro",
+    "replace_consts",
+    "should_assert_eq",
+    "string_to_string",
+    "unsafe_vector_initialization",
+    "unstable_as_mut_slice",
+    "unstable_as_slice",
+    "unused_collect",
+    "wrong_pub_self_convention"
+  ],
+  "renamed_lints": {
+    "almost_complete_letter_range": "clippy::almost_complete_range",
+    "blacklisted_name": "clippy::disallowed_names",
+    "block_in_if_condition_expr": "clippy::blocks_in_conditions",
+    "block_in_if_condition_stmt": "clippy::blocks_in_conditions",
+    "blocks_in_if_conditions": "clippy::blocks_in_conditions",
+    "box_vec": "clippy::box_collection",
+    "cast_ref_to_mut": "invalid_reference_casting",
+    "clone_double_ref": "suspicious_double_ref_op",
+    "cmp_nan": "invalid_nan_comparisons",
+    "const_static_lifetime": "clippy::redundant_static_lifetimes",
+    "cyclomatic_complexity": "clippy::cognitive_complexity",
+    "derive_hash_xor_eq": "clippy::derived_hash_with_manual_eq",
+    "disallowed_method": "clippy::disallowed_methods",
+    "disallowed_type": "clippy::disallowed_types",
+    "double_neg": "double_negations",
+    "drop_bounds": "drop_bounds",
+    "drop_copy": "dropping_copy_types",
+    "drop_ref": "dropping_references",
+    "empty_enum": "clippy::empty_enums",
+    "eval_order_dependence": "clippy::mixed_read_write_in_expression",
+    "filter_map": "clippy::manual_filter_map",
+    "find_map": "clippy::manual_find_map",
+    "fn_address_comparisons": "unpredictable_function_pointer_comparisons",
+    "fn_null_check": "useless_ptr_null_checks",
+    "for_loop_over_option": "for_loops_over_fallibles",
+    "for_loop_over_result": "for_loops_over_fallibles",
+    "for_loops_over_fallibles": "for_loops_over_fallibles",
+    "forget_copy": "forgetting_copy_types",
+    "forget_ref": "forgetting_references",
+    "identity_conversion": "clippy::useless_conversion",
+    "if_let_redundant_pattern_matching": "clippy::redundant_pattern_matching",
+    "if_let_some_result": "clippy::match_result_ok",
+    "incorrect_clone_impl_on_copy_type": "clippy::non_canonical_clone_impl",
+    "incorrect_partial_ord_impl_on_ord_type": "clippy::non_canonical_partial_ord_impl",
+    "integer_arithmetic": "clippy::arithmetic_side_effects",
+    "into_iter_on_array": "array_into_iter",
+    "invalid_atomic_ordering": "invalid_atomic_ordering",
+    "invalid_null_ptr_usage": "invalid_null_arguments",
+    "invalid_ref": "invalid_value",
+    "invalid_utf8_in_unchecked": "invalid_from_utf8_unchecked",
+    "let_underscore_drop": "let_underscore_drop",
+    "logic_bug": "clippy::overly_complex_bool_expr",
+    "maybe_misused_cfg": "unexpected_cfgs",
+    "mem_discriminant_non_enum": "enum_intrinsics_non_enums",
+    "mismatched_target_os": "unexpected_cfgs",
+    "needless_if": "clippy::needless_ifs",
+    "new_without_default_derive": "clippy::new_without_default",
+    "option_and_then_some": "clippy::bind_instead_of_map",
+    "option_expect_used": "clippy::expect_used",
+    "option_map_unwrap_or": "clippy::map_unwrap_or",
+    "option_map_unwrap_or_else": "clippy::map_unwrap_or",
+    "option_unwrap_used": "clippy::unwrap_used",
+    "overflow_check_conditional": "clippy::panicking_overflow_checks",
+    "panic_params": "non_fmt_panics",
+    "positional_named_format_parameters": "named_arguments_used_positionally",
+    "ref_in_deref": "clippy::needless_borrow",
+    "result_expect_used": "clippy::expect_used",
+    "result_map_unwrap_or_else": "clippy::map_unwrap_or",
+    "result_unwrap_used": "clippy::unwrap_used",
+    "reverse_range_loop": "clippy::reversed_empty_ranges",
+    "single_char_push_str": "clippy::single_char_add_str",
+    "stutter": "clippy::module_name_repetitions",
+    "temporary_cstring_as_ptr": "dangling_pointers_from_temporaries",
+    "thread_local_initializer_can_be_made_const": "clippy::missing_const_for_thread_local",
+    "to_string_in_display": "clippy::recursive_format_impl",
+    "transmute_float_to_int": "unnecessary_transmutes",
+    "transmute_int_to_char": "unnecessary_transmutes",
+    "transmute_int_to_float": "unnecessary_transmutes",
+    "transmute_num_to_bytes": "unnecessary_transmutes",
+    "unchecked_duration_subtraction": "clippy::unchecked_time_subtraction",
+    "undropped_manually_drops": "undropped_manually_drops",
+    "unknown_clippy_lints": "unknown_lints",
+    "unused_label": "unused_labels",
+    "unwrap_or_else_default": "clippy::unwrap_or_default",
+    "vtable_address_comparisons": "ambiguous_wide_pointer_comparisons",
+    "zero_width_space": "clippy::invisible_characters"
+  },
+  "rust_commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+  "rust_release": "1.100.1",
+  "source_sha256": {
+    "conf.rs": "sha256:271e64178133058f345391373f823cb58a39511936f2efe7c59da6e1c8a313e3",
+    "declared_lints.rs": "sha256:f2a50dc49993d3d5a1a0f6843f3d1a7867604d57c6b6c1e459861b65f881048e",
+    "deprecated_lints.rs": "sha256:46f9d025fbaa8b998561a06151d4e4aff0a97bad7a77857dfa5f17649d39b946"
+  }
+}

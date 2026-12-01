@@ -19,7 +19,7 @@ use crate::report::{Diagnostic, Location, Report, coordinates, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
 const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--deny-warnings]\nqlinties --list-rules [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlinties <source-root> [--format=json] [--deny-warnings]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
@@ -27,6 +27,7 @@ struct Options {
     help: bool,
     version: bool,
     list_rules: bool,
+    explain: Option<String>,
 }
 
 fn usage(message: &str) -> Report {
@@ -45,15 +46,32 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
         help: false,
         version: false,
         list_rules: false,
+        explain: None,
     };
     let mut format_seen = false;
-    for arg in args {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--format=json") if !format_seen => format_seen = true,
             Some("--deny-warnings") if !options.deny_warnings => options.deny_warnings = true,
             Some("--help") if !options.help => options.help = true,
             Some("--version") if !options.version => options.version = true,
             Some("--list-rules") if !options.list_rules => options.list_rules = true,
+            Some(argument)
+                if options.explain.is_none()
+                    && (argument == "--explain" || argument.starts_with("--explain=")) =>
+            {
+                let id = match argument.strip_prefix("--explain=") {
+                    Some(id) => Some(id),
+                    None => args.next().and_then(|value| value.to_str()),
+                };
+                let Some(id) = id.filter(|id| !id.is_empty() && !id.starts_with('-')) else {
+                    return Err(Box::new(usage(
+                        "--explain requires a nonempty UTF-8 rule ID.",
+                    )));
+                };
+                options.explain = Some(id.to_owned());
+            }
             _ if arg.to_string_lossy().starts_with('-') => {
                 return Err(Box::new(usage("Unknown, repeated, or malformed option.")));
             }
@@ -66,14 +84,19 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             _ => options.source_root = Some(PathBuf::from(arg)),
         }
     }
-    let special_count = [options.help, options.version, options.list_rules]
-        .into_iter()
-        .filter(|value| *value)
-        .count();
+    let special_count = [
+        options.help,
+        options.version,
+        options.list_rules,
+        options.explain.is_some(),
+    ]
+    .into_iter()
+    .filter(|value| *value)
+    .count();
     if special_count > 0 {
         if special_count > 1 || options.source_root.is_some() || options.deny_warnings {
             return Err(Box::new(usage(
-                "Help, version, and rule listing must be used separately, without lint arguments.",
+                "Help, version, rule listing, and explanations must be used separately, without lint arguments.",
             )));
         }
     } else if options.source_root.is_none() {
@@ -109,6 +132,9 @@ pub fn run(args: &[OsString]) -> Report {
             Err(diagnostic) => Report::fail(FORMAT, "list-rules", diagnostic, 1),
         };
     }
+    if let Some(id) = options.explain {
+        return explain(&id);
+    }
     let Some(root) = options.source_root else {
         return usage("A source root is required.");
     };
@@ -121,6 +147,38 @@ pub fn run(args: &[OsString]) -> Report {
         input.configuration(),
         options.deny_warnings,
     )
+}
+
+fn explain(id: &str) -> Report {
+    let Some(rule) = rules::find(id) else {
+        return Report::fail(
+            FORMAT,
+            "explain",
+            Diagnostic::error(
+                "unknown_rule",
+                "usage",
+                format!("Unknown qlinties rule {id:?}. Use --list-rules to show rule IDs."),
+            ),
+            2,
+        );
+    };
+    match tool_info("qlinties", super::VERSION) {
+        Ok(tool) => Report::ok(
+            FORMAT,
+            "explain",
+            json!({
+                "catalog_version": rules::CATALOG_VERSION,
+                "explanation": {
+                    "id": rule.id,
+                    "description": rule.description,
+                    "rationale": rule.rationale,
+                    "correction": rule.suggestion,
+                },
+                "tool": tool,
+            }),
+        ),
+        Err(diagnostic) => Report::fail(FORMAT, "explain", diagnostic, 1),
+    }
 }
 
 fn analyze(sources: &FrozenSources, configuration: &Files, deny_warnings: bool) -> Report {
@@ -209,20 +267,13 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
                     &module.source,
                     import.span,
                     format!("Import `{}` has no possible use in this module.", name.text),
-                    "Remove the unused import.",
                 ));
             }
         }
         for finding in visitor.findings {
-            let (message, suggestion) = match finding.id {
-                "redundant_repeat_one" => (
-                    "Repeating an operation once is redundant.",
-                    "Use the operation directly instead of the one-repetition constructor.",
-                ),
-                "double_inverse" => (
-                    "Taking the inverse twice is redundant.",
-                    "Use the original operation instead of the two inverse constructors.",
-                ),
+            let message = match finding.id {
+                "redundant_repeat_one" => "Repeating an operation once is redundant.",
+                "double_inverse" => "Taking the inverse twice is redundant.",
                 _ => unreachable!("the visitor produces only known lint rules"),
             };
             diagnostics.push(warning(
@@ -231,7 +282,6 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
                 &module.source,
                 finding.span,
                 message.to_owned(),
-                suggestion,
             ));
         }
     }
@@ -249,22 +299,13 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
     Ok(diagnostics)
 }
 
-fn warning(
-    id: &str,
-    path: &str,
-    source: &str,
-    span: Span,
-    message: String,
-    suggestion: &str,
-) -> Diagnostic {
+fn warning(id: &str, path: &str, source: &str, span: Span, message: String) -> Diagnostic {
     let (line, column) = coordinates(source, span.start);
+    let rule = rules::find(id).expect("registered lint rule");
     Diagnostic {
         id: id.to_owned(),
         category: "lint".to_owned(),
-        severity: rules::find(id)
-            .expect("registered lint rule")
-            .default_severity
-            .to_owned(),
+        severity: rule.default_severity.to_owned(),
         primary: Some(Box::new(Location {
             path: path.to_owned(),
             start: span.start,
@@ -273,7 +314,7 @@ fn warning(
             column,
         })),
         message,
-        suggestion: Some(suggestion.into()),
+        suggestion: Some(rule.suggestion.into()),
     }
 }
 

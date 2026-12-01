@@ -187,7 +187,7 @@ main() {
     unpacked=$work/unpacked/$bundle
     # The stable release and its beta use different native checker protocols.
     case "$version" in
-        0.2.0) qleisli_version=0.3.0 ;;
+        0.2.0|0.2.1) qleisli_version=0.3.0 ;;
         *) qleisli_version=0.3.0-beta ;;
     esac
     for tool in qlirgo qlinties qlifmt qlidoc; do

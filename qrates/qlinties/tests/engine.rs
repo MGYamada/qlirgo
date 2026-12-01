@@ -168,6 +168,66 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
 }
 
 #[test]
+fn explanations_use_the_rule_catalog_without_checking_sources() {
+    let root = root(&[("invalid.qli", "this is not Qleisli")]);
+    let binary = env!("CARGO_BIN_EXE_qlinties");
+    let missing_kernel = root.path().join("missing-kernel");
+    let command = || {
+        let mut command = Command::new(binary);
+        command.current_dir(root.path()).env("QLEISLI_KERNEL", &missing_kernel);
+        command
+    };
+    for rule in qlinties_engine::rules::RULES {
+        let json = command()
+            .args(["--format=json", "--explain", rule.id])
+            .output()
+            .unwrap();
+        assert!(json.status.success());
+        assert!(json.stderr.is_empty());
+        assert_eq!(json.stdout.iter().filter(|&&byte| byte == b'\n').count(), 1);
+        let explanation: Envelope = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(explanation.version, 1);
+        assert_eq!(explanation.command, "explain");
+        assert!(explanation.diagnostics.is_empty());
+        let result = explanation.result.unwrap();
+        assert_eq!(result.as_object().unwrap().len(), 3);
+        assert_eq!(result["catalog_version"], 1);
+        assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(result["explanation"], serde_json::json!({
+            "id": rule.id,
+            "description": rule.description,
+            "rationale": rule.rationale,
+            "correction": rule.suggestion,
+        }));
+    }
+    let human = command().arg("--explain=unused_import").output().unwrap();
+    assert!(human.status.success());
+    assert!(human.stderr.is_empty());
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.starts_with("unused_import\n"));
+    assert!(human.contains(qlinties_engine::rules::UNUSED_IMPORT.suggestion));
+
+    for (args, expected) in [
+        (vec!["--explain", "Unused_Import"], "unknown_rule"),
+        (vec!["--explain"], "invalid_arguments"),
+        (vec!["--explain="], "invalid_arguments"),
+        (vec!["--explain", "--help"], "invalid_arguments"),
+        (vec!["--explain", "unused_import", "src"], "invalid_arguments"),
+        (vec!["--explain=unused_import", "--list-rules"], "invalid_arguments"),
+        (vec!["--explain=unused_import", "--deny-warnings"], "invalid_arguments"),
+        (vec!["--explain=unused_import", "--explain=double_inverse"], "invalid_arguments"),
+    ] {
+        let output = command().arg("--format=json").args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stderr.is_empty());
+        let report: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(report.result.is_none());
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(report.diagnostics[0].id, expected);
+    }
+}
+
+#[test]
 fn unused_imports_are_advisory_and_used_calls_are_retained() {
     let source = "use std::gate::z; use std::gate::x; unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}";
     let report = lint(&[("library.qli", source)], false);

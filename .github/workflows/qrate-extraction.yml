@@ -10,7 +10,8 @@ jobs:
   independent-qrate:
     name: Extracted ${{ matrix.component }} / ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Rechecking the macOS SDK and dyld inventories can exceed the Linux budget.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 40 }}
     strategy:
       fail-fast: false
       matrix:

@@ -1,5 +1,11 @@
 # Changelog
 
+## qlirgo 0.2.1 — 2026-12-01
+
+- Add source-free `qlinties --explain ID` with human and JSON output for every catalogued lint rule.
+- Record the fixed Rust 1.100.1 Clippy inventory and compare the lint behavior of the candidate with qlirgo 0.2.0 in development and CI.
+- Keep the four tools on the same product version and retain exact Qleisli `=0.3.0`.
+
 ## qlirgo 0.2.0 — 2026-11-23
 
 - Pin the root and independent tool workspaces to the published Qleisli 0.3.0 crate. The four 0.2.0 executables use the matching native checker and bundled std.
