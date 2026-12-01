@@ -28,6 +28,8 @@ pub struct Rule {
     pub default_severity: &'static str,
     pub description: &'static str,
     pub rationale: &'static str,
+    #[serde(skip_serializing)]
+    pub suggestion: &'static str,
 }
 
 pub const UNUSED_IMPORT: Rule = Rule {
@@ -37,6 +39,7 @@ pub const UNUSED_IMPORT: Rule = Rule {
     default_severity: "warning",
     description: "An import has no possible use in the local module.",
     rationale: "Import hygiene is a style preference; unused imports remain valid Qleisli.",
+    suggestion: "Remove the unused import.",
 };
 
 pub const REDUNDANT_REPEAT_ONE: Rule = Rule {
@@ -46,6 +49,7 @@ pub const REDUNDANT_REPEAT_ONE: Rule = Rule {
     default_severity: "warning",
     description: "A power(op, 1) operation constructor has literal count one.",
     rationale: "Choosing a simpler spelling is advisory; a one-repetition constructor remains valid.",
+    suggestion: "Use the operation directly instead of the one-repetition constructor.",
 };
 
 pub const DOUBLE_INVERSE: Rule = Rule {
@@ -55,6 +59,7 @@ pub const DOUBLE_INVERSE: Rule = Rule {
     default_severity: "warning",
     description: "A static adjoint(adjoint(op)) constructor nests two adjoints.",
     rationale: "Choosing a simpler spelling is advisory; nested inverses remain valid.",
+    suggestion: "Use the original operation instead of the two inverse constructors.",
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.

@@ -81,6 +81,39 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path="$package_extract_dir/qlirgo-$release_version/Cargo.toml" > "$RUNNER_TEMP/package-dependencies.json"
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/package-dependencies.json" --manifest-path="$package_extract_dir/qlirgo-$release_version/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_package.py" --source-root="$release_source_dir" --crate="$release_source_dir/target/package/qlirgo-$release_version.crate" --bin-dir="$package_install_dir/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+      - name: Compare the fixed Clippy and qlirgo lint baselines
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          clippy_bin_dir=$(dirname "$(rustup which --toolchain 1.100.1 rustc)")
+          clippy_source_dir="$RUNNER_TEMP/qlinties-clippy-source"
+          comparison_dir="$RUNNER_TEMP/qlinties-comparison"
+          mkdir "$clippy_source_dir" "$comparison_dir"
+          rust_commit=20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+          for source_file in clippy_lints/src/declared_lints.rs clippy_lints/src/deprecated_lints.rs clippy_config/src/conf.rs; do
+            curl --fail --silent --show-error --location --output "$clippy_source_dir/${source_file##*/}" \
+              "https://raw.githubusercontent.com/rust-lang/rust/$rust_commit/src/tools/clippy/$source_file"
+          done
+          python3 -B scripts/qlinties_clippy_baseline.py --bin-dir "$clippy_bin_dir" \
+            --source-dir "$clippy_source_dir" --evidence "$comparison_dir/clippy-inventory-evidence.json"
+          git fetch --no-tags origin refs/tags/v0.2.0
+          baseline_commit=eae55b3cb414f58263b9f0ab318c95058ee3d5bb
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$baseline_commit"
+          baseline_dir="$RUNNER_TEMP/qlirgo-0.2.0"
+          mkdir "$baseline_dir"
+          git archive --format=tar "$baseline_commit" | tar -x -C "$baseline_dir"
+          cargo +stable fetch --locked --manifest-path="$baseline_dir/Cargo.toml"
+          cargo +stable build --release --frozen --bins --manifest-path="$baseline_dir/Cargo.toml"
+          python3 -B scripts/compare_qlinties.py --baseline-bin-dir "$baseline_dir/target/release" \
+            --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/lint-comparison.json"
+      - name: Retain lint comparisons
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: qlinties-comparison
+          path: ${{ runner.temp }}/qlinties-comparison/*.json
+          if-no-files-found: ignore
       - name: Retain actual dependency associations and native preparation
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()

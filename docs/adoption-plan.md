@@ -77,7 +77,7 @@ Completion requires defined criteria, validation of subject identity and record 
 | Structured repairs | Source-bound edits, UTF-8 ranges, applicability, and semantics of the relevant diagnostics | Validate stale inputs, paths/ranges and edit conflicts; apply only declared supported edits and rerun appropriate checks |
 | QLT and executable doctests | Test discovery/execution, outcomes, limits, source/tool binding, and any evidence protocol | Orchestrate that protocol without invoking Rust tests, Rustdoc, or package-supplied shell code |
 
-The Qleisli dependency remains exactly `=0.2.1` until an explicit dependency-update decision and compatibility review. Preparing a future adapter does not authorize a dependency bump. Manifest schema 2 continues to require edition `"2026"` and reject unknown fields; no provisional toolchain, channel, feature, dependency, or audit fields belong in it.
+The qlinties expansion keeps the Qleisli dependency at the published `=0.3.0`. A later dependency update requires an explicit decision and compatibility review. Manifest schema 2 continues to require edition `"2026"` and reject unknown fields. New toolchain, channel, feature, dependency, or audit fields require their own supported contracts.
 
 ## Release and extension policy
 

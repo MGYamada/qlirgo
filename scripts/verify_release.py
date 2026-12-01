@@ -432,6 +432,18 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         require([rule["id"] for rule in policy["rules"]] == ["double_inverse", "redundant_repeat_one", "unused_import"], "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == "warning" for rule in policy["rules"]), "Incorrect advisory rule policy")
         require("qleisli_check" not in policy and "verified" not in policy, "Rule catalog claimed checking")
+        explanation_environment = dict(environment, QLEISLI_KERNEL=str(trap_root / "absent-kernel"))
+        for rule in policy["rules"]:
+            explained = invoke(binaries["qlinties"], ["--explain", rule["id"]], explanation_environment, "qlinties")
+            result = explained["result"]
+            require(explained["command"] == "explain" and set(result) == {"catalog_version", "explanation", "tool"}
+                    and result["catalog_version"] == policy["catalog_version"] and result["tool"] == tools["qlinties"],
+                    "Incorrect explanation result")
+            explanation = result["explanation"]
+            require(set(explanation) == {"id", "description", "rationale", "correction"}
+                    and all(explanation[key] == rule[key] for key in ("id", "description", "rationale"))
+                    and isinstance(explanation["correction"], str) and explanation["correction"],
+                    "Unexpected rule explanation")
         for name in QRATES:
             verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker)
             require(not any(marker.exists() for marker in markers.values()), "Runtime invoked developer Cargo or Rustdoc")

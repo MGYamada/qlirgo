@@ -79,7 +79,8 @@ def compare_entrypoints(name, standalone, bundled, work, environment):
     cases = [["--help"], ["--version"], ["--unknown"], [], ["--version", "--version"],
              ["--format=xml"], ["--help", "--version"]]
     if name == "qlinties":
-        cases += [["--list-rules"], ["src"], ["src", "--deny-warnings"]]
+        cases += [["--list-rules"], ["--explain", "unused_import"], ["--explain=unknown"],
+                  ["src"], ["src", "--deny-warnings"]]
     elif name == "qlifmt":
         cases += [["src"], ["src", "--check"], ["src", "--check", "--check"]]
     else:

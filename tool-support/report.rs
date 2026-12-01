@@ -234,6 +234,15 @@ fn emit_human(report: &Report) -> io::Result<()> {
         let mut output = io::stdout().lock();
         if let Some(help) = result.get("help").and_then(Value::as_str) {
             writeln!(output, "{help}")?;
+        } else if let Some(explanation) = result.get("explanation") {
+            writeln!(
+                output,
+                "{}\n{}\n\nWhy\n{}\n\nHow to address it\n{}",
+                explanation["id"].as_str().unwrap_or(""),
+                explanation["description"].as_str().unwrap_or(""),
+                explanation["rationale"].as_str().unwrap_or(""),
+                explanation["correction"].as_str().unwrap_or("")
+            )?;
         } else if report.envelope.command == "version" {
             writeln!(
                 output,
