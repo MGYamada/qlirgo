@@ -1,6 +1,6 @@
 # Prepare Qrates and Their Rust Environments for Independent Repositories
 
-Status: implemented for 0.1.7, with on-demand release verification under
+Status: implemented for 0.1.7, with optional on-demand verification under
 [QRATEBOUNDARY.md](../QRATEBOUNDARY.md). This policy supersedes the earlier
 proposal for independently advancing standard-tool versions and mixed-version
 bundles. The independent Cargo environments, extraction tooling, identity records
@@ -255,8 +255,6 @@ retain their separate verification, including Linux musl.
 The manually dispatched `Verify independent qrate extraction` workflow moves
 the original checkout away and removes read access during verification. It does
 not run on pushes or pull requests; ordinary CI retains the lightweight manifest,
-identity, dependency-direction and adapter audits. The full manually triggered
-matrix remains mandatory before every release for the exact publication
-candidate. Each component is checked separately on Linux/macOS with
-Rust 1.85 and stable. Standard-bundle version alignment and all existing public
+identity, dependency-direction and adapter audits. The optional manual matrix
+checks each component separately on Linux/macOS with Rust 1.85 and stable. Standard-bundle version alignment and all existing public
 transport, package and native-installation contracts remain unchanged.

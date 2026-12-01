@@ -1,6 +1,6 @@
 # Release checklist
 
-## Selected formal release
+## Formal release and dependency pairing
 
 Qlirgo 0.2.0 targets the exact Qleisli 0.3.0 release. The compiler, native
 checker and bundled std are one Qleisli release. The four qlirgo executables
@@ -12,8 +12,8 @@ a registry package.
 After publication, pin the verified registry crate in the root and three
 independent Cargo locks. Check its checksum against the upstream released
 crate and verify the native checker on each host. Complete the existing
-bundle, extraction, package, dry-run and installation checks before
-publishing qlirgo 0.2.0. Retain the same verified commit for the crate, tag
+bundle CI, native distribution, package, dry-run and installation checks
+before publishing a formal qlirgo release. Retain the same verified commit for the crate, tag
 and all five GitHub release assets. The published 0.2.0-beta uses
 `=0.3.0-beta` and remains available under its explicit version.
 
@@ -21,6 +21,12 @@ Root Cargo `[package].version` is the qlirgo release authority. The independent
 Rust engines declare the same full product version. The bundled qrates use
 the canonical base version. Edition selection, qrate schema and result
 protocol versions have their own contracts.
+
+Starting with qlirgo 0.2.1, the manually dispatched [independent extraction
+workflow](qrate-development.md#on-demand-workflow) is optional developer
+verification. Release qualification uses the exact candidate’s ordinary
+Linux/macOS × Rust 1.85/stable CI, crate packaging and clean installation, the
+registry dry run, and the three native distribution jobs with asset collection.
 
 ## Historical beta publication gates
 
@@ -73,8 +79,8 @@ versions remain independent. Published qargo terminal wrappers stay unchanged.
 
 1. Check the crates.io `qargo` namespace, publisher ownership, and whether the intended version already exists. Never replace an existing version.
 2. Update the changelog with the release date and make the README's version and installation instructions match the intended package. Commit the complete candidate, including Cargo configuration and lockfile, all three qrates, documentation, CI, verifiers, license, and notices. Exclude generated `target/` directories and caches.
-3. Run formatting, all Rust targets, Rust doctests, Clippy with warnings denied, and Rustdoc with warnings denied. Run `scripts/test_qrate_project.py` and `scripts/qrate_project.py` for identity, release-version and architectural checks. Root workspace checks do not cover the independent component workspaces; require the [extraction checks](qrate-development.md) for all three. These are developer operations outside qargo commands.
-4. Require Linux/macOS × Rust 1.85/stable bundle CI for that candidate. Before every release, manually dispatch `Verify independent qrate extraction` (`qrate-extraction.yml`) for the exact candidate and require all three components on both OSes and both Rust toolchains to pass. This full extraction matrix is a release gate, not a push/PR trigger; lightweight boundary audits do not replace it. It verifies each extracted component while the original checkout is unreadable. Record its candidate commit and run URL. The bundle matrix builds an extracted Git source archive and the standalone `.crate`, installs the four packaged executables, checks package inventory against candidate sources, and runs the runtime verifier. Also require all three supported native binary distribution jobs and the complete asset-collection job. Linux ARM64 remains excluded from the supported release scope because pinned Qleisli 0.2.1 fails ordinary checking (issue #18); do not publish an ARM64 Linux asset. Use that exact verified commit for publication.
+3. Run formatting, all Rust targets, Rust doctests, Clippy with warnings denied, and Rustdoc with warnings denied. Run `scripts/test_qrate_project.py` and `scripts/qrate_project.py` for identity, release-version and architectural checks. The independent component workspaces can be verified with the [on-demand extraction checks](qrate-development.md). These are developer operations outside qargo commands.
+4. Require Linux/macOS × Rust 1.85/stable bundle CI for that candidate. The bundle matrix builds an extracted Git source archive and the standalone `.crate`, installs the four packaged executables, checks package inventory against candidate sources, and runs the runtime verifier. Also require all three supported native binary distribution jobs and the complete asset-collection job. Linux ARM64 remains excluded from the supported release scope because pinned Qleisli 0.2.1 fails ordinary checking (issue #18); do not publish an ARM64 Linux asset. Use that exact verified commit for publication.
 
 After dependency preparation, the source checks include:
 
@@ -104,7 +110,7 @@ cargo publish --dry-run --locked -p qargo --registry crates-io
 
 The `Cargo-free binary distribution` workflow builds native Rust 1.85.0 bundles for Linux x86_64 on Ubuntu 24.04 and macOS x86_64/ARM64 on macOS 15/14 respectively. Linux installs the distribution's musl-tools and links statically; macOS sets `MACOSX_DEPLOYMENT_TARGET=11.0`. The verifier checks executable architecture, rejects ELF dynamic loaders/libraries, and checks Mach-O deployment metadata and system-only library dependencies. The CI summary records the exact candidate commit, tested OS, and compiler. macOS 11.0 is a deployment target, not a CI-tested host.
 
-The workflow runs for every pull request, pushes to `main` and `v*` tags, and manual dispatches. Feature-branch pushes do not start a duplicate native build. Configure the default branch's required status checks to include `Native distribution verified`, with GitHub Actions as its source, alongside the four bundle OS/toolchain checks. This final job always evaluates both the native build matrix and complete asset collection, and fails if either failed, was cancelled, or was skipped. Register it after its first successful run; the workflow name itself is not the status-check name. The manually dispatched extraction and published-release workflows are separate release requirements, not PR status checks.
+The workflow runs for every pull request, pushes to `main` and `v*` tags, and manual dispatches. Feature-branch pushes do not start a duplicate native build. Configure the default branch's required status checks to include `Native distribution verified`, with GitHub Actions as its source, alongside the four bundle OS/toolchain checks. This final job always evaluates both the native build matrix and complete asset collection, and fails if either failed, was cancelled, or was skipped. Register it after its first successful run; the workflow name itself is not the status-check name. The published-release workflow verifies the public URLs and installers after publication. Independent extraction is available as an optional manual developer workflow.
 
 For a native macOS ARM64 candidate, the equivalent local preparation is:
 
