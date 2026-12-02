@@ -24,12 +24,13 @@ use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, to
 use crate::snapshot::{Files, FrozenSources};
 
 const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--deny-warnings]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
     lint_config: Option<PathBuf>,
     deny_warnings: bool,
+    no_inherited_manifests: bool,
     help: bool,
     version: bool,
     list_rules: bool,
@@ -50,6 +51,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
         source_root: None,
         lint_config: None,
         deny_warnings: false,
+        no_inherited_manifests: false,
         help: false,
         version: false,
         list_rules: false,
@@ -61,6 +63,9 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
         match arg.to_str() {
             Some("--format=json") if !format_seen => format_seen = true,
             Some("--deny-warnings") if !options.deny_warnings => options.deny_warnings = true,
+            Some("--no-inherited-manifests") if !options.no_inherited_manifests => {
+                options.no_inherited_manifests = true;
+            }
             Some("--help") if !options.help => options.help = true,
             Some("--version") if !options.version => options.version = true,
             Some("--list-rules") if !options.list_rules => options.list_rules = true,
@@ -114,6 +119,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             || options.source_root.is_some()
             || options.deny_warnings
             || options.lint_config.is_some()
+            || options.no_inherited_manifests
         {
             return Err(Box::new(usage(
                 "Help, version, rule listing, and explanations must be used separately, without lint arguments.",
@@ -158,7 +164,10 @@ pub fn run(args: &[OsString]) -> Report {
     let Some(root) = options.source_root else {
         return usage("A source root is required.");
     };
-    let input = match adapter::CapturedCheckInput::capture(&root) {
+    let input = match adapter::CapturedCheckInput::capture_from_root(
+        &root,
+        !options.no_inherited_manifests,
+    ) {
         Ok(input) => input,
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
     };

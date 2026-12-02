@@ -184,11 +184,16 @@ impl DocumentPlan {
         &self.tool_digest
     }
 
-    pub(crate) fn publish(mut self, root: &InputDirectory, output: &Path) -> Report {
+    pub(crate) fn publish(
+        mut self,
+        root: &InputDirectory,
+        output: &Path,
+        verify: impl FnOnce() -> Result<(), Diagnostic>,
+    ) -> Report {
         if let Some(files) = self.files {
             let envelope = &mut self.report.envelope;
             envelope.result.as_mut().expect("validated result")["artifact_path"] = Value::Null;
-            match qlidoc_engine::publish_at(root, output, &files) {
+            match verify().and_then(|()| qlidoc_engine::publish_at(root, output, &files)) {
                 Ok(()) => {
                     envelope.result.as_mut().expect("validated result")["artifact_path"] =
                         json!(output.to_string_lossy());
@@ -202,4 +207,27 @@ impl DocumentPlan {
         }
         self.report
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rejected_effect_identity_leaves_managed_output_unpublished() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = InputDirectory::open(directory.path()).unwrap();
+    let response = DocumentPlan {
+        report: Report::ok("qlidoc.result", "doc", json!({"artifact_path": null})),
+        files: Some(qlidoc_engine::render_files(&Files::new(), false).unwrap()),
+        tool_digest: String::new(),
+    }
+    .publish(&root, Path::new("target/qlidoc"), || {
+        Err(Diagnostic::error(
+            "tool_identity",
+            "tool",
+            "Rejected executable identity.",
+        ))
+    });
+    assert_eq!(response.exit_code, 1);
+    assert_eq!(response.envelope.diagnostics[0].id, "tool_identity");
+    assert!(response.envelope.result.unwrap()["artifact_path"].is_null());
+    assert!(!directory.path().join("target").exists());
 }

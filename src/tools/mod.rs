@@ -73,11 +73,11 @@ pub(crate) fn lint(
     if sources.count() == 0 {
         crate::adapter::check(sources, configuration)?;
     }
-    let mut args = if deny_warnings {
-        vec!["--deny-warnings".into()]
-    } else {
-        Vec::new()
-    };
+    // The child sees the captured configuration, including captured absence.
+    let mut args = vec!["--no-inherited-manifests".into()];
+    if deny_warnings {
+        args.push("--deny-warnings".into());
+    }
     let staged_policy = policy
         .as_ref()
         .map(|policy| materialize(policy.files()))

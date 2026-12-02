@@ -163,9 +163,10 @@ Record the bytes/digests of generated sources actually consumed by compilation
 alongside their generator and input binding. This includes generated inputs from
 dependency build steps. A changed generated source changes the build binding
 even if the generator source and project snapshot are unchanged. Ordinary final
-binaries retain their separate artifact/executable digests. Unsupported or
-unrecorded build-affecting inputs must fail extraction verification rather than
-receive a claim of complete environment capture.
+binaries retain their separate artifact/executable digests. Reject unsupported
+configured inputs and unrecorded accesses covered by the implemented
+verification profile below. The binding covers the declared inventories,
+captured native inputs, and observed build outputs.
 
 Project identity, build-environment binding, and artifact identity are separate.
 The same Qleisli source identity may accompany different Rust environments; those
@@ -244,7 +245,11 @@ recorded separately. Native inventories are checked again after verification.
 
 The initial supported development hosts are native Linux x86_64 GNU with system
 GCC and macOS with Command Line Tools. macOS denies unrecorded file reads using
-Seatbelt; Linux audits successful file opens and executable launches with strace.
+Seatbelt. Linux audits successful file-content opens and executable launches
+with strace. The Linux audit does not observe metadata or existence queries,
+symlink-target lookups, or directory enumeration. These queries can affect a
+build, so the Linux audit does not establish exclusion of all ambient
+filesystem inputs.
 OS process/device interfaces and fresh build/test state are explicit runtime
 inputs, not portable project inputs. Records are observations under this fixed
 profile, not a sandbox attestation or bit-reproducibility claim. Unsupported

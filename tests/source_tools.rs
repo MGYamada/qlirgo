@@ -47,6 +47,59 @@ fn result(report: &Report) -> &Value {
     report.envelope.result.as_ref().unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn formatting_many_sources_works_with_a_low_descriptor_limit() {
+    let root = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = (0..280)
+        .map(|index| root.path().join(format!("module{index:03}.qli")))
+        .collect();
+    for path in &paths {
+        fs::write(path, SOURCE).unwrap();
+    }
+    let run = |tool, args: &[&str]| {
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 256 && exec \"$@\"", "sh", tool])
+            .args(args)
+            .arg(root.path())
+            .arg("--format=json")
+            .output()
+            .unwrap();
+        assert!(
+            output.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+        (output.status.code(), report)
+    };
+    let (exit, checked) = run(env!("CARGO_BIN_EXE_qlirgo"), &["fmt", "--check"]);
+    assert_eq!(exit, Some(1));
+    assert_eq!(
+        checked["diagnostics"][0]["id"], "formatting_required",
+        "{checked}"
+    );
+    assert_eq!(
+        checked["result"]["changed_files"].as_array().unwrap().len(),
+        paths.len()
+    );
+    for path in &paths {
+        assert_eq!(fs::read_to_string(path).unwrap(), SOURCE);
+    }
+    let (exit, written) = run(env!("CARGO_BIN_EXE_qlifmt"), &[]);
+    assert_eq!(exit, Some(0), "{written}");
+    assert_eq!(
+        written["result"]["updated_files"],
+        checked["result"]["changed_files"]
+    );
+    assert!(
+        paths
+            .iter()
+            .all(|path| fs::read_to_string(path).unwrap() != SOURCE)
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), paths.len());
+}
+
 #[test]
 fn formatting_check_and_apply_bind_original_inputs_and_preserve_checker_behavior() {
     let root = qrate();

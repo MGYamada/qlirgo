@@ -142,7 +142,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 *check,
                 &orchestrator,
             )?;
-            let report = plan.apply(original_root)?;
+            let report = plan.apply(original_root, || orchestrator.verify())?;
             Ok(subject.bind_report(report, orchestrator.to_value()))
         }
         Request::Document {
@@ -164,7 +164,9 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 plan.tool_digest().trim_start_matches("sha256:"),
                 if *include_private { "all" } else { "public" },
             );
-            let report = plan.publish(qrate.held_directory(), Path::new(&relative));
+            let report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
+                orchestrator.verify()
+            });
             Ok(
                 CapturedSubject::Qrate(Box::new(qrate))
                     .bind_report(report, orchestrator.to_value()),

@@ -222,7 +222,7 @@ class BuildGuard:
 
 
 def audit_linux_access(trace, roots):
-    """Reject every observed unrecorded read/launch, reporting the full set."""
+    """Reject unrecorded file opens and executable launches in the trace."""
     import re
     violations = set()
     pending = {}

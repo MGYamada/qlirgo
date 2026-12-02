@@ -25,6 +25,12 @@ protocol versions have their own contracts.
 Release qualification uses the exact candidate’s ordinary
 Linux/macOS × Rust 1.85/stable CI, crate packaging and clean installation, the
 registry dry run, and the three native distribution jobs with asset collection.
+For a formal release, check that the `README.md` release link, installer URL,
+`--version` argument, example installation prefix, and crates.io link all name
+the candidate version. Retain the target-release installer advice and Intel Mac
+checker instructions. Check that the candidate installer lists the exact
+Qleisli version for the candidate and rejects unknown release versions with
+directions to their own installer. Keep all previously published files intact.
 Developers can run optional extraction verification locally. See the
 [local verification instructions](qrate-development.md#verifying-without-the-original-checkout).
 

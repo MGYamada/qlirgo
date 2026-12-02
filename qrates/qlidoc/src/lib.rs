@@ -14,7 +14,7 @@ use qleisli::frontend::lexer::{Token, TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use support::report::{Diagnostic, Report, path_argument, tool_info};
+use support::report::{Diagnostic, Report, ToolIdentity, path_argument, tool_info};
 use support::snapshot::{Files, portable_relative};
 use support::source::{capture_source, parse_diagnostic, syntax_step};
 
@@ -101,6 +101,13 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
 
 /// Execute the CLI against captured source bytes; no Qleisli checker or host backend runs.
 pub fn run(args: &[OsString]) -> Report {
+    run_with_verifier(args, ToolIdentity::verify)
+}
+
+fn run_with_verifier(
+    args: &[OsString],
+    verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
+) -> Report {
     let special: Vec<_> = args.iter().filter(|arg| *arg != "--format=json").collect();
     if special.len() == 1 && (special[0] == "--help" || special[0] == "--version") {
         if args.iter().filter(|arg| *arg == "--format=json").count() > 1 {
@@ -122,10 +129,11 @@ pub fn run(args: &[OsString]) -> Report {
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
-    let tool = match tool_info("qlidoc", VERSION) {
-        Ok(tool) => tool,
+    let identity = match ToolIdentity::capture("qlidoc", VERSION) {
+        Ok(identity) => identity,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
+    let tool = identity.to_value();
     let mut result = json!({
         "source_count":input.sources.count(),
         "source_id":input.sources.source_id(),
@@ -170,7 +178,7 @@ pub fn run(args: &[OsString]) -> Report {
     if let Err(error) = reject_input_overlap(&opts.input, &output) {
         return bound_failure(error, result);
     }
-    match publish(&output, &rendered) {
+    match verify(&identity).and_then(|()| publish(&output, &rendered)) {
         Ok(()) => {
             result["artifact_path"] = json!(output_label);
             Report::ok(FORMAT, "doc", result)
@@ -494,6 +502,39 @@ fn publication_error(error: support::publication::PublicationError) -> Diagnosti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_effect_identity_leaves_standalone_output_unpublished() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        let output = root.path().join("output");
+        fs::create_dir(&source).unwrap();
+        fs::write(
+            source.join("main.qli"),
+            "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}",
+        )
+        .unwrap();
+        let mut captured = None;
+        let report = run_with_verifier(
+            &[
+                source.into_os_string(),
+                format!("--output={}", output.display()).into(),
+            ],
+            |identity| {
+                captured = Some(identity.to_value());
+                Err(Diagnostic::error(
+                    "tool_identity",
+                    "tool",
+                    "Rejected executable identity.",
+                ))
+            },
+        );
+        let result = report.envelope.result.unwrap();
+        assert_eq!(report.exit_code, 1);
+        assert_eq!(result["tool"], captured.unwrap());
+        assert!(result["artifact_path"].is_null());
+        assert!(!output.exists());
+    }
 
     #[test]
     fn current_body_forms_render_original_signatures_without_evaluation() {

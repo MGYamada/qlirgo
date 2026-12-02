@@ -22,6 +22,13 @@ pub struct CapturedCheckInput {
 
 impl CapturedCheckInput {
     pub fn capture(root: &Path) -> Result<Self, Diagnostic> {
+        Self::capture_from_root(root, true)
+    }
+
+    pub(super) fn capture_from_root(
+        root: &Path,
+        inherit_manifests: bool,
+    ) -> Result<Self, Diagnostic> {
         // Select through the existing capability; pathname canonicalization
         // must not choose either the source subject or its inherited config.
         let directory = InputDirectory::open(root)?;
@@ -36,7 +43,10 @@ impl CapturedCheckInput {
             }
         }
         let sources = FrozenSources::from_files(source_files)?;
-        if !configuration.contains_key("Qlirgo.toml") && !configuration.contains_key("Qargo.toml") {
+        if inherit_manifests
+            && !configuration.contains_key("Qlirgo.toml")
+            && !configuration.contains_key("Qargo.toml")
+        {
             if let Some(pair) = directory.inherited_source_manifests()? {
                 configuration.extend(pair);
             }

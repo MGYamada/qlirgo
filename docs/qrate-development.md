@@ -103,13 +103,15 @@ control. Formatter and documentation comparisons select an absent checker and re
 
 On macOS the Cargo commands run in a dedicated Seatbelt sandbox that permits
 reads from captured inputs and writes only to fresh build/test state. On Linux,
-`strace` is required to audit successful opens and executable launches against
+`strace` is required to audit successful file-content opens and executable launches against
 the admitted paths. Directory-only descriptors permit path traversal; subsequent
 file-content opens remain audited. Failed executable probes supply no executable
 bytes, and interleaved syscall entries/returns are matched by process identity.
-Unrecorded reads in those guarded Cargo stages fail verification. Direct runtime
-comparison subprocesses are not wrapped by that guard; this is not a whole-process
-read attestation.
+Observed unrecorded file-content opens and launches in the guarded Linux Cargo
+stages fail verification. Metadata and existence queries, symlink-target
+lookups, and directory enumeration are outside that audit. The guard covers
+Cargo stages only, and the extraction record makes no claim of whole-process
+filesystem isolation.
 
 Native build records bind the actual Rust installation, compiler/helper binaries,
 native SDK/header/library inventories, selected commands, admitted environment,
