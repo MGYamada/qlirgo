@@ -1,6 +1,6 @@
 # Changelog
 
-## qlirgo 0.2.2 — Unreleased
+## qlirgo 0.2.2 — 2026-12-02
 
 - Configure lint levels for rules and groups with an explicit JSON policy. Module and function scopes can override broader settings in both `qlinties` and `qlirgo lint`.
 - Add opt-in diagnostics for qualified calls to imported declarations, double Bit negation, and conditionals with opposite literal Bit results.

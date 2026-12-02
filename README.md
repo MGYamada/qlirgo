@@ -10,13 +10,13 @@ qlidoc for generating Markdown documentation.
 
 ## Installation
 
-The [0.2.1 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.1)
+The [0.2.2 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.2)
 has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.1/install.sh -o install.sh
-sh install.sh --version 0.2.1 --prefix "$HOME/.local/qlirgo-0.2.1"
-export PATH="$HOME/.local/qlirgo-0.2.1/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.2/install.sh -o install.sh
+sh install.sh --version 0.2.2 --prefix "$HOME/.local/qlirgo-0.2.2"
+export PATH="$HOME/.local/qlirgo-0.2.2/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -27,8 +27,8 @@ Checking, building, and linting nonempty sources require an explicit
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For published Cargo installation, see [crates.io](https://crates.io/crates/qlirgo/0.2.1).
-The [crate README](README.crates.md) covers the 0.2.2 development candidate.
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.2)
+and the [crate README](README.crates.md).
 
 ## Documentation
 
