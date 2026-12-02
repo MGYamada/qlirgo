@@ -106,6 +106,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
         Request::Lint {
             input,
             executable,
+            lint_config,
             deny_warnings,
         } => {
             let subject = CapturedSubject::capture_for_lint(input)?;
@@ -115,6 +116,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 subject.sources(),
                 &configuration,
                 executable.as_deref(),
+                lint_config.as_deref(),
                 *deny_warnings,
                 &orchestrator,
             )?;

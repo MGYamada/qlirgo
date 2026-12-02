@@ -67,6 +67,20 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path="$release_source_dir/Cargo.toml" > "$RUNNER_TEMP/archive-dependencies.json"
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/archive-dependencies.json" --manifest-path="$release_source_dir/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_release.py" --source-root="$release_source_dir" --bin-dir="$release_source_dir/target/release" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+      - name: Verify declared documentation examples
+        shell: bash
+        run: |
+          release_source_dir="$RUNNER_TEMP/qlirgo-source"
+          python3 scripts/verify_doc_examples.py --root="$release_source_dir" \
+            --document=README.crates.md --document=docs/adoption-plan.md \
+            --bin-dir="$release_source_dir/target/release" --output="$RUNNER_TEMP/documentation-examples.json"
+          python3 scripts/test_doc_examples.py --bin-dir="$release_source_dir/target/release"
+      - name: Retain documentation example observations
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: documentation-examples-${{ matrix.os }}-${{ matrix.toolchain }}
+          path: ${{ runner.temp }}/documentation-examples.json
+          if-no-files-found: error
       - name: Verify crates.io packaging and installation
         shell: bash
         run: |
@@ -97,15 +111,15 @@ jobs:
           done
           python3 -B scripts/qlinties_clippy_baseline.py --bin-dir "$clippy_bin_dir" \
             --source-dir "$clippy_source_dir" --evidence "$comparison_dir/clippy-inventory-evidence.json"
-          git fetch --no-tags origin refs/tags/v0.2.0
-          baseline_commit=eae55b3cb414f58263b9f0ab318c95058ee3d5bb
+          git fetch --no-tags origin refs/tags/v0.2.1
+          baseline_commit=135badb4894ff4f22ff5ad12b4a61212b788bc6f
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$baseline_commit"
-          baseline_dir="$RUNNER_TEMP/qlirgo-0.2.0"
+          baseline_dir="$RUNNER_TEMP/qlirgo-0.2.1"
           mkdir "$baseline_dir"
           git archive --format=tar "$baseline_commit" | tar -x -C "$baseline_dir"
           cargo +stable fetch --locked --manifest-path="$baseline_dir/Cargo.toml"
           cargo +stable build --release --frozen --bins --manifest-path="$baseline_dir/Cargo.toml"
-          python3 -B scripts/compare_qlinties.py --baseline-bin-dir "$baseline_dir/target/release" \
+          python3 -B scripts/compare_qlinties.py --baseline-version=0.2.1 --baseline-bin-dir "$baseline_dir/target/release" \
             --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/lint-comparison.json"
       - name: Retain lint comparisons
         if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'

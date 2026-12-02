@@ -1,5 +1,6 @@
-qlirgo and qlinties
-Copyright 2026 Masahiko G. Yamada
+qlirgo, qlinties, qlifmt, and qlidoc
+Copyright 2026 Qleisli Project Contributors
 
 Licensed under the Apache License, Version 2.0.
+See LICENSE for the terms and conditions.
 Third-party Rust dependencies retain their respective licenses and attribution.

@@ -1,9 +1,12 @@
 //! Validate closed child-tool responses against frozen sources and tool identities.
 
+use qleisli::frontend::{ast::Span, parser::parse_module};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::qlinties_engine::policy::{CapturedPolicy, Policy};
 use crate::report::{Diagnostic, Envelope};
 use crate::snapshot::{Files, FrozenSources};
 use crate::{PROFILE, QLEISLI_VERSION, VERSION};
@@ -62,6 +65,7 @@ struct LintResult {
     source_id: String,
     qleisli_check: Step,
     tool: Tool,
+    lint_config_id: Option<String>,
 }
 
 pub(super) fn closed_object(value: &Value, fields: &[&str]) -> bool {
@@ -186,6 +190,7 @@ pub(super) fn lint_response(
     sources: &FrozenSources,
     digest: &str,
     deny: bool,
+    configured: Option<&CapturedPolicy>,
 ) -> Result<Envelope, Diagnostic> {
     let _: Response<Option<LintResult>> = serde_json::from_slice(bytes).map_err(|_| {
         transport("qlinties returned repeated fields, unsupported fields or invalid field types.")
@@ -205,6 +210,12 @@ pub(super) fn lint_response(
     let Some(diagnostics) = value["diagnostics"].as_array() else {
         return Err(transport("qlinties diagnostics must be an array."));
     };
+    let defaults = Policy::default();
+    let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
+    let mut modules = BTreeMap::new();
+    let mut compiler_failed = false;
+    let mut lint_errors = false;
+    let mut warnings = false;
     for diagnostic in diagnostics {
         if !closed_object(diagnostic, DIAGNOSTIC_FIELDS)
             || !diagnostic["message"].is_string()
@@ -215,12 +226,34 @@ pub(super) fn lint_response(
         let category = diagnostic["category"].as_str().unwrap_or("");
         let id = diagnostic["id"].as_str().unwrap_or("");
         let severity = diagnostic["severity"].as_str().unwrap_or("");
+        let primary = &diagnostic["primary"];
+        if !location_valid(primary, sources, category == "compiler") {
+            return Err(transport(
+                "qlinties diagnostic locations do not match the captured source bytes.",
+            ));
+        }
         if category == "lint" {
-            if crate::rules::find(id).is_none() || severity != "warning" {
+            let rule = crate::rules::find(id)
+                .ok_or_else(|| transport("qlinties returned an unknown lint rule."))?;
+            let path = primary["path"].as_str().expect("validated path");
+            let span = Span::new(
+                primary["start"].as_u64().expect("validated start") as usize,
+                primary["end"].as_u64().expect("validated end") as usize,
+            );
+            if policy.uses_function_scopes(path) && !modules.contains_key(path) {
+                let source = std::str::from_utf8(&sources.files()[path])
+                    .map_err(|_| transport("qlinties returned a finding in non-UTF-8 input."))?;
+                let ast = parse_module(source)
+                    .map_err(|_| transport("qlinties returned a finding in unparsable input."))?;
+                modules.insert(path, ast);
+            }
+            if policy.level(rule, path, span, modules.get(path)).severity() != Some(severity) {
                 return Err(transport(
-                    "qlinties returned an unknown lint rule or severity.",
+                    "qlinties returned a severity outside the selected lint policy.",
                 ));
             }
+            lint_errors |= severity == "error";
+            warnings |= severity == "warning";
         } else if category != "compiler"
             || ![
                 "project",
@@ -244,11 +277,8 @@ pub(super) fn lint_response(
             return Err(transport(
                 "qlinties returned an unexpected diagnostic category.",
             ));
-        }
-        if !location_valid(&diagnostic["primary"], sources, category == "compiler") {
-            return Err(transport(
-                "qlinties diagnostic locations do not match the captured source bytes.",
-            ));
+        } else {
+            compiler_failed = true;
         }
     }
     let result = &value["result"];
@@ -257,10 +287,17 @@ pub(super) fn lint_response(
             "qlinties omitted the captured source and tool identity binding.",
         ));
     }
-    if !closed_object(
-        result,
-        &["source_count", "source_id", "qleisli_check", "tool"],
-    ) || result["source_count"].as_u64() != Some(sources.count() as u64)
+    let mut fields = vec!["source_count", "source_id", "qleisli_check", "tool"];
+    if let Some(configured) = configured {
+        fields.push("lint_config_id");
+        if result["lint_config_id"] != configured.id() {
+            return Err(transport(
+                "qlinties returned an unrelated lint configuration identity.",
+            ));
+        }
+    }
+    if !closed_object(result, &fields)
+        || result["source_count"].as_u64() != Some(sources.count() as u64)
         || result["source_id"] != sources.source_id()
         || !step_valid(&result["qleisli_check"], sources.count())
     {
@@ -274,21 +311,11 @@ pub(super) fn lint_response(
             "qlinties tool identity or profile is incompatible.",
         ));
     }
-    let errors = diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic["severity"] == "error");
-    let warnings = diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic["severity"] == "warning");
-    let outcome = value["outcome"].as_str().unwrap_or("");
-    if (outcome == "ok"
-        && (status != 0
-            || errors
-            || deny && warnings
-            || result["qleisli_check"]["status"] == "failed"))
-        || (outcome == "error" && (status != 1 || !(errors || deny && warnings)))
-        || (errors && result["qleisli_check"]["status"] != "failed")
-        || (result["qleisli_check"]["status"] == "failed" && (!errors || warnings))
+    let failed = compiler_failed || lint_errors || deny && warnings;
+    if value["outcome"] != if failed { "error" } else { "ok" }
+        || status != i32::from(failed)
+        || compiler_failed != (result["qleisli_check"]["status"] == "failed")
+        || (compiler_failed && (lint_errors || warnings))
     {
         return Err(transport(
             "qlinties exit status, outcome and diagnostics are inconsistent.",
@@ -400,6 +427,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn configured_lint_checks_severity_scope_and_policy_identity() {
+        let text = "fn exempt(b:Bit)->Bit{not not b}\nfn reported(b:Bit)->Bit{not not b}";
+        let sources =
+            FrozenSources::from_files(Files::from([("rules.qli".into(), text.as_bytes().into())]))
+                .unwrap();
+        let path = tempfile::tempdir().unwrap();
+        let config = path.path().join("rules.json");
+        std::fs::write(
+            &config,
+            br#"{
+            "version": 1,
+            "settings": [{"kind":"rule","id":"double_negation","level":"deny"}],
+            "scopes": [{"module":"rules.qli","function":"exempt","reason":"demonstration",
+                        "settings":[{"kind":"group","id":"complexity","level":"allow"}]}]
+        }"#,
+        )
+        .unwrap();
+        let policy = CapturedPolicy::capture(&config).unwrap();
+        let diagnostic = |start: usize, line: usize| {
+            let column = text.lines().nth(line - 1).unwrap().find("not").unwrap() + 1;
+            json!({
+                "id":"double_negation", "category":"lint", "severity":"error",
+                "primary":{"path":"rules.qli","start":start,"end":start + 9,"line":line,"column":column},
+                "message":"advice", "suggestion":null
+            })
+        };
+        let mut response = json!({
+            "format":"qlinties.result","version":1,"command":"lint","outcome":"error",
+            "diagnostics":[diagnostic(text.rfind("not not").unwrap(), 2)],
+            "result":{"source_count":1,"source_id":sources.source_id(),
+                      "lint_config_id":policy.id(),"qleisli_check":{"status":"passed","reason":null},
+                      "tool":{"name":"qlinties","version":VERSION,"executable_sha256":"digest",
+                              "qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}
+        });
+        let parse = |value: &Value, configured| {
+            lint_response(
+                &serde_json::to_vec(value).unwrap(),
+                1,
+                &sources,
+                "digest",
+                false,
+                configured,
+            )
+        };
+        assert!(parse(&response, Some(&policy)).is_ok());
+        assert!(parse(&response, None).is_err());
+        response["result"]["lint_config_id"] = json!("sha256:stale");
+        assert!(parse(&response, Some(&policy)).is_err());
+        response["result"]["lint_config_id"] = json!(policy.id());
+        response["diagnostics"][0]["severity"] = json!("warning");
+        assert!(parse(&response, Some(&policy)).is_err());
+        response["diagnostics"][0] = diagnostic(text.find("not not").unwrap(), 1);
+        assert!(parse(&response, Some(&policy)).is_err());
+    }
+
+    #[test]
     fn failed_compiler_steps_cannot_carry_lint_warnings() {
         let sources = FrozenSources::from_files(BTreeMap::from([(
             "module.qli".into(),
@@ -417,7 +500,8 @@ mod tests {
                 1,
                 &sources,
                 "digest",
-                true
+                true,
+                None,
             )
             .is_err()
         );
@@ -428,7 +512,8 @@ mod tests {
                 1,
                 &sources,
                 "digest",
-                true
+                true,
+                None,
             )
             .is_err()
         );
@@ -439,7 +524,8 @@ mod tests {
                 1,
                 &sources,
                 "digest",
-                true
+                true,
+                None,
             )
             .is_ok()
         );
@@ -447,7 +533,7 @@ mod tests {
             let mut old = response.clone();
             old["format"] = json!(legacy);
             let bytes = serde_json::to_vec(&old).unwrap();
-            assert!(lint_response(&bytes, 1, &sources, "digest", true).is_err());
+            assert!(lint_response(&bytes, 1, &sources, "digest", true, None).is_err());
         }
         for reason in [Value::Null, json!("other"), json!("no_sources"), json!(42)] {
             response["result"]["qleisli_check"]["reason"] = reason;
@@ -457,7 +543,8 @@ mod tests {
                     1,
                     &sources,
                     "digest",
-                    true
+                    true,
+                    None,
                 )
                 .is_err()
             );
@@ -466,7 +553,7 @@ mod tests {
         let repeated = serde_json::to_string(&response)
             .unwrap()
             .replace("\"version\":1", "\"version\":1,\"version\":1");
-        assert!(lint_response(repeated.as_bytes(), 1, &sources, "digest", true).is_err());
+        assert!(lint_response(repeated.as_bytes(), 1, &sources, "digest", true, None).is_err());
         response["result"] = Value::Null;
         assert!(
             lint_response(
@@ -474,7 +561,8 @@ mod tests {
                 1,
                 &sources,
                 "digest",
-                true
+                true,
+                None,
             )
             .is_err()
         );

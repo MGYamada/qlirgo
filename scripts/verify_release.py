@@ -389,7 +389,13 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
     bin_dir = bin_dir.resolve()
     verify_versions(source_root, PRODUCT_VERSION)
     audit(source_root)
-    for label in ("Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "install.sh", "docs/specification.md", "docs/releasing.md", "docs/toolchains.md", "docs/ecosystem-policy.md", "docs/qrate-extraction-plan.md", "docs/qrate-development.md", "AGENTS.md", "QRATEBOUNDARY.md", *["rust/" + name + "/" + file for name in QRATES for file in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")]):
+    for label in (
+        "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "README.md", "README.crates.md",
+        "CHANGELOG.md", "install.sh", "docs/specification.md", "docs/releasing.md",
+        "docs/toolchains.md", "docs/ecosystem-policy.md", "docs/qrate-extraction-plan.md",
+        "docs/qrate-development.md", "AGENTS.md", "QRATEBOUNDARY.md",
+        *[f"rust/{name}/{file}" for name in QRATES for file in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")],
+    ):
         require((source_root / label).is_file(), "Missing source-release input: " + label)
     for label in ("Cargo.toml", *["rust/" + name + "/Cargo.toml" for name in QRATES]):
         manifest = (source_root / label).read_text(encoding="utf-8")
@@ -427,10 +433,15 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 1 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 2 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
-        require([rule["id"] for rule in policy["rules"]] == ["double_inverse", "redundant_repeat_one", "unused_import"], "Incorrect rule inventory")
-        require(all(rule["promotion"] == "advisory" and rule["default_severity"] == "warning" for rule in policy["rules"]), "Incorrect advisory rule policy")
+        defaults = {
+            "absolute_paths": "allow", "double_inverse": "warning", "double_negation": "allow",
+            "needless_bool": "allow", "redundant_repeat_one": "warning", "unused_import": "warning",
+        }
+        require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
+        require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]
+                    for rule in policy["rules"]), "Incorrect advisory rule policy")
         require("qleisli_check" not in policy and "verified" not in policy, "Rule catalog claimed checking")
         explanation_environment = dict(environment, QLEISLI_KERNEL=str(trap_root / "absent-kernel"))
         for rule in policy["rules"]:

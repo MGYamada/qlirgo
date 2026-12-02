@@ -70,6 +70,157 @@ fn reusing_a_wide_build_keeps_open_descriptors_bounded() {
 }
 
 #[test]
+fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
+    let qrate = qrate();
+    let source = qrate.path().join("src");
+    fs::write(
+        source.join("gates.qli"),
+        "pub unitary fn flip(q:Q<Bit>)->Q<Bit>{h(q)}",
+    )
+    .unwrap();
+    let main = "use gates::flip;\n\
+        unitary fn a(q:Q<Bit>)->Q<Bit>{gates::flip(q)}\n\
+        unitary fn direct(q:Q<Bit>)->Q<Bit>{flip(q)}\n\
+        fn choose(bit:Bit)->Bit{if bit {1} else {0}}\n\
+        fn exempt(bit:Bit)->Bit{not not bit}\n\
+        fn simple(bit:Bit)->Bit{not bit}\n\
+        fn same(bit:Bit)->Bit{if bit {0} else {0}}";
+    fs::write(source.join("main.qli"), main).unwrap();
+    let other = "pub use gates::flip;\n\
+        unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
+        classical fn negate(bit:Bit)->Bit{not not bit}";
+    fs::write(source.join("other.qli"), other).unwrap();
+    let policy = qrate.path().join("lint policy.json");
+    let settings = json!({
+        "version": 1,
+        "settings": [
+            {"kind":"group", "id":"complexity", "level":"deny"},
+            {"kind":"rule", "id":"absolute_paths", "level":"warn"}
+        ],
+        "scopes": [
+            {"module":"main.qli", "reason":"Examples are advisory.",
+             "settings":[{"kind":"group", "id":"complexity", "level":"warn"}]},
+            {"module":"main.qli", "function":"exempt", "reason":"Demonstrate the nested form.",
+             "settings":[{"kind":"rule", "id":"double_negation", "level":"allow"}]}
+        ]
+    });
+    fs::write(&policy, serde_json::to_vec(&settings).unwrap()).unwrap();
+    let direct = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        .arg(&source)
+        .arg("--lint-config")
+        .arg(&policy)
+        .arg("--format=json")
+        .output()
+        .unwrap();
+    let embedded = run(
+        qrate.path(),
+        "lint",
+        &[
+            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            &format!("--lint-config={}", policy.display()),
+        ],
+    );
+    assert_eq!(
+        direct.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&direct.stdout)
+    );
+    assert!(direct.stderr.is_empty());
+    let direct: qlirgo_tools::report::Envelope = serde_json::from_slice(&direct.stdout).unwrap();
+    assert_eq!(embedded.exit_code, 1, "{:?}", embedded.envelope);
+    let mut managed_diagnostics = direct.diagnostics.clone();
+    for diagnostic in &mut managed_diagnostics {
+        let primary = diagnostic.primary.as_mut().unwrap();
+        primary.path = format!("src/{}", primary.path);
+    }
+    assert_eq!(managed_diagnostics, embedded.envelope.diagnostics);
+    let diagnostics = direct
+        .diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.id.as_str(), diagnostic.severity.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        diagnostics,
+        [
+            ("absolute_paths", "warning"),
+            ("needless_bool", "warning"),
+            ("double_negation", "error"),
+        ]
+    );
+    let absolute = direct.diagnostics[0].primary.as_ref().unwrap();
+    assert_eq!(&main[absolute.start..absolute.end], "gates::flip");
+    let direct_result = direct.result.unwrap();
+    for field in [
+        "qleisli_check",
+        "source_id",
+        "source_count",
+        "tool",
+        "lint_config_id",
+    ] {
+        assert_eq!(direct_result[field], result(&embedded)[field]);
+    }
+    assert_eq!(result(&embedded)["steps"][2]["reason"], "denied_lints");
+
+    let default = run(
+        qrate.path(),
+        "lint",
+        &[concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"))],
+    );
+    assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
+    assert!(default.envelope.diagnostics.is_empty());
+    assert!(result(&default).get("lint_config_id").is_none());
+
+    let mut warnings_policy = settings;
+    warnings_policy["settings"][0]["level"] = json!("warn");
+    fs::write(&policy, serde_json::to_vec(&warnings_policy).unwrap()).unwrap();
+    let warning_denial = run(
+        qrate.path(),
+        "lint",
+        &[
+            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            &format!("--lint-config={}", policy.display()),
+            "--deny-warnings",
+        ],
+    );
+    assert_eq!(warning_denial.exit_code, 1, "{:?}", warning_denial.envelope);
+    assert_eq!(warning_denial.envelope.diagnostics.len(), 3);
+    assert!(
+        warning_denial
+            .envelope
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.severity == "warning")
+    );
+    assert_eq!(
+        result(&warning_denial)["steps"][2]["reason"],
+        "denied_warnings"
+    );
+    assert_ne!(
+        result(&warning_denial)["lint_config_id"],
+        direct_result["lint_config_id"]
+    );
+
+    fs::write(source.join("main.qli"), "not a module {{{").unwrap();
+    let rejected = run(
+        qrate.path(),
+        "lint",
+        &[
+            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            &format!("--lint-config={}", policy.display()),
+        ],
+    );
+    assert_eq!(rejected.exit_code, 1, "{:?}", rejected.envelope);
+    assert_eq!(rejected.envelope.diagnostics.len(), 1);
+    assert_eq!(rejected.envelope.diagnostics[0].id, "parse");
+    assert_eq!(result(&rejected)["steps"][2]["reason"], "compiler_error");
+    assert_eq!(
+        result(&rejected)["lint_config_id"],
+        result(&warning_denial)["lint_config_id"]
+    );
+}
+
+#[test]
 fn empty_qrate_check_and_build_report_no_compiler_result() {
     let qrate = qrate();
     let check = run(qrate.path(), "check", &[]);

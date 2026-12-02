@@ -58,6 +58,60 @@ fn public_reexports_are_not_suggested_for_unused_import_removal() {
 }
 
 #[test]
+fn qualified_calls_and_unused_imports_give_compatible_advice() {
+    let client = "use gates::flip; unitary fn call(q:Q<Bit>)->Q<Bit>{gates::flip(q)}";
+    let gates = "pub unitary fn flip(q:Q<Bit>)->Q<Bit>{h(q)}";
+    let inputs = &[("client.qli", client), ("gates.qli", gates)];
+    let default = lint(inputs, false);
+    let [unused] = warnings(&default) else {
+        panic!("Expected one unused import");
+    };
+    assert_eq!(
+        unused.suggestion.as_deref(),
+        Some("Remove the unused import.")
+    );
+
+    let root = root(inputs);
+    let config = root.path().join("lint.json");
+    fs::write(
+        &config,
+        r#"{"version":1,"settings":[
+        {"kind":"rule","id":"absolute_paths","level":"warn"},
+        {"kind":"rule","id":"unused_import","level":"deny"}
+    ]}"#,
+    )
+    .unwrap();
+    let report = qlinties::run(&[
+        root.path().as_os_str().to_owned(),
+        OsString::from("--lint-config"),
+        config.into_os_string(),
+    ]);
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    let [unused, qualified] = report.envelope.diagnostics.as_slice() else {
+        panic!(
+            "Expected both configured diagnostics: {:?}",
+            report.envelope
+        );
+    };
+    assert_eq!(
+        (unused.id.as_str(), unused.severity.as_str()),
+        ("unused_import", "error")
+    );
+    assert_eq!(
+        (qualified.id.as_str(), qualified.severity.as_str()),
+        ("absolute_paths", "warning")
+    );
+    assert_eq!(
+        unused.suggestion.as_deref(),
+        Some("Keep this import and use its short name in the reported qualified calls.")
+    );
+    assert_eq!(
+        qualified.suggestion.as_deref(),
+        Some("Consider using the imported name at this call.")
+    );
+}
+
+#[test]
 fn a_partially_used_group_points_only_to_the_unused_member() {
     let source = "#![no_implicit_prelude]\nuse std::gate::{x,z};\npub unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}";
     let report = lint(&[("gate.qli", source)], false);
@@ -148,7 +202,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 1);
+    assert_eq!(result["catalog_version"], 2);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -166,12 +220,22 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         .collect();
     assert_eq!(
         ids,
-        ["double_inverse", "redundant_repeat_one", "unused_import"]
+        [
+            "absolute_paths", "double_inverse", "double_negation",
+            "needless_bool", "redundant_repeat_one", "unused_import",
+        ]
     );
     for rule in rules {
         assert!(groups.contains(&rule["group"].as_str().unwrap()));
         assert_eq!(rule["promotion"], "advisory");
-        assert_eq!(rule["default_severity"], "warning");
+        let default = if ["absolute_paths", "double_negation", "needless_bool"]
+            .contains(&rule["id"].as_str().unwrap())
+        {
+            "allow"
+        } else {
+            "warning"
+        };
+        assert_eq!(rule["default_severity"], default);
         assert!(!rule["rationale"].as_str().unwrap().is_empty());
     }
     for args in [
@@ -180,6 +244,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         vec!["--version", "--list-rules"],
         vec!["--list-rules", "source"],
         vec!["--list-rules", "--deny-warnings"],
+        vec!["--list-rules", "--lint-config=unused.json"],
         vec!["--list-rules", "--format=json", "--format=json"],
     ] {
         let args: Vec<_> = args.into_iter().map(OsString::from).collect();
@@ -211,7 +276,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 1);
+        assert_eq!(result["catalog_version"], 2);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

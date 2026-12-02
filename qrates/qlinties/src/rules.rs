@@ -1,10 +1,10 @@
 //! Advisory rule policy, independently versioned from product and result envelopes.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 1;
+pub const CATALOG_VERSION: u32 = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Group {
     Idiom,
@@ -62,8 +62,45 @@ pub const DOUBLE_INVERSE: Rule = Rule {
     suggestion: "Use the original operation instead of the two inverse constructors.",
 };
 
+pub const ABSOLUTE_PATHS: Rule = Rule {
+    id: "absolute_paths",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A call uses a module-qualified path for an unshadowed, explicitly imported declaration.",
+    rationale: "An available short import can make a local call easier to read.",
+    suggestion: "Consider using the imported name at this call.",
+};
+
+pub const DOUBLE_NEGATION: Rule = Rule {
+    id: "double_negation",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Bit expression applies not twice.",
+    rationale: "One Bit expression is easier to read without two explicit negations.",
+    suggestion: "Consider using the inner Bit expression directly.",
+};
+
+pub const NEEDLESS_BOOL: Rule = Rule {
+    id: "needless_bool",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime conditional has statement-free branches with opposite literal Bit results.",
+    rationale: "The conditional can be expressed using its Bit condition and, if needed, one negation.",
+    suggestion: "Use the condition when the first branch yields 1, or negate it when the first branch yields 0.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 3] = [DOUBLE_INVERSE, REDUNDANT_REPEAT_ONE, UNUSED_IMPORT];
+pub const RULES: [Rule; 6] = [
+    ABSOLUTE_PATHS,
+    DOUBLE_INVERSE,
+    DOUBLE_NEGATION,
+    NEEDLESS_BOOL,
+    REDUNDANT_REPEAT_ONE,
+    UNUSED_IMPORT,
+];
 
 pub fn find(id: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.id == id)

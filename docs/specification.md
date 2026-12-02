@@ -116,11 +116,11 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
-- qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
+- qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--check]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items]: generate Markdown for the qrate source root through qlidoc on frozen sources; validate the child response and all generated files before publishing under target/qlidoc/<input-id>/<tool-id>/<public-or-all>/. The path components use SHA-256 hex without the sha256: label.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
-- qlinties <source-root> [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
+- qlinties <source-root> [--lint-config=PATH] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlinties --explain ID (also --explain=ID): explain an exact, case-sensitive qlinties rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
 - qlifmt <file-or-source-root> [--check]: parse captured .qli sources, generate validated formatting candidates, and write them unless --check is requested.
@@ -129,7 +129,59 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlinties=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
 
-For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlinties retains its existing source/tool-bound failure fields; parent lint adds only its configuration ID. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
+For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlinties retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
+
+## Development verification of documentation examples
+
+Developers explicitly select Markdown files and already built tools with
+`python3 scripts/verify_doc_examples.py --root DIR --document PATH --bin-dir DIR --output PATH`.
+Repeat `--document` to include handwritten or generated artifacts. Paths are
+relative to the selected root. The verifier accepts ordinary Markdown files and
+rejects links and traversal through the selected root. Unmarked Markdown is
+outside the check. An annotated example starts with a whole-line
+`<!-- qlirgo-example {…} -->` comment and one or more following
+`qli` fenced blocks. Each block supplies one file, in the order declared by
+the annotation. Annotations inside ordinary fenced code are ignored.
+
+Annotation keys are `id` (a unique lowercase identifier with optional
+hyphens), `edition` (explicitly `"2026"`), `expect`, and `files` (a nonempty
+list of distinct, portable source-relative `.qli` paths). Each of the
+following expectations has its own observation.
+
+| Expectation | Required observation |
+| --- | --- |
+| `check` | Ordinary `qlirgo check` passes on an isolated schema-2 qrate with all declared files. |
+| `reject` | Ordinary checking reports exactly the compiler error named by the additional `diagnostic` key, located in one of the example's files. |
+| `syntax` | Standalone `qlifmt` successfully parses the captured files in a disposable staging directory. |
+| `illustrative` | The captured fragment is recorded as illustrative, with checking skipped. |
+
+The `invalid_ir` diagnostic is unavailable as an expected rejection because
+it can also describe a native checker failure. Unknown annotations, repeated
+keys or IDs, wrong outcomes and input changes fail verification. Run ordinary
+checking with an explicit matching `QLEISLI_KERNEL`. The report identifies the
+selected document bytes, example files, staged manifest where used, expectation,
+actual result, used executables, and selected native checker for ordinary
+checking. The output path must be new.
+The report records `execution = "unavailable"`. Neither ordinary documentation
+generation nor the example verifier runs the examples or QLT.
+
+### Scoped reviews
+
+The example verifier can also validate explicitly supplied `--review PATH`
+records against the observations it produced. Each JSON record has version 1,
+scope `documentation-example`, an `example_id`, the matching `subject_id`,
+criteria `{"id":"documentation-example","version":1}`, a named `reviewer`, an
+`identity_basis` with the URL of the actual GitHub pull request review, and a
+`decision` of `accepted` or `changes-requested`. Criterion version 1 asks
+whether the selected fragment is self-contained at its declared level, its
+expectation matches the surrounding documentation, and the recorded subject
+identifies the reviewed example and observation. The record applies only to
+that exact subject. A changed artifact, input, expectation, or used tool needs
+a fresh observation and a newly bound review. Only record reviews that
+actually occurred. Validation checks structure and subject binding. Repository
+review identity assurance is supplied by the recorded reference, and records
+confer no compiler, proof, or implementation-security authority. Reviews are
+optional for developer verification and never a condition of qrate commands.
 
 ## Result schemas
 
@@ -164,21 +216,89 @@ attempts leave it `null`, in both qlirgo and standalone qlidoc results. A public
 failure may retain the inventory of independently rendered and validated candidate
 files; it does not claim those files exist at the attempted destination.
 
-## Lint rules
+## Lint settings and rules
 
-All three rules default to warning; --deny-warnings makes warnings fail without rewriting source. Suggestions are prose only.
+### Selecting and scoping rules
+
+`qlinties` and `qlirgo lint` accept one explicit `--lint-config=PATH` or
+`--lint-config PATH`. Relative paths are resolved from the invocation
+directory. The file must contain a UTF-8 JSON object, with objects for each
+setting and scope. The tools capture its bytes
+once for the invocation. Neither a qrate manifest nor discovery supplies a lint
+configuration. Source-free qlinties commands take no lint arguments.
+
+```json
+{
+  "version": 1,
+  "settings": [
+    {"kind": "group", "id": "complexity", "level": "warn"},
+    {"kind": "rule", "id": "unused_import", "level": "deny"}
+  ],
+  "scopes": [
+    {
+      "module": "gates.qli",
+      "function": "example",
+      "reason": "Keep the explicit construction in this example.",
+      "settings": [{"kind": "rule", "id": "double_inverse", "level": "allow"}]
+    }
+  ]
+}
+```
+
+`settings` and `scopes` may be omitted at the top level. A scope names an exact
+source-relative `.qli` path and may add one exact declaration name. Its
+`reason` must contain non-whitespace text and its settings must be nonempty.
+A function scope covers findings contained in that declaration's span. Module
+imports are outside function scopes. Unmatched selectors apply nowhere.
+Unknown fields, rules, groups, levels and schema versions, duplicate JSON
+fields, duplicate targets within a settings list, and duplicate scopes fail
+with `invalid_lint_config`, exit 1 and a null result.
+
+Each rule begins at its catalog default. Global settings override defaults,
+module settings override global settings, and function settings override
+module settings. At each scope a rule setting overrides a group setting,
+independent of list order. `allow` suppresses a finding, `warn` emits a warning,
+and `deny` emits an error with category `lint` and fails the command. The final
+`--deny-warnings` check fails on remaining warnings while retaining their
+warning severity. Neither setting changes ordinary compiler diagnostics. A
+compiler failure prevents lint evaluation.
+
+A bound result for an explicit settings request has one additional field,
+`lint_config_id`. It hashes the exact policy file as `lint-policy.json` using
+the existing framed file digest with domain `qlirgo.lint-policy.v1`. The
+configured result variant is accepted only for an explicit settings request.
+The parent stages the immutable policy bytes and validates the child's
+configuration ID, diagnostic levels, source and tool identities, and exit
+status. A failed parent lint step uses reason `denied_lints` when the
+configured levels produced a lint error, or `denied_warnings` when only
+`--deny-warnings` caused failure. Parent schema 2, child schema 1, diagnostic
+objects, existing source IDs and manifest configuration IDs are preserved.
+Without settings the previous closed result shape applies.
+
+### Rule inventory
+
+The original three rules default to warning. Suggestions are prose.
 
 - unused_import: flag an ordinary private import only when there is no possible use in declaration bodies, meaning references, static parameters/arguments or capability requirements. Public reexports can be used externally and are never suggested for local unused-import removal. Conservative name matching intentionally retains imports under ambiguous shadowing.
 - redundant_repeat_one: literal `power(op, 1)` in applied or static-argument form. Point to the complete operation constructor; the applied input is a separate AST child. Do not evaluate arithmetic or exponent counts.
 - double_inverse: static `adjoint(adjoint(op))`. Point to the complete outer operation constructor.
+- double_negation: two nested `not` expressions on `Bit`, in runtime or basis expressions. Point to the outer expression.
+- needless_bool: a runtime `if` whose two statement-free branches yield opposite literal `Bit` values. Point to the whole conditional.
+- absolute_paths: a module-qualified call where the checked import resolves to the same declaration and no local binder can shadow the short name. Point to the qualified callee. Equivalent paths through a differently spelled reexport are outside the rule's scope.
+
+The three additional rules default to `allow` and can be enabled individually
+or by group. With no settings, lint diagnostics and exit behavior match v0.2.1.
+When both `unused_import` and `absolute_paths` are reported for the same
+import, both suggestions recommend using the import's short name in the
+reported calls. Their configured levels still apply independently.
 
 Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Syntax and all normal compiler checks apply before these advisory rules.
 
-Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses. This traversal extends the existing rules to linked syntax; it adds no lint rule or nominal/coherent acceptance path.
+Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (1), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Existing lint diagnostic/result shapes are unchanged; diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (2), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
-`qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the advisory suggestion shown by the lint. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
+`qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
 The idiom group covers local conventions, import hygiene, and stdlib idioms; complexity covers unnecessary syntax; resource reserves a place for advisory resource-use observations and currently has no rules. A group never establishes Resource Safety. Promotion values are advisory (remains advisory, with no planned acceptance/theorem obligation), checker_candidate (may be retired when ordinary checking enforces the condition), and theorem_candidate (may be retired when a Qleisli theorem obligation covers it). Candidate status is a maintenance policy, not evidence or an acceptance condition. A future promotion must identify the covering checker diagnostic or theorem and its toolchain version in the catalog/release migration documentation before retiring a rule. This catalog has no such promotions yet.
 
@@ -187,8 +307,11 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | unused_import | idiom | advisory | Unused imports remain valid; removal is import hygiene. |
 | redundant_repeat_one | complexity | advisory | A shorter spelling is optional; count-one repeat remains valid. |
 | double_inverse | complexity | advisory | A shorter spelling is optional; nested inverses remain valid. |
+| absolute_paths | idiom | advisory | An existing import can provide a shorter local call. |
+| double_negation | complexity | advisory | Nested Bit negation can obscure the inner expression. |
+| needless_bool | complexity | advisory | Opposite literal branches can be expressed with the condition. |
 
-Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations. All three default severities remain warning. Groups do not currently provide CLI selection or severity configuration.
+Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.
 
 ## Formatting and documentation
 

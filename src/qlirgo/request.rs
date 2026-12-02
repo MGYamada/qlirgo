@@ -34,6 +34,7 @@ pub(super) enum Request {
     Lint {
         input: SourceSelection,
         executable: Option<PathBuf>,
+        lint_config: Option<PathBuf>,
         deny_warnings: bool,
     },
     Format {

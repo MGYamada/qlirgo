@@ -15,15 +15,20 @@ use qleisli::frontend::project::{ModuleOrigin, Project};
 use serde_json::json;
 
 use super::adapter;
-use super::rules::{self, DOUBLE_INVERSE, REDUNDANT_REPEAT_ONE, UNUSED_IMPORT};
-use crate::report::{Diagnostic, Location, Report, coordinates, tool_info};
+use super::policy::{CapturedPolicy, Policy};
+use super::rules::{
+    self, ABSOLUTE_PATHS, DOUBLE_INVERSE, DOUBLE_NEGATION, NEEDLESS_BOOL, REDUNDANT_REPEAT_ONE,
+    Rule, UNUSED_IMPORT,
+};
+use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
 const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--deny-warnings]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--deny-warnings]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
+    lint_config: Option<PathBuf>,
     deny_warnings: bool,
     help: bool,
     version: bool,
@@ -43,6 +48,7 @@ fn usage(message: &str) -> Report {
 fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     let mut options = Options {
         source_root: None,
+        lint_config: None,
         deny_warnings: false,
         help: false,
         version: false,
@@ -58,6 +64,15 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             Some("--help") if !options.help => options.help = true,
             Some("--version") if !options.version => options.version = true,
             Some("--list-rules") if !options.list_rules => options.list_rules = true,
+            Some(argument)
+                if options.lint_config.is_none()
+                    && (argument == "--lint-config" || argument.starts_with("--lint-config=")) =>
+            {
+                options.lint_config = Some(
+                    path_argument("--lint-config", argument, &mut args)
+                        .map_err(|message| Box::new(usage(&message)))?,
+                );
+            }
             Some(argument)
                 if options.explain.is_none()
                     && (argument == "--explain" || argument.starts_with("--explain=")) =>
@@ -95,7 +110,11 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     .filter(|value| *value)
     .count();
     if special_count > 0 {
-        if special_count > 1 || options.source_root.is_some() || options.deny_warnings {
+        if special_count > 1
+            || options.source_root.is_some()
+            || options.deny_warnings
+            || options.lint_config.is_some()
+        {
             return Err(Box::new(usage(
                 "Help, version, rule listing, and explanations must be used separately, without lint arguments.",
             )));
@@ -143,10 +162,20 @@ pub fn run(args: &[OsString]) -> Report {
         Ok(input) => input,
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
     };
+    let policy = match options
+        .lint_config
+        .as_deref()
+        .map(CapturedPolicy::capture)
+        .transpose()
+    {
+        Ok(policy) => policy,
+        Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
+    };
     analyze(
         input.sources(),
         input.configuration(),
         options.deny_warnings,
+        policy.as_ref(),
     )
 }
 
@@ -182,10 +211,27 @@ fn explain(id: &str) -> Report {
     }
 }
 
-fn analyze(sources: &FrozenSources, configuration: &Files, deny_warnings: bool) -> Report {
+fn analyze(
+    sources: &FrozenSources,
+    configuration: &Files,
+    deny_warnings: bool,
+    configured: Option<&CapturedPolicy>,
+) -> Report {
     let tool = match tool_info("qlinties", super::VERSION) {
         Ok(tool) => tool,
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
+    };
+    let bound_result = |step| {
+        let mut result = json!({
+            "source_count": sources.count(),
+            "source_id": sources.source_id(),
+            "qleisli_check": step,
+            "tool": tool,
+        });
+        if let Some(configured) = configured {
+            result["lint_config_id"] = json!(configured.id());
+        }
+        result
     };
     let checked = match adapter::check(sources, configuration) {
         Ok(checked) => checked,
@@ -194,33 +240,25 @@ fn analyze(sources: &FrozenSources, configuration: &Files, deny_warnings: bool) 
         }
         Err(diagnostic) => {
             let mut report = Report::fail(FORMAT, "lint", diagnostic, 1);
-            report.envelope.result = Some(json!({
-                "source_count": sources.count(),
-                "source_id": sources.source_id(),
-                "qleisli_check": {"status":"failed", "reason":"compiler_error"},
-                "tool": tool,
-            }));
+            report.envelope.result = Some(bound_result(json!({
+                "status":"failed", "reason":"compiler_error",
+            })));
             return report;
         }
     };
+    let defaults = Policy::default();
+    let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
     let diagnostics = match checked.project() {
-        Some(project) => match lint_project(project, sources) {
+        Some(project) => match lint_project(project, sources, policy) {
             Ok(diagnostics) => diagnostics,
             Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
         },
         None => Vec::new(),
     };
-    let denied = deny_warnings && !diagnostics.is_empty();
-    let mut report = Report::ok(
-        FORMAT,
-        "lint",
-        json!({
-            "source_count": checked.source_count(),
-            "source_id": sources.source_id(),
-            "qleisli_check": checked.qleisli_check(),
-            "tool": tool,
-        }),
-    );
+    let denied = diagnostics.iter().any(|diagnostic| {
+        diagnostic.severity == "error" || (deny_warnings && diagnostic.severity == "warning")
+    });
+    let mut report = Report::ok(FORMAT, "lint", bound_result(checked.qleisli_check()));
     report.envelope.diagnostics = diagnostics;
     if denied {
         report.envelope.outcome = "error".to_owned();
@@ -229,7 +267,11 @@ fn analyze(sources: &FrozenSources, configuration: &Files, deny_warnings: bool) 
     report
 }
 
-fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagnostic>, Diagnostic> {
+fn lint_project(
+    project: &Project,
+    sources: &FrozenSources,
+    policy: &Policy,
+) -> Result<Vec<Diagnostic>, Diagnostic> {
     let mut diagnostics = Vec::new();
     for module in project.modules.values() {
         if module.origin != ModuleOrigin::Local {
@@ -253,6 +295,48 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
         }
         let mut visitor = Visitor::default();
         visitor.module(&module.ast);
+        let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
+            let Some(severity) = policy
+                .level(rule, &path, span, Some(&module.ast))
+                .severity()
+            else {
+                return false;
+            };
+            diagnostics.push(lint_diagnostic(
+                rule,
+                &path,
+                &module.source,
+                span,
+                severity,
+                message,
+                suggestion.unwrap_or(rule.suggestion),
+            ));
+            true
+        };
+        let mut reported_qualified_imports = BTreeSet::new();
+        for call in &visitor.qualified_calls {
+            let Some((origin, short)) = call.text.rsplit_once("::") else {
+                continue;
+            };
+            if !visitor.binders.contains(short)
+                && module.imports.get(short).is_some_and(|import| {
+                    import.module == origin
+                        && import.name == short
+                        && matches!(
+                            import.kind,
+                            qleisli::frontend::project::ImportKind::Function(_)
+                        )
+                })
+                && emit(
+                    &ABSOLUTE_PATHS,
+                    call.span,
+                    format!("Call uses a qualified path for the imported declaration `{short}`."),
+                    None,
+                )
+            {
+                reported_qualified_imports.insert(short);
+            }
+        }
         let imports = &module.ast.uses;
         for (index, import) in imports.iter().enumerate() {
             // A public reexport may be used externally even without a local call.
@@ -276,33 +360,42 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
                         && lex(suffix).is_ok_and(|tokens| {
                             tokens.iter().any(|token| token.kind == TokenKind::RBrace)
                         }));
-                let mut diagnostic = warning(
-                    UNUSED_IMPORT.id,
-                    &path,
-                    &module.source,
+                let has_reported_call = reported_qualified_imports.contains(name.text.as_str());
+                let message = if has_reported_call {
+                    format!(
+                        "Import `{}` is unused because the reported calls are qualified.",
+                        name.text
+                    )
+                } else {
+                    format!("Import `{}` has no possible use in this module.", name.text)
+                };
+                let suggestion = if has_reported_call {
+                    Some("Keep this import and use its short name in the reported qualified calls.")
+                } else {
+                    shared_group.then_some("Remove only this member from the grouped import.")
+                };
+                emit(
+                    &UNUSED_IMPORT,
                     if grouped { name.span } else { import.span },
-                    format!("Import `{}` has no possible use in this module.", name.text),
+                    message,
+                    suggestion,
                 );
-                if shared_group {
-                    diagnostic.suggestion =
-                        Some("Remove only this member from the grouped import.".into());
-                }
-                diagnostics.push(diagnostic);
             }
         }
         for finding in visitor.findings {
             let message = match finding.id {
                 "redundant_repeat_one" => "Repeating an operation once is redundant.",
                 "double_inverse" => "Taking the inverse twice is redundant.",
+                "double_negation" => "Negating a Bit twice is redundant.",
+                "needless_bool" => "The conditional branches produce opposite literal Bits.",
                 _ => unreachable!("the visitor produces only known lint rules"),
             };
-            diagnostics.push(warning(
-                finding.id,
-                &path,
-                &module.source,
+            emit(
+                rules::find(finding.id).expect("registered lint rule"),
                 finding.span,
                 message.to_owned(),
-            ));
+                None,
+            );
         }
     }
     diagnostics.sort_by(|a, b| {
@@ -319,13 +412,20 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
     Ok(diagnostics)
 }
 
-fn warning(id: &str, path: &str, source: &str, span: Span, message: String) -> Diagnostic {
+fn lint_diagnostic(
+    rule: &Rule,
+    path: &str,
+    source: &str,
+    span: Span,
+    severity: &str,
+    message: String,
+    suggestion: &str,
+) -> Diagnostic {
     let (line, column) = coordinates(source, span.start);
-    let rule = rules::find(id).expect("registered lint rule");
     Diagnostic {
-        id: id.to_owned(),
+        id: rule.id.to_owned(),
         category: "lint".to_owned(),
-        severity: rule.default_severity.to_owned(),
+        severity: severity.to_owned(),
         primary: Some(Box::new(Location {
             path: path.to_owned(),
             start: span.start,
@@ -334,7 +434,7 @@ fn warning(id: &str, path: &str, source: &str, span: Span, message: String) -> D
             column,
         })),
         message,
-        suggestion: Some(rule.suggestion.into()),
+        suggestion: Some(suggestion.into()),
     }
 }
 
@@ -346,6 +446,8 @@ struct Finding {
 #[derive(Default)]
 struct Visitor {
     names: BTreeSet<String>,
+    binders: BTreeSet<String>,
+    qualified_calls: Vec<Ident>,
     findings: Vec<Finding>,
 }
 
@@ -359,6 +461,18 @@ impl Visitor {
 
     fn name(&mut self, name: &Ident) {
         self.names.insert(name.text.clone());
+    }
+
+    fn binder(&mut self, name: &Ident) {
+        self.name(name);
+        self.binders.insert(name.text.clone());
+    }
+
+    fn call(&mut self, callee: &Ident) {
+        self.name(callee);
+        if callee.text.contains("::") {
+            self.qualified_calls.push(callee.clone());
+        }
     }
 
     fn module(&mut self, module: &Module) {
@@ -375,9 +489,10 @@ impl Visitor {
     }
 
     fn decl(&mut self, decl: &Decl) {
+        self.binders.insert(decl.name.text.clone());
         // Binder names deliberately count as possible use under shadowing.
         for parameter in &decl.static_params {
-            self.name(&parameter.name);
+            self.binder(&parameter.name);
             match &parameter.kind {
                 StaticParamKind::Natural | StaticParamKind::Basis => {}
                 StaticParamKind::Operation {
@@ -467,7 +582,7 @@ impl Visitor {
 
     fn pattern(&mut self, pattern: &Pattern) {
         match &pattern.kind {
-            PatternKind::Name(name) => self.name(name),
+            PatternKind::Name(name) => self.binder(name),
             PatternKind::Wildcard => {}
             PatternKind::Tuple(items) => {
                 for item in items {
@@ -481,7 +596,7 @@ impl Visitor {
         for statement in &block.statements {
             match &statement.kind {
                 StmtKind::StaticLet { name, value } => {
-                    self.name(name);
+                    self.binder(name);
                     self.natural(value);
                 }
                 StmtKind::Let { pattern, value } | StmtKind::MutableLet { pattern, value, .. } => {
@@ -525,12 +640,20 @@ impl Visitor {
                 }
             }
             BasisExprKind::Call { callee, args } => {
-                self.name(callee);
+                self.call(callee);
                 for arg in args {
                     self.basis(arg);
                 }
             }
-            BasisExprKind::Not(inner) => self.basis(inner),
+            BasisExprKind::Not(inner) => {
+                if matches!(inner.kind, BasisExprKind::Not(_)) {
+                    self.findings.push(Finding {
+                        id: DOUBLE_NEGATION.id,
+                        span: expression.span,
+                    });
+                }
+                self.basis(inner);
+            }
             BasisExprKind::Xor(a, b) | BasisExprKind::And(a, b) => {
                 self.basis(a);
                 self.basis(b);
@@ -616,7 +739,7 @@ impl Visitor {
                 static_args,
                 args,
             } => {
-                self.name(callee);
+                self.call(callee);
                 for argument in static_args {
                     self.static_op(argument);
                 }
@@ -705,7 +828,7 @@ impl Visitor {
                 body,
                 ..
             } => {
-                self.name(index);
+                self.binder(index);
                 self.natural(start);
                 self.natural(end);
                 self.pattern(carry);
@@ -719,7 +842,15 @@ impl Visitor {
                     self.expr(item);
                 }
             }
-            ExprKind::Not(inner) => self.expr(inner),
+            ExprKind::Not(inner) => {
+                if matches!(inner.kind, ExprKind::Not(_)) {
+                    self.findings.push(Finding {
+                        id: DOUBLE_NEGATION.id,
+                        span: expression.span,
+                    });
+                }
+                self.expr(inner);
+            }
             ExprKind::And(a, b) | ExprKind::Xor(a, b) => {
                 self.expr(a);
                 self.expr(b);
@@ -729,7 +860,7 @@ impl Visitor {
                 static_args,
                 args,
             } => {
-                self.name(callee);
+                self.call(callee);
                 for arg in static_args {
                     self.static_op(arg);
                 }
@@ -742,6 +873,16 @@ impl Visitor {
                 then_branch,
                 else_branch,
             } => {
+                if then_branch.statements.is_empty()
+                    && else_branch.statements.is_empty()
+                    && matches!((&then_branch.result.kind, &else_branch.result.kind),
+                        (ExprKind::Bit(first), ExprKind::Bit(second)) if first != second)
+                {
+                    self.findings.push(Finding {
+                        id: NEEDLESS_BOOL.id,
+                        span: expression.span,
+                    });
+                }
                 self.expr(condition);
                 self.block(then_branch);
                 self.block(else_branch);
@@ -760,9 +901,9 @@ impl Visitor {
                 if let Some(dirty) = &scope.dirty {
                     self.expr(dirty);
                 }
-                self.name(&scope.logical);
-                self.name(&scope.data_binder);
-                self.name(&scope.scratch_binder);
+                self.binder(&scope.logical);
+                self.binder(&scope.data_binder);
+                self.binder(&scope.scratch_binder);
                 self.block(&scope.body);
             }
             ExprKind::WithComputed {
@@ -777,7 +918,7 @@ impl Visitor {
                 for argument in static_args {
                     self.static_op(argument);
                 }
-                self.name(binder);
+                self.binder(binder);
                 self.block(body);
             }
             ExprKind::CertifiedComputed {
@@ -794,9 +935,9 @@ impl Visitor {
                 for argument in static_args {
                     self.static_op(argument);
                 }
-                self.name(logical);
-                self.name(data_binder);
-                self.name(ancilla_binder);
+                self.binder(logical);
+                self.binder(data_binder);
+                self.binder(ancilla_binder);
                 self.block(body);
             }
         }
@@ -821,7 +962,7 @@ mod tests {
         let input = adapter::CapturedCheckInput::capture(root.path()).unwrap();
         let frozen = input.sources();
         std::fs::write(root.path().join("module.qli"), "invalid source").unwrap();
-        let report = analyze(frozen, input.configuration(), false);
+        let report = analyze(frozen, input.configuration(), false, None);
         assert_eq!(report.exit_code, 0);
         assert_eq!(report.envelope.diagnostics[0].id, "unused_import");
         assert_eq!(
@@ -842,7 +983,7 @@ mod tests {
     #[test]
     fn a_frozen_empty_input_skips_the_compiler() {
         let source = FrozenSources::from_files(Files::new()).unwrap();
-        let report = analyze(&source, &Files::new(), true);
+        let report = analyze(&source, &Files::new(), true, None);
         assert_eq!(report.exit_code, 0);
         let result = report.envelope.result.as_ref().unwrap();
         assert_eq!(result["source_count"], 0);
@@ -856,7 +997,7 @@ mod tests {
             "Qlirgo.toml".to_owned(),
             b"schema-version=2\n[qrate]\nedition='2027'\n".to_vec(),
         )]);
-        let report = analyze(&source, &configuration, false);
+        let report = analyze(&source, &configuration, false, None);
         assert_eq!(report.exit_code, 1);
         assert_eq!(report.envelope.version, 1);
         assert!(report.envelope.result.is_none());

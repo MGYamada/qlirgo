@@ -1,6 +1,7 @@
 //! Advisory Qleisli lint rules and their native checker adapter.
 
 pub mod adapter;
+pub mod policy;
 pub mod qlinties;
 pub mod rules;
 pub use crate::support;

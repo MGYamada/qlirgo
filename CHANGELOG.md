@@ -1,5 +1,12 @@
 # Changelog
 
+## qlirgo 0.2.2 — Unreleased
+
+- Configure lint levels for rules and groups with an explicit JSON policy. Module and function scopes can override broader settings in both `qlinties` and `qlirgo lint`.
+- Add opt-in diagnostics for qualified calls to imported declarations, double Bit negation, and conditionals with opposite literal Bit results.
+- Verify explicitly annotated documentation examples and bind scoped review records to their captured subjects and observations.
+- Preserve the default lint behavior and exact Qleisli `=0.3.0`.
+
 ## qlirgo 0.2.1 — 2026-12-01
 
 - Add source-free `qlinties --explain ID` with human and JSON output for every catalogued lint rule.

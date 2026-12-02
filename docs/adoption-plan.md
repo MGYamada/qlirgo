@@ -59,6 +59,57 @@ Use the same scenario foundation for a small set of package/tooling repair exerc
 
 Completion requires positive, expected-rejection, syntax-only, and illustrative examples with distinct recorded expectations, including multi-module and stale-input cases. Report execution as unavailable when it is unavailable, regardless of other successful checks.
 
+### Examples with declared expectations
+
+The first example checks a client and its provider together.
+
+<!-- qlirgo-example {"id":"local-module-import","edition":"2026","expect":"check","files":["gates.qli","client.qli"]} -->
+
+```qli
+pub unitary fn pass(q: Q<Bit>) -> Q<Bit> {
+    q
+}
+```
+
+```qli
+use gates::pass;
+
+pub unitary fn client(q: Q<Bit>) -> Q<Bit> {
+    pass(q)
+}
+```
+
+The next source is syntactically valid. Ordinary checking reports `unknown_name`
+because the example supplies no declaration for `missing`.
+
+<!-- qlirgo-example {"id":"unresolved-operation","edition":"2026","expect":"reject","files":["example.qli"],"diagnostic":"unknown_name"} -->
+
+```qli
+unitary fn unresolved(q: Q<Bit>) -> Q<Bit> {
+    missing(q)
+}
+```
+
+This example demonstrates the syntax of an operation call and checks its parse.
+
+<!-- qlirgo-example {"id":"operation-call-syntax","edition":"2026","expect":"syntax","files":["example.qli"]} -->
+
+```qli
+unitary fn caller(q: Q<Bit>) -> Q<Bit> {
+    supplied_operation(q)
+}
+```
+
+This illustrative fragment shows only the call expression from such a body.
+
+<!-- qlirgo-example {"id":"operation-call-fragment","edition":"2026","expect":"illustrative","files":["fragment.qli"]} -->
+
+```qli
+supplied_operation(q)
+```
+
+See the [annotation and review contracts](specification.md#development-verification-of-documentation-examples).
+
 ## 4. Record scoped reviews before adding dependency convenience
 
 Begin with repository-reviewed records, without a registry or automatic trust inheritance. Specify the record format and criteria before enforcement. Each record must identify the exact reviewed content, reviewer and identity-assurance basis, criteria and their version, scope, and review result. A content change needs a new review or an explicitly scoped reviewed delta; it does not inherit an unrelated prior approval.

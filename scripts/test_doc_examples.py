@@ -1,0 +1,106 @@
+"""Check example selection, generated Markdown, and stale report bindings."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from verify_doc_examples import Example, examples_from, observe, verify
+from verify_release import invoke
+from verify_review_records import validate
+
+
+ANNOTATION = '<!-- qlirgo-example {"id":"sample","edition":"2026","expect":"illustrative","files":["sample.qli"]} -->'
+EXAMPLE = ANNOTATION + "\n\n```qli\nsupplied_operation(q)\n```\n"
+
+
+class DocumentationExamples(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.document = self.root / "example.md"
+        self.document.write_text(EXAMPLE, encoding="utf-8")
+
+    def test_only_annotated_live_fences_are_selected(self):
+        text = "\n".join(("~~~~md", EXAMPLE, "~~~~", EXAMPLE)).replace("\n", "\r\n")
+        example, = examples_from("example.md", text.encode("utf-8"))
+        self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\r\n"),))
+
+    def test_unsupported_annotations_and_unsafe_paths_fail(self):
+        for malformed in (EXAMPLE.replace("illustrative", "execute"), EXAMPLE.replace("sample.qli", "../sample.qli"),
+                          EXAMPLE.replace('"edition":"2026",', ''), EXAMPLE.replace("```qli", "```sh"),
+                          EXAMPLE.replace('"edition":"2026",', '"edition":"2026","edition":"2026",')):
+            with self.subTest(annotation=malformed.splitlines()[0]), self.assertRaises(RuntimeError):
+                list(examples_from("example.md", malformed.encode("utf-8")))
+
+    def test_reject_cannot_expect_a_checker_protocol_error(self):
+        annotation = EXAMPLE.replace('"expect":"illustrative"', '"expect":"reject","diagnostic":"invalid_ir"')
+        with self.assertRaisesRegex(RuntimeError, "can denote a checker failure"):
+            list(examples_from("example.md", annotation.encode("utf-8")))
+
+    def test_checker_selection_error_is_not_a_source_rejection(self):
+        example = Example("sample", "2026", "reject", "project", (("sample.qli", b"valid source"),))
+        report = {
+            "command": "check",
+            "diagnostics": [{"id": "project", "category": "compiler", "severity": "error",
+                             "primary": None, "message": "Native checker selection failed."}],
+        }
+        with patch("verify_doc_examples.invoke", return_value=report), \
+                self.assertRaisesRegex(RuntimeError, "Expected a compiler rejection in the example sources"):
+            observe(example, None, None, {}, None)
+
+    def test_review_binding_fails_after_the_artifact_changes(self):
+        observations = verify(self.root, ["example.md"], self.root)["examples"]
+        self.assertEqual(observations["sample"]["observation"], {"status": "not_run", "reason": "illustrative"})
+        review = self.root / "review.json"
+        review.write_text(json.dumps({
+            "version": 1, "scope": "documentation-example", "example_id": "sample",
+            "subject_id": observations["sample"]["subject_id"],
+            "criteria": {"id": "documentation-example", "version": 1}, "reviewer": "Test fixture",
+            "identity_basis": "https://github.com/example/fixtures/pull/1#pullrequestreview-1",
+            "decision": "accepted",
+        }), encoding="utf-8")
+        self.assertEqual(validate(review, observations)["decision"], "accepted")
+        self.document.write_text(EXAMPLE + "\nChanged explanation.\n", encoding="utf-8")
+        changed = verify(self.root, ["example.md"], self.root)["examples"]
+        with self.assertRaisesRegex(RuntimeError, "stale"):
+            validate(review, changed)
+
+    def test_document_change_during_verification_is_rejected(self):
+        def change_document(*_args):
+            self.document.write_text(EXAMPLE + "\nChanged after capture.\n", encoding="utf-8")
+            return {}
+
+        with patch("verify_doc_examples.observe", side_effect=change_document), \
+                self.assertRaisesRegex(RuntimeError, "changed during verification"):
+            verify(self.root, ["example.md"], self.root)
+
+    def test_generated_markdown_is_verified_from_rendered_bytes(self):
+        if bin_dir is None:
+            self.skipTest("supply an explicit --bin-dir to verify generated Markdown")
+        source = self.root / "source"
+        source.mkdir()
+        content = EXAMPLE.replace("illustrative", "syntax").replace("supplied_operation(q)", "classical fn value() -> Nat { 1 }")
+        body = "\n".join(f"//! {line}" if line else "//!" for line in content.splitlines()) + "\n"
+        (source / "example.qli").write_text(body + "classical fn header() -> Nat { 0 }\n", encoding="utf-8")
+        output = self.root / "rendered"
+        generated = invoke(bin_dir / "qlidoc", [str(source), f"--output={output}"],
+                           dict(os.environ), "qlidoc")
+        records = verify(output, ["modules/example.md"], bin_dir)["examples"]
+        digest = next(item["sha256"] for item in generated["result"]["files"]
+                      if item["path"] == "modules/example.md")
+        self.assertEqual(records["sample"]["document_sha256"], digest)
+        self.assertEqual(records["sample"]["observation"]["qleisli_check"],
+                         {"status": "not_run", "reason": "syntax_only"})
+
+
+bin_dir = None
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--bin-dir", type=Path)
+    args, remaining = parser.parse_known_args()
+    bin_dir = args.bin_dir.resolve() if args.bin_dir is not None else None
+    unittest.main(argv=[sys.argv[0], *remaining])
