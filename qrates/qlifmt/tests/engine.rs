@@ -341,6 +341,33 @@ fn diff_is_utf8_line_oriented_and_bounded() {
 }
 
 #[test]
+fn mixed_line_endings_show_the_affected_line() {
+    let original = files("// first\r\n// second\n");
+    let formatted = format_files(&original).unwrap();
+    let changes = diff(&original, &formatted);
+    assert!(changes.contains("@@ -2,1 +2,1 @@\n-// second\n+// second\n\\ CRLF line ending\n"), "{changes}");
+}
+
+#[test]
+fn parent_directory_input_matches_its_absolute_spelling() {
+    let root = root(&[("library.qli", SOURCE)]);
+    let child = root.path().join("child");
+    fs::create_dir(&child).unwrap();
+    let formatted = format_files(&files(SOURCE)).unwrap();
+    fs::write(root.path().join("library.qli"), &formatted["library.qli"]).unwrap();
+    let run = |path: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(&child)
+            .arg(path)
+            .args(["--check", "--format=json"])
+            .output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        output.stdout
+    };
+    assert_eq!(run(std::path::Path::new("..")), run(root.path()));
+}
+
+#[test]
 fn empty_roots_and_json_metadata_do_not_claim_a_check() {
     let root = root(&[]);
     for args in [

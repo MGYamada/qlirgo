@@ -21,6 +21,36 @@ fn input_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("input", "qlirgo", message)
 }
 
+/// Shared file and byte budget for all roots of one qrate.
+pub struct QrateInputBudget {
+    files: usize,
+    bytes: usize,
+}
+
+impl QrateInputBudget {
+    pub fn with_manifests(manifests: &Files) -> Result<Self, Diagnostic> {
+        let files = CAPTURED_FILE_COUNT
+            .checked_sub(manifests.len())
+            .ok_or_else(qrate_input_limit)?;
+        let bytes = manifests
+            .values()
+            .try_fold(TOTAL_BYTES, |remaining, manifest| {
+                remaining
+                    .checked_sub(manifest.len())
+                    .ok_or_else(qrate_input_limit)
+            })?;
+        Ok(Self { files, bytes })
+    }
+}
+
+fn qrate_input_limit() -> Diagnostic {
+    Diagnostic::error(
+        "input_budget",
+        "qlirgo",
+        "Qrate exceeds the 4096-file or 16 MiB input budget.",
+    )
+}
+
 /// Read an ordinary file through an opened parent; never follow its final component.
 pub fn read_regular(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     let parent = path
@@ -120,7 +150,11 @@ impl InputDirectory {
     pub fn collect_source_context(&self) -> Result<Files, Diagnostic> {
         self.collect(None)
     }
-    pub fn collect_qrate_source(&self) -> Result<Files, Diagnostic> {
+    pub fn collect_qrate_inputs(
+        &self,
+        _: bool,
+        _: &mut QrateInputBudget,
+    ) -> Result<Files, Diagnostic> {
         self.collect(None)
     }
     pub fn with_manifests<T>(
@@ -162,8 +196,8 @@ mod anchored {
     use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 
     use super::{
-        DIRECTORY_DEPTH, Diagnostic, FILE_BYTES, Files, SCANNED_ENTRY_COUNT, TOTAL_BYTES,
-        input_error, portable_relative,
+        DIRECTORY_DEPTH, Diagnostic, FILE_BYTES, Files, QrateInputBudget, SCANNED_ENTRY_COUNT,
+        TOTAL_BYTES, input_error, portable_relative, qrate_input_limit,
     };
 
     struct Directory {
@@ -227,13 +261,15 @@ mod anchored {
                 std::env::current_dir().map_err(io_error)?.join(path)
             };
             let absolute: std::path::PathBuf = absolute.components().collect();
-            if absolute == Path::new("/") {
-                let fd = fs::open("/", flags(), Mode::empty()).map_err(io_error)?;
+            let trailing_parent =
+                absolute.components().next_back() == Some(std::path::Component::ParentDir);
+            if absolute == Path::new("/") || trailing_parent {
+                let fd = fs::open(&absolute, flags(), Mode::empty()).map_err(io_error)?;
                 return Ok(Self(Arc::new(Directory {
                     fd,
                     parent: None,
                     name: OsString::new(),
-                    anchor: None,
+                    anchor: trailing_parent.then_some(absolute),
                 })));
             }
             let name = absolute
@@ -356,7 +392,12 @@ mod anchored {
             Ok(())
         }
 
-        fn read_checked(&self, name: &OsStr, expected: &Stat) -> Result<Vec<u8>, Diagnostic> {
+        fn read_checked(
+            &self,
+            name: &OsStr,
+            expected: &Stat,
+            qrate_bytes: Option<usize>,
+        ) -> Result<Vec<u8>, Diagnostic> {
             if FileType::from_raw_mode(expected.st_mode) != FileType::RegularFile {
                 return Err(input_error(
                     "Input files must be regular files, never symlinks or special files.",
@@ -376,8 +417,9 @@ mod anchored {
             }
             let mut file = File::from(fd);
             let mut bytes = Vec::new();
+            let remaining = qrate_bytes.map_or(FILE_BYTES, |bytes| FILE_BYTES.min(bytes as u64));
             file.by_ref()
-                .take(FILE_BYTES + 1)
+                .take(remaining + 1)
                 .read_to_end(&mut bytes)
                 .map_err(io_error)?;
             if bytes.len() as u64 > FILE_BYTES {
@@ -386,6 +428,9 @@ mod anchored {
                     "qlirgo",
                     "Input exceeds the 1 MiB file limit.",
                 ));
+            }
+            if bytes.len() as u64 > remaining {
+                return Err(qrate_input_limit());
             }
             if !unchanged_file(&before, &fs::fstat(&file).map_err(io_error)?)
                 || !unchanged_file(&before, &self.stat(name)?)
@@ -401,7 +446,7 @@ mod anchored {
             if Path::new(name).components().count() != 1 {
                 return Err(input_error("Expected one portable file component."));
             }
-            self.read_checked(name, &self.stat(name)?)
+            self.read_checked(name, &self.stat(name)?, None)
         }
 
         fn manifest_entries(&self) -> Result<[Option<Stat>; 2], Diagnostic> {
@@ -445,7 +490,10 @@ mod anchored {
             let mut files = Files::new();
             for (name, entry) in crate::support::manifest::NAMES.iter().zip(expected) {
                 if let Some(stat) = entry {
-                    files.insert((*name).into(), self.read_checked(OsStr::new(name), stat)?);
+                    files.insert(
+                        (*name).into(),
+                        self.read_checked(OsStr::new(name), stat, None)?,
+                    );
                 }
             }
             crate::support::manifest::selected_name(&files)?;
@@ -542,12 +590,16 @@ mod anchored {
 
         /// Capture source and edition manifests in one bounded anchored traversal.
         pub fn collect_source_context(&self) -> Result<Files, Diagnostic> {
-            self.collect_filtered(None, true, true, &mut |_, _| {})
+            self.collect_filtered(None, true, true, None, &mut |_, _| {})
         }
 
-        /// Preserve all qrate source-root files while validating manifest entry types.
-        pub fn collect_qrate_source(&self) -> Result<Files, Diagnostic> {
-            self.collect_filtered(None, false, true, &mut |_, _| {})
+        /// Preserve all files and charge the same budget across the qrate's roots.
+        pub fn collect_qrate_inputs(
+            &self,
+            source_root: bool,
+            budget: &mut QrateInputBudget,
+        ) -> Result<Files, Diagnostic> {
+            self.collect_filtered(None, false, source_root, Some(budget), &mut |_, _| {})
         }
 
         fn collect_with_hook(
@@ -555,7 +607,7 @@ mod anchored {
             extension: Option<&str>,
             hook: &mut impl FnMut(&Path, CapturePoint),
         ) -> Result<Files, Diagnostic> {
-            self.collect_filtered(extension, false, false, hook)
+            self.collect_filtered(extension, false, false, None, hook)
         }
 
         fn collect_filtered(
@@ -563,6 +615,7 @@ mod anchored {
             extension: Option<&str>,
             source_context: bool,
             validate_manifests: bool,
+            qrate_budget: Option<&mut QrateInputBudget>,
             hook: &mut impl FnMut(&Path, CapturePoint),
         ) -> Result<Files, Diagnostic> {
             let mut state = Capture {
@@ -572,6 +625,7 @@ mod anchored {
                 extension,
                 source_context,
                 validate_manifests,
+                qrate_budget,
             };
             self.walk(Path::new(""), 0, &mut state, hook)?;
             Ok(state.files)
@@ -663,7 +717,22 @@ mod anchored {
                         {
                             continue;
                         }
-                        let bytes = self.read_checked(name, expected)?;
+                        let qrate_bytes = if let Some(budget) = state.qrate_budget.as_ref() {
+                            if budget.files == 0
+                                || usize::try_from(expected.st_size)
+                                    .is_ok_and(|size| size > budget.bytes)
+                            {
+                                return Err(qrate_input_limit());
+                            }
+                            Some(budget.bytes)
+                        } else {
+                            None
+                        };
+                        let bytes = self.read_checked(name, expected, qrate_bytes)?;
+                        if let Some(budget) = state.qrate_budget.as_mut() {
+                            budget.files -= 1;
+                            budget.bytes -= bytes.len();
+                        }
                         state.total += bytes.len();
                         if state.total > TOTAL_BYTES {
                             return Err(Diagnostic::error(
@@ -714,6 +783,7 @@ mod anchored {
         extension: Option<&'a str>,
         source_context: bool,
         validate_manifests: bool,
+        qrate_budget: Option<&'a mut QrateInputBudget>,
     }
 
     #[cfg(test)]
@@ -721,6 +791,28 @@ mod anchored {
         use super::*;
         use std::fs;
         use std::os::unix::fs::symlink;
+
+        #[test]
+        fn qrate_budget_rejects_an_overflowing_entry_before_opening_it() {
+            let root = tempfile::tempdir().unwrap();
+            let selected = root.path().join("document");
+            fs::write(&selected, [0; 8]).unwrap();
+            let held = InputDirectory::open(root.path()).unwrap();
+            for mut budget in [
+                QrateInputBudget { files: 0, bytes: 8 },
+                QrateInputBudget { files: 1, bytes: 7 },
+            ] {
+                let error = held
+                    .collect_filtered(None, false, false, Some(&mut budget), &mut |_, point| {
+                        if point == CapturePoint::DirectoryEnumerated {
+                            fs::rename(&selected, root.path().join("replacement")).unwrap();
+                        }
+                    })
+                    .unwrap_err();
+                assert_eq!(error.id, "input_budget");
+                fs::rename(root.path().join("replacement"), &selected).unwrap();
+            }
+        }
 
         #[test]
         fn inherited_manifest_uses_held_ancestry_despite_a_transient_parent_alias() {

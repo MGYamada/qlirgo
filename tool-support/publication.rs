@@ -263,87 +263,89 @@ mod unix {
         };
         let traversal = fs::openat(&root, ".", directory_flags(), Mode::empty())
             .map_err(|error| output_error(error.to_string()))?;
-        let mut pending = vec![(PathBuf::new(), traversal)];
+        let entries = Dir::read_from(&traversal)
+            .map_err(|error| output_error(format!("Cannot enumerate stored artifact: {error}")))?;
+        let mut pending = vec![(PathBuf::new(), traversal, entries)];
         let mut seen_files = BTreeSet::new();
         let mut seen_directories = BTreeSet::new();
-        while let Some((relative, directory)) = pending.pop() {
-            let mut entries = Dir::read_from(&directory).map_err(|error| {
-                output_error(format!("Cannot enumerate stored artifact: {error}"))
+        // Traverse one child at a time. Open descriptors scale with depth.
+        while let Some((relative, directory, entries)) = pending.last_mut() {
+            let Some(entry) = entries.read() else {
+                pending.pop();
+                continue;
+            };
+            let directory = &*directory;
+            let entry = entry.map_err(|error| output_error(error.to_string()))?;
+            let name = entry.file_name();
+            if name.to_bytes() == b"." || name.to_bytes() == b".." {
+                continue;
+            }
+            let path = relative.join(OsStr::from_bytes(name.to_bytes()));
+            let stat = fs::statat(directory, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|error| {
+                output_error(format!("Cannot inspect stored artifact: {error}"))
             })?;
-            while let Some(entry) = entries.read() {
-                let entry = entry.map_err(|error| output_error(error.to_string()))?;
-                let name = entry.file_name();
-                if name.to_bytes() == b"." || name.to_bytes() == b".." {
-                    continue;
-                }
-                let path = relative.join(OsStr::from_bytes(name.to_bytes()));
-                let stat =
-                    fs::statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|error| {
-                        output_error(format!("Cannot inspect stored artifact: {error}"))
-                    })?;
-                match FileType::from_raw_mode(stat.st_mode) {
-                    FileType::Directory => {
-                        if !directories.contains(&path) {
-                            return Ok(false);
-                        }
-                        let child =
-                            directory_at(&directory, OsStr::from_bytes(name.to_bytes()), false)
-                                .map_err(|error| {
-                                    output_error(format!(
-                                        "Stored artifact directory changed: {error}"
-                                    ))
-                                })?;
-                        if !still_named(&directory, OsStr::from_bytes(name.to_bytes()), &child)
-                            .map_err(|error| output_error(error.to_string()))?
-                        {
-                            return Ok(false);
-                        }
-                        seen_directories.insert(path.clone());
-                        pending.push((path, child));
+            match FileType::from_raw_mode(stat.st_mode) {
+                FileType::Directory => {
+                    if !directories.contains(&path) {
+                        return Ok(false);
                     }
-                    FileType::RegularFile => {
-                        let label = artifact_label(&path)?;
-                        let Some(expected) = files.get(&label) else {
-                            return Ok(false);
-                        };
-                        let fd = fs::openat(
-                            &directory,
-                            name,
-                            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                            Mode::empty(),
-                        )
+                    let child = directory_at(directory, OsStr::from_bytes(name.to_bytes()), false)
                         .map_err(|error| {
-                            output_error(format!("Cannot open stored artifact file: {error}"))
+                            output_error(format!("Stored artifact directory changed: {error}"))
                         })?;
-                        let file = File::from(fd);
-                        if !still_named(&directory, OsStr::from_bytes(name.to_bytes()), &file)
-                            .map_err(|error| output_error(error.to_string()))?
-                        {
-                            return Ok(false);
-                        }
-                        let metadata = file
-                            .metadata()
-                            .map_err(|error| output_error(error.to_string()))?;
-                        if !metadata.is_file() || metadata.len() != expected.len() as u64 {
-                            return Ok(false);
-                        }
-                        let mut bytes = Vec::new();
-                        (&file)
-                            .take(expected.len() as u64 + 1)
-                            .read_to_end(&mut bytes)
-                            .map_err(|error| {
-                                output_error(format!("Cannot read stored artifact: {error}"))
-                            })?;
-                        if bytes != *expected
-                            || !still_named(&directory, OsStr::from_bytes(name.to_bytes()), &file)
-                                .map_err(|error| output_error(error.to_string()))?
-                        {
-                            return Ok(false);
-                        }
-                        seen_files.insert(label);
+                    if !still_named(directory, OsStr::from_bytes(name.to_bytes()), &child)
+                        .map_err(|error| output_error(error.to_string()))?
+                    {
+                        return Ok(false);
                     }
-                    _ => return Ok(false),
+                    seen_directories.insert(path.clone());
+                    let entries = Dir::read_from(&child).map_err(|error| {
+                        output_error(format!("Cannot enumerate stored artifact: {error}"))
+                    })?;
+                    pending.push((path, child, entries));
                 }
+                FileType::RegularFile => {
+                    let label = artifact_label(&path)?;
+                    let Some(expected) = files.get(&label) else {
+                        return Ok(false);
+                    };
+                    let fd = fs::openat(
+                        directory,
+                        name,
+                        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                        Mode::empty(),
+                    )
+                    .map_err(|error| {
+                        output_error(format!("Cannot open stored artifact file: {error}"))
+                    })?;
+                    let file = File::from(fd);
+                    if !still_named(directory, OsStr::from_bytes(name.to_bytes()), &file)
+                        .map_err(|error| output_error(error.to_string()))?
+                    {
+                        return Ok(false);
+                    }
+                    let metadata = file
+                        .metadata()
+                        .map_err(|error| output_error(error.to_string()))?;
+                    if !metadata.is_file() || metadata.len() != expected.len() as u64 {
+                        return Ok(false);
+                    }
+                    let mut bytes = Vec::new();
+                    (&file)
+                        .take(expected.len() as u64 + 1)
+                        .read_to_end(&mut bytes)
+                        .map_err(|error| {
+                            output_error(format!("Cannot read stored artifact: {error}"))
+                        })?;
+                    if bytes != *expected
+                        || !still_named(directory, OsStr::from_bytes(name.to_bytes()), &file)
+                            .map_err(|error| output_error(error.to_string()))?
+                    {
+                        return Ok(false);
+                    }
+                    seen_files.insert(label);
+                }
+                _ => return Ok(false),
             }
         }
         Ok(seen_files.len() == files.len()

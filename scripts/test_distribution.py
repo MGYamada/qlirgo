@@ -16,7 +16,7 @@ from release_version import is_beta
 from verify_release import PRODUCT_VERSION, TOOLS
 
 
-def executable(target, *, interpreter=False, dynamic=False, dependency=None, minimum=11):
+def executable(target, *, interpreter=False, dynamic=False, dependency=None, dependency_command=0xC, minimum=11):
     if target.endswith("linux-musl"):
         content = bytearray(256)
         content[:6] = b"\x7fELF\x02\x01"
@@ -34,7 +34,7 @@ def executable(target, *, interpreter=False, dynamic=False, dependency=None, min
     if dependency:
         name = dependency.encode() + b"\0"
         size = (24 + len(name) + 7) // 8 * 8
-        commands += struct.pack("<6I", 0xC, size, 24, 0, 0, 0) + name.ljust(size - 24, b"\0")
+        commands += struct.pack("<6I", dependency_command, size, 24, 0, 0, 0) + name.ljust(size - 24, b"\0")
     content = bytearray(32)
     struct.pack_into("<I", content, 0, 0xFEEDFACF)
     struct.pack_into("<I", content, 4, 0x01000007 if target.startswith("x86_64") else 0x0100000C)
@@ -66,6 +66,16 @@ class DistributionTests(unittest.TestCase):
             build(self.source, binaries, target, directory, self.qleisli_source)
             verifier.assert_called_once_with(self.source, binaries, self.qleisli_source)
         return directory / (bundle_name(target) + ".tar.gz")
+
+    def test_lazy_and_upward_macos_dependencies_follow_the_system_path_policy(self):
+        for target in TARGETS[1:]:
+            for kind in (0x20, 0x80000023):
+                with self.subTest(target=target, kind=kind):
+                    binary_platform(executable(target, dependency="/usr/lib/libSystem.B.dylib",
+                                               dependency_command=kind), target)
+                    with self.assertRaisesRegex(RuntimeError, "Non-system"):
+                        binary_platform(executable(target, dependency="/opt/custom/libExample.dylib",
+                                                   dependency_command=kind), target)
 
     def test_missing_explicit_dependency_source_refuses_before_archive_or_runtime(self):
         with patch("distribution.verify") as verifier, patch("distribution.archive_files") as archive:

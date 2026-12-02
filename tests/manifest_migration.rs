@@ -52,6 +52,34 @@ fn standalone(root: &Path, expected: i32) -> Value {
 }
 
 #[test]
+fn custom_manifests_share_the_size_limit_before_effects() {
+    let root = project(&[], MANIFEST);
+    let path = root.path().join("custom.toml");
+    let text = format!("{MANIFEST}#{}", " ".repeat(65_536 - MANIFEST.len() - 1));
+    fs::write(&path, &text).unwrap();
+    for command in ["check", "fmt", "doc"] {
+        managed(root.path(), command, &["--manifest-path=custom.toml"], 0);
+    }
+    fs::remove_dir_all(root.path().join("target")).unwrap();
+    let source = "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
+    let source_path = root.path().join("src/library.qli");
+    fs::write(&source_path, source).unwrap();
+    fs::write(&path, format!("{text} ")).unwrap();
+    for command in ["check", "fmt", "doc"] {
+        let report = managed(root.path(), command, &["--manifest-path=custom.toml"], 1);
+        assert_eq!(report["diagnostics"][0]["id"], "invalid_manifest");
+        assert!(
+            report["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("65536")
+        );
+    }
+    assert_eq!(fs::read_to_string(source_path).unwrap(), source);
+    assert!(!root.path().join("target").exists());
+}
+
+#[test]
 fn both_names_work_in_every_managed_command_without_rewriting_user_files() {
     for names in [&NAMES[..1], &NAMES[1..], &NAMES[..]] {
         let root = project(names, MANIFEST);
