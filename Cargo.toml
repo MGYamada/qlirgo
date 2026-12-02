@@ -1,11 +1,11 @@
 [package]
 name = "qlirgo"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/MGYamada/qlirgo"
-documentation = "https://docs.rs/qlirgo/0.2.3"
+documentation = "https://docs.rs/qlirgo/0.2.4"
 description = "Local Qleisli qrate orchestration with standard lint, format, and documentation tools"
 publish = ["crates-io"]
 readme = "README.crates.md"

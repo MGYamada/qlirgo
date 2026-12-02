@@ -6,12 +6,13 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from capture_build import (audit_linux_access, build_binding, capture_kernel, external_tree,
+from capture_build import (BuildGuard, audit_linux_access, build_binding, capture_kernel, external_tree,
                            generated_inputs, linux_resource_inputs, verify_native_unchanged)
 from qrate_project import QRATES, audit, audit_metadata, audit_vendor, copy_tree, extract, sha256, snapshot
 from verify_qrate import compare_entrypoints, isolated_config, require_lint_case
@@ -39,6 +40,48 @@ class ProjectBoundaryTests(unittest.TestCase):
 
     def identity(self):
         return snapshot(self.root, "qlifmt")["project_id"]
+
+    def test_linux_guard_audits_the_retained_trace_and_exports_a_diagnostic_copy(self):
+        output = self.root.parent / "verification"
+        work = output / "work"
+        work.mkdir(parents=True)
+        binary = self.root / "compiler"
+        captured = f'1 execve("{binary}", [], []) = 0\n'.encode()
+        result = SimpleNamespace(check_returncode=lambda: None)
+
+        def trace_command(args, **kwargs):
+            destination = args[args.index("-o") + 1]
+            self.assertTrue(destination.startswith(f"/proc/{os.getpid()}/fd/"))
+            descriptor = int(destination.rsplit("/", 1)[1])
+            self.assertFalse(os.get_inheritable(descriptor))
+            self.assertNotIn("pass_fds", kwargs)
+            self.assertFalse((output / "build-access-1.log").exists())
+            os.write(descriptor, captured)
+            return result
+
+        with patch("capture_build.platform.system", return_value="Linux"), \
+                patch("capture_build.Path.is_file", return_value=True):
+            guard = BuildGuard(self.root, work, self.root, {"inventories": {}})
+        with patch("capture_build.subprocess.run", side_effect=trace_command):
+            self.assertIs(guard.run([binary], check=True), result)
+        self.assertEqual((output / "build-access-1.log").read_bytes(), captured)
+        self.assertFalse((work / "build-access-1.log").exists())
+
+    @unittest.skipUnless(sys.platform == "linux" and Path("/usr/bin/strace").is_file(),
+                         "requires Linux strace")
+    def test_linux_strace_can_write_the_retained_trace(self):
+        output = self.root.parent / "verification"
+        work = output / "work"
+        work.mkdir(parents=True)
+        binary = Path("/usr/bin/true").resolve(strict=True)
+        native = {"inventories": {
+            str(path.resolve()): [] for path in (
+                Path("/lib"), Path("/lib64"), Path("/usr/lib"), Path("/etc/ld.so.cache"),
+            )
+        }}
+        guard = BuildGuard(self.root, work, binary, native)
+        guard.run([binary], check=True, env={"LC_ALL": "C"})
+        self.assertIn(f'execve("{binary}"', (output / "build-access-1.log").read_text())
 
     def test_extraction_cannot_recursively_capture_its_own_destination(self):
         destination = self.root / "qrates/qlinties/recursive-copy"

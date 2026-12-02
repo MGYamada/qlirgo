@@ -88,6 +88,21 @@ QLT execution is unavailable. All four executables support `--help` and
 Select rule and group levels or add module and function exceptions with
 `qlirgo lint --lint-config=PATH` or `qlinties src --lint-config=PATH`.
 
+To try an opt-in rule, keep the matching checker selected and run this block
+from the example qrate directory.
+
+```sh
+qlinties --list-rules
+qlinties --explain double_negation
+cat >src/bits.qli <<'EOF'
+fn negate_twice(b: Bit) -> Bit { not not b }
+EOF
+cat >lint.json <<'EOF'
+{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"warn"}]}
+EOF
+qlirgo lint --lint-config lint.json
+```
+
 ## Documentation
 
 - [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.3/docs/specification.md)

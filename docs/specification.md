@@ -30,7 +30,7 @@ Binary targets are `x86_64-unknown-linux-musl`, `x86_64-apple-darwin`, and `aarc
 
 Each `qargo-<version>-<target>.tar.gz` contains exactly six regular files under a matching directory: `bin/qargo`, `bin/qlippy`, `bin/qlifmt`, `bin/qlidoc`, `LICENSE`, and `NOTICE`. Executables have mode 0755; notices have mode 0644. Archives contain no links, directory entries, generated outputs, or source qrate snapshots. Source releases and the crate preserve the canonical qrate sources separately. The archive builder normalizes ownership and timestamps. Each release includes the same candidate's `install.sh` and `SHA256SUMS`, listing SHA-256 values for all three archives and the installer.
 
-`sh install.sh [--version MAJOR.MINOR.PATCH] [--prefix PATH]` installs all four tools. Both options accept equality or space-separated syntax and may occur only once; `--help` displays usage. Versions use canonical nonnegative decimal components. The default version is GitHub's latest formal release, resolved once to a validated `vMAJOR.MINOR.PATCH` tag; every subsequent request uses that fixed tag. The default prefix is `$HOME/.local`, or an explicitly supplied absolute path. OS/CPU selection is automatic, including native ARM64 selection under macOS Rosetta. Linux ARM64 reports the Qleisli 0.2.1 limitation before network or installation changes. Unsupported targets and unavailable assets fail without a source-build fallback.
+`sh install.sh [--version MAJOR.MINOR.PATCH] [--prefix PATH]` installs all four tools. Both options accept equality or space-separated syntax and may occur only once; `--help` displays usage. Versions use canonical nonnegative decimal components. The default version is GitHub's latest formal release, resolved once to a validated `vMAJOR.MINOR.PATCH` tag; every subsequent request uses that fixed tag. The default prefix is `$HOME/.local`, or an explicitly supplied absolute path. OS/CPU selection is automatic, including native ARM64 selection under macOS Rosetta. The installer reports that Linux ARM64 is unsupported before network or installation changes. Unsupported targets and unavailable assets fail without a source-build fallback.
 
 The installer requires a POSIX shell, curl, tar, SHA-256 tooling (`sha256sum` or `shasum`), and standard Unix utilities; it requires neither Rust/Cargo nor Python/jq. It uses HTTPS, verifies the selected archive's unique checksum entry, validates the exact path inventory and regular-file types before extraction, and runs all four `--version` commands before installation. A checksum binds downloaded bytes to the manifest from the same GitHub release; it is not an independent publisher signature or mathematical evidence.
 
@@ -116,15 +116,15 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
-- qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
-- qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--check]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
+- qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
+- qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--check]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items]: generate Markdown for the qrate source root through qlidoc on frozen sources; validate the child response and all generated files before publishing under target/qlidoc/<input-id>/<tool-id>/<public-or-all>/. The path components use SHA-256 hex without the sha256: label.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
-- qlinties <source-root> [--lint-config=PATH] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
+- qlinties <source-root> [--lint-config=PATH] [--report-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlinties --explain ID (also --explain=ID): explain an exact, case-sensitive qlinties rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
-- qlifmt <file-or-source-root> [--check]: parse captured .qli sources, generate validated formatting candidates, and write them unless --check is requested.
-- qlidoc <file-or-source-root> [--output=PATH] [--document-private-items]: parse documented modules and publish Markdown. The default output is target/qlidoc/<source-id>/<tool-id>/<public-or-all>/ under the current working directory; --output selects a complete output directory.
+- qlifmt <file-or-source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them unless --check is requested. The single input `-` selects standard input and emits the candidate to standard output.
+- qlidoc <file-or-source-root> [--output=PATH] [--document-private-items]: parse documented modules and publish Markdown. The default output is target/qlidoc/<source-id>/<tool-id>/<public-or-all>/ under the current working directory. An explicit --output selects a complete output directory. Use --output to write outside the selected source root when the default is inside it.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
 All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlinties=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
@@ -205,6 +205,10 @@ Qlirgo treats child-tool output as untrusted transport: validate the closed enve
 
 Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. All candidate bytes must pass syntax, token/comment preservation, and doc-comment attachment validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
+File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. Requests without `--style` retain the existing result fields.
+
+The `qlifmt - --format=json` response uses command `fmt-buffer` with the formatting fields, the effective `style`, and `formatted` containing the complete UTF-8 candidate. If formatting fails after capture, `formatted` and `formatted_source_id` are null. For `--check` with differences, the validated candidate and diff remain available with exit 1 and `formatting_required`. The input and candidate identities treat the buffer as one source named `stdin.qli`; this is also the label for diagnostics and changes. `updated_files` is always empty. Input capture failures have a null result.
+
 On failed child execution, qlirgo clears formatter `changed_files` and
 `updated_files` to `[]` and `formatted_source_id` to `null`: the parent's candidate
 validation did not establish those child claims. It similarly clears a failed
@@ -259,6 +263,35 @@ Unknown fields, rules, groups, levels and schema versions, duplicate JSON
 fields, duplicate targets within a settings list, and duplicate scopes fail
 with `invalid_lint_config`, exit 1 and a null result.
 
+For a managed qrate with `[source].root = "src"`, a diagnostic displayed at
+`src/lib.qli` uses `"module": "lib.qli"` in the policy. A function-scoped
+allowance in that module looks like this.
+
+```json
+{
+  "version": 1,
+  "settings": [{"kind": "rule", "id": "double_negation", "level": "warn"}],
+  "scopes": [{
+    "module": "lib.qli",
+    "function": "negate_twice",
+    "reason": "Keep this example of nested negation.",
+    "settings": [{"kind": "rule", "id": "double_negation", "level": "allow"}]
+  }]
+}
+```
+
+Run `qlirgo lint --lint-config lint.json --report-unmatched-scopes`, or pass
+the same options to `qlinties <source-root>`. The option requires an explicit
+policy. After successful checking, or a skipped check for an empty source
+set, the result includes `unmatched_scopes`. Each entry has `module` (the
+source-relative selector), `function` (a name or null), and `reason`
+(`missing_module` or `missing_function`). Entries are sorted by module
+and then function, with module-only scopes first. An empty list means every
+selector matched. A declared function matches even when it produces no
+findings. Human output displays the unmatched selectors. The report does
+not affect the exit status, and the field is omitted on compiler failure
+or when the option is absent.
+
 Each rule begins at its catalog default. Global settings override defaults,
 module settings override global settings, and function settings override
 module settings. At each scope a rule setting overrides a group setting,
@@ -297,16 +330,20 @@ The original three rules default to warning. Suggestions are prose.
 - needless_bool: a runtime `if` whose two statement-free branches yield opposite literal `Bit` values. Point to the whole conditional.
 - absolute_paths: a module-qualified runtime, basis, or static natural call where the checked import resolves to the same declaration and no binder at the call site shadows the short name. Point to the qualified callee. The original declaration path and the exact written import path, including a reexport, qualify.
 - eq_op: an `and` or `xor` Bit expression with the same name or literal Bit on both sides, in runtime or basis expressions. Point to the whole binary expression.
+- bit_identity: a runtime or basis `and` with literal `1` or `xor` with literal `0` on either side and a nonliteral operand on the other side. Point to the whole operation. Keep the remaining operand's evaluation and any required parentheses.
 - if_not_else: a runtime `if` with a leading `not` on its Bit condition. Point to the conditional and suggest reversing the branches and using the inner condition.
 - if_same_then_else: a runtime `if` whose two statement-free branches explicitly yield the same simple name, literal Bit, or unit value. Point to the conditional. The advisory asks to preserve evaluation of the condition.
+- literal_if_condition: a runtime `if` whose condition is literal `0` or `1`. Point to the condition and name the selected branch. Any simplification needs to preserve the selected block's statements and bindings.
 - let_and_return: a runtime block whose last statement is an ordinary `let` with a simple name pattern and whose result is that name. Point to the returned name. Tuple patterns, mutable bindings, and transformed results are outside this rule.
 - redundant_locals: an ordinary `let` that rebinds a visible runtime local to itself using a simple name pattern and a name initializer. Point to the whole statement.
+- redundant_static_arithmetic: a static natural expression with `n + 0`, `0 + n`, `n - 0`, `n * 1`, or `1 * n` where `n` is a nonliteral natural expression. Point to the whole operation. The rule matches these forms directly from the syntax.
 - let_underscore_untyped: an ordinary `let _ = ...` that ignores a literal Bit or Unit, the result of a supported local classical Unit call, or the result of the bare `measure_z` or `discard` primitive. Point to the whole statement. The diagnostic names the classical result and identifies any explicit consumption of a quantum owner by the primitive. The wildcard itself performs no quantum disposal.
 - let_unit_value: an ordinary named `let` whose initializer is a direct call to the bare `discard` primitive or to a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the whole statement. The diagnostic distinguishes binding a classical Unit value from explicitly consuming a quantum owner. It asks to preserve the quantum transition and its evaluation order.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 
-The eleven opt-in rules default to `allow` and can be enabled individually
-or by group. With no settings, lint diagnostics and exit behavior match v0.2.2.
+The human rule catalog shows each rule's default level. Fourteen rules default
+to `allow` and can be enabled individually or by group. With no settings,
+lint diagnostics and exit behavior match v0.2.2.
 When both `unused_import` and `absolute_paths` are reported for the same
 import, both suggestions recommend using the import's short name in the
 reported calls. Their configured levels still apply independently.
@@ -317,7 +354,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (3), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (4), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -331,13 +368,16 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | absolute_paths | idiom | advisory | An existing import can provide a shorter local call. |
 | double_negation | complexity | advisory | Nested Bit negation can obscure the inner expression. |
 | eq_op | complexity | advisory | Equal Bit operands can indicate a repeated name or value. |
+| bit_identity | complexity | advisory | The remaining operand supplies the Bit and retains its evaluation. |
 | if_not_else | idiom | advisory | A positive Bit condition can make branch order easier to follow. |
 | if_same_then_else | complexity | advisory | Matching branch results can indicate a repeated branch. |
+| literal_if_condition | complexity | advisory | A literal always selects the same runtime branch. |
 | let_and_return | complexity | advisory | The initializer can appear directly as the block result. |
 | let_underscore_untyped | resource | advisory | A wildcard can ignore a classical result, while an explicit operation accounts for its quantum input. |
 | let_unit_value | resource | advisory | Binding a classical Unit and consuming a quantum owner are separate operations. |
 | needless_bool | complexity | advisory | Opposite literal branches can be expressed with the condition. |
 | redundant_locals | idiom | advisory | A local binding already supplies the same name. |
+| redundant_static_arithmetic | complexity | advisory | A natural expression can omit arithmetic with an identity literal. |
 | unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
 Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.
@@ -346,7 +386,13 @@ Possible future proofs of repetition or inverse identities do not make these sty
 
 The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlinties rule, rule identity or product/schema version is added.
 
-qlifmt uses four-space indentation and a target line width of 100; indivisible syntax tokens or comments may exceed the target. It preserves syntax-token values, comments' exact content and order, doc-comment attachment, and LF/CRLF convention. All files are parsed and all candidates validated before the first write. No import reordering or configuration file is provided in 0.1.9. Type and ownership errors do not prevent formatting when syntax is valid. --check prints a human-readable diff (or places it in the JSON diff field), returns 1 on differences, and writes no source files.
+qlifmt uses four-space indentation and a target line width of 100 Unicode scalar values; indivisible syntax tokens or comments may exceed the target. It preserves syntax-token values and spelling, comments' exact content and order, doc-comment attachment, and LF/CRLF convention. All files are parsed and all candidates validated before the first write. Type and ownership errors do not prevent formatting when syntax is valid. --check prints a human-readable diff (or places it in the JSON diff field), returns 1 on differences, and writes no source files.
+
+The default `legacy` style retains the v0.2.3 layout. Select `--style=standard` for compact grouped imports that fit on one line, one member or field per line in nominal types and records, and one coherent arm per line in `qif` and `qmatch`. Commented or overlong import groups use multiple lines. Both styles preserve the written order. The option also accepts `--style standard` or `--style legacy`, and the selection is independent of the Qleisli edition.
+
+With `qlifmt -`, standard input is read once up to the 1 MiB source limit. The synthetic label `stdin.qli` names the captured buffer in diagnostics and results. There is no filesystem source discovery or mutation in this mode. Without `--check` or `--format=json`, stdout contains only the formatted UTF-8 bytes and is empty on formatting failure. Human diagnostics identify the original buffer position on stderr.
+
+Layout line endings follow the first newline in the input, with LF used when the input has no newline. Line endings inside block comments are preserved byte for byte.
 
 qlidoc calls the linked Qleisli parse_documented_module and renders module docs, declaration signatures, and attached doc comments to Markdown. The default visibility policy includes only public declarations, following rustdoc's public/private selection convention; --document-private-items includes nonpublic declarations. It writes index.md plus modules/<relative-source-path-without-.qli>.md, including nested source paths. Handwritten qrate documentation remains an ordinary captured input rather than being rewritten. Documentation examples are not executed, and type-invalid but syntactically valid modules can be documented. Empty inputs produce an index without a Qleisli verification result.
 

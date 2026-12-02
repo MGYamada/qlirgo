@@ -1,9 +1,9 @@
 # qlifmt
 
-qlifmt 0.2.0 is the Qleisli formatter in the standard qlirgo bundle.
+qlifmt is the Qleisli formatter in the standard qlirgo bundle.
 
 ```text
-qlifmt <file-or-source-root> [--check] [--format=json]
+qlifmt <file-or-source-root|-> [--style=legacy|standard] [--check] [--format=json]
 ```
 
 The default invocation formats all captured `.qli` files before changing any
@@ -11,11 +11,19 @@ source. `--check` prints a bounded, line-oriented diff without changing files an
 returns 1 when formatting is required. Parsing failures also return 1; usage
 errors return 2. Empty source roots succeed.
 
-The initial style uses four spaces and a target line width of 100 Unicode scalar
+Use `qlifmt - --style=standard` to format an unsaved buffer from stdin. Stdout
+contains only the candidate. Use `--format=json` to also read the input identity,
+effective style, and diagnostics under the label `stdin.qli`. Close stdin
+after supplying the buffer and use the completed candidate after exit 0.
+
+Both styles use four spaces and a target line width of 100 Unicode scalar
 characters. Long indivisible tokens and comments may exceed that target. All
 syntax token spellings, comment bodies and comment order are preserved. LF and
 CRLF are retained; files containing both retain their first line-ending style.
-No import sorting or style configuration is provided in 0.2.0.
+The default `legacy` style reproduces v0.2.3 layout. The opt-in `standard`
+style keeps short, uncommented grouped imports together and gives nominal
+members, record fields and coherent arms their own lines. Choose it for managed
+sources with `qlirgo fmt --style=standard`.
 
 Formatting parses Qleisli 0.3.0 syntax and validates token/comment preservation
 and documentation attachment. It does not require or imply type, ownership,

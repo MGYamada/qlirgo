@@ -107,6 +107,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             input,
             executable,
             lint_config,
+            report_unmatched_scopes,
             deny_warnings,
         } => {
             let subject = CapturedSubject::capture_for_lint(input)?;
@@ -117,6 +118,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 &configuration,
                 executable.as_deref(),
                 lint_config.as_deref(),
+                *report_unmatched_scopes,
                 *deny_warnings,
                 &orchestrator,
             )?;
@@ -131,6 +133,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
         Request::Format {
             input,
             executable,
+            style,
             check,
         } => {
             let subject = CapturedSubject::capture(input)?;
@@ -139,6 +142,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             let plan = tools::prepare_format(
                 subject.sources(),
                 executable.as_deref(),
+                *style,
                 *check,
                 &orchestrator,
             )?;

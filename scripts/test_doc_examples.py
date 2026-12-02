@@ -29,6 +29,16 @@ class DocumentationExamples(unittest.TestCase):
         example, = examples_from("example.md", text.encode("utf-8"))
         self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\r\n"),))
 
+    def test_inline_code_with_backticks_does_not_hide_the_next_annotation(self):
+        required = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
+            '"expect":"illustrative"', '"expect":"syntax"')
+        text = "\n".join((EXAMPLE, "```example`text```", "", required))
+        examples = examples_from("example.md", text.encode("utf-8"))
+        self.assertEqual(
+            [(example.id, example.expectation) for example in examples],
+            [("sample", "illustrative"), ("must-check", "syntax")],
+        )
+
     def test_longer_closing_fence_leaves_the_next_check_example_separate(self):
         check = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"check"').replace(

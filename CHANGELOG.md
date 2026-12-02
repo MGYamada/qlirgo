@@ -1,6 +1,17 @@
 # Changelog
 
-## qlirgo 0.2.3 — Unreleased
+## qlirgo 0.2.4 — Unreleased
+
+- Format unsaved Qleisli buffers with `qlifmt -` and return the complete candidate as source text or JSON.
+- Add the opt-in `standard` style for grouped imports, nominal members, record fields and coherent arms. Keep v0.2.3 formatting as the default.
+- Bind explicit style requests in `qlirgo fmt` and validate candidates before applying changes.
+- Put grouped imports on a separate line after declarations in the standard style.
+- Add opt-in lints for Bit identities, literal runtime conditions, and redundant static natural arithmetic.
+- Report unmatched lint-policy scopes and show default lint levels. Clarify kernel recovery and grouped-import repair guidance.
+- Validate formatter line endings and preserve diagnostic and documentation-example boundaries.
+- Audit retained Linux extraction trace bytes and document the current Linux ARM64 distribution constraint.
+
+## qlirgo 0.2.3 — 2026-12-02
 
 - Add opt-in advisory lints for final bindings returned directly and runtime conditionals with a leading Bit negation.
 - Add opt-in advisory lints for repeated Bit operands, identical simple branch results, and redundant local rebindings.

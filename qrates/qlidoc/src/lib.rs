@@ -20,7 +20,13 @@ use support::source::{capture_source, parse_diagnostic, syntax_step};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
-const HELP: &str = "qlidoc <file-or-source-root> [--output=PATH] [--document-private-items] [--format=json]\nqlidoc --help\nqlidoc --version\n--output also accepts --output PATH.\nGenerate syntax-only Markdown; documentation examples are never executed.";
+const HELP: &str = "\
+qlidoc <file-or-source-root> [--output=PATH] [--document-private-items] [--format=json]\n\
+qlidoc --help\n\
+qlidoc --version\n\
+--output also accepts --output PATH.\n\
+If the default output is inside the source root, use --output=PATH to write outside that root.\n\
+Generate syntax-only Markdown. Documentation examples are never executed.";
 const DISCLAIMER: &str = "Source documentation only; no type, ownership or contract verification is implied. Examples are not executed.\n\n";
 
 fn output_error(message: impl Into<String>) -> Diagnostic {
@@ -465,9 +471,11 @@ fn reject_input_overlap(input: &Path, output: &Path) -> Result<(), Diagnostic> {
         .map_err(|error| output_error(format!("Cannot inspect selected source: {error}")))?
         .is_dir();
     if selected.starts_with(&output) || (is_directory && output.starts_with(&selected)) {
-        return Err(output_error(
-            "Documentation output must not overlap the selected source input.",
-        ));
+        let mut diagnostic =
+            output_error("Documentation output must not overlap the selected source input.");
+        diagnostic.suggestion =
+            Some("Use --output=PATH to choose a separate output directory.".into());
+        return Err(diagnostic);
     }
     Ok(())
 }

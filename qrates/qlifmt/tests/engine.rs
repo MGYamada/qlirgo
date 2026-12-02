@@ -1,10 +1,14 @@
 use std::ffi::OsString;
 use std::fs;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 use qlifmt_engine::support::report::Envelope;
-use qlifmt_engine::support::snapshot::Files;
-use qlifmt_engine::{apply_files, changed_files, diff, format_files, run, validate_formatted};
+use qlifmt_engine::support::snapshot::{FILE_BYTES, Files, digest_files};
+use qlifmt_engine::{
+    FormatStyle, apply_files, changed_files, diff, format_files, format_files_with_style, run,
+    validate_formatted,
+};
 use tempfile::TempDir;
 
 const SOURCE: &str = "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
@@ -45,6 +49,162 @@ fn initial_style_is_four_spaces_and_idempotent() {
     assert!(
         diff(&files(SOURCE), &formatted).starts_with("--- a/library.qli\n+++ b/library.qli\n@@")
     );
+}
+
+#[test]
+fn standard_style_lays_out_members_arms_and_grouped_imports() {
+    let source = concat!(
+        "//! 雪\r\n",
+        "/// Gates\r\n",
+        "pub use {std::gate::{z,x},std::basis::xor2};\r\n",
+        "pub struct R{pub flags:(Bit,Bit),hidden:Bit}\r\n",
+        "fn record(a:Bit)->R{R{flags:(a,a),hidden:a}}\r\n",
+        "unitary fn choose(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{qif(s,q){0=>x,1=>z}}\r\n",
+        "unitary fn nested(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{",
+        "qmatch(s,q){1=>then_op(power(x,2),adjoint(z)),0=>{qif(s,q){0=>z,1=>x}}}}\r\n",
+    );
+    let original = files(source);
+    let formatted = format_files_with_style(&original, FormatStyle::Standard).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    assert!(text.contains("/// Gates\r\npub use {std::gate::{z, x}, std::basis::xor2};\r\n"));
+    assert!(text.contains("    pub flags: (Bit, Bit),\r\n    hidden: Bit\r\n"));
+    assert!(text.contains("        flags: (a, a),\r\n        hidden: a\r\n"));
+    assert!(text.contains("        0 => x,\r\n        1 => z\r\n"));
+    assert!(text.contains("        1 => then_op(power(x, 2), adjoint(z)),\r\n        0 => {"));
+    assert!(text.contains("                0 => z,\r\n                1 => x\r\n"));
+    validate_formatted(&original, &formatted).unwrap();
+    assert_eq!(
+        format_files_with_style(&formatted, FormatStyle::Standard).unwrap(),
+        formatted
+    );
+    let legacy = format_files(&original).unwrap();
+    assert_ne!(legacy, formatted);
+    assert_eq!(
+        format_files_with_style(&original, FormatStyle::Legacy).unwrap(),
+        legacy
+    );
+}
+
+#[test]
+fn standard_style_starts_full_width_imports_on_a_new_line_after_declarations() {
+    for (declaration, prefix) in [
+        ("struct R{field:Bit}", "use std::gate::{"),
+        ("fn same(b:Bit)->Bit{b}", "pub use std::gate::{"),
+        (
+            "fn select[const n:Nat](b:Bit)->Bit{if static n < 1 {b} else {not b}}",
+            "use std::gate::{",
+        ),
+    ] {
+        let suffix = ", x};";
+        let member = "g".repeat(100 - prefix.len() - suffix.len());
+        let import = format!("{prefix}{member}{suffix}");
+        assert_eq!(import.chars().count(), 100);
+        let source = format!("{declaration}\n{import}\n");
+        let formatted = format_files_with_style(&files(&source), FormatStyle::Standard).unwrap();
+        let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+
+        assert!(text.ends_with(&format!("}}\n{import}\n")), "{text}");
+        assert!(text.lines().all(|line| line.chars().count() <= 100));
+    }
+}
+
+#[test]
+fn standard_style_keeps_commented_and_overlong_imports_multiline() {
+    let source = format!(
+        "use std::gate::{{z,/* retained λ */x}}; use library::{{{},second}};",
+        "first".repeat(18),
+    );
+    let original = files(&source);
+    let formatted = format_files_with_style(&original, FormatStyle::Standard).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    assert!(text.contains("use std::gate::{\n    z,\n    /* retained λ */\n    x\n};"));
+    assert!(text.contains("use library::{\n"));
+    assert!(text.contains(",\n    second\n};"));
+    assert!(text.lines().all(|line| line.chars().count() <= 100));
+    validate_formatted(&original, &formatted).unwrap();
+    assert_eq!(
+        format_files_with_style(&formatted, FormatStyle::Standard).unwrap(),
+        formatted
+    );
+}
+
+fn buffer(root: &std::path::Path, source: &[u8], args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+        .current_dir(root)
+        .arg("-")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(source).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn buffer_formatting_uses_stdin_even_when_the_synthetic_path_exists() {
+    let root = root(&[("stdin.qli", "unrelated disk bytes")]);
+    let source = b"use std::gate::{z,x};\r\n";
+    let expected = b"use std::gate::{z, x};\r\n";
+    let raw = buffer(root.path(), source, &["--style", "standard"]);
+    assert!(raw.status.success(), "{raw:?}");
+    assert!(raw.stderr.is_empty());
+    assert_eq!(raw.stdout, expected);
+
+    let json = buffer(root.path(), source, &["--style=standard", "--format=json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert!(json.stderr.is_empty());
+    let envelope: Envelope = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(envelope.command, "fmt-buffer");
+    assert_eq!(envelope.version, 1);
+    let result = envelope.result.unwrap();
+    let identity = |bytes: &[u8]| {
+        digest_files(
+            "qleisli.source.v1",
+            &Files::from([("stdin.qli".into(), bytes.to_vec())]),
+        )
+    };
+    assert_eq!(result["source_id"], identity(source));
+    assert_eq!(result["formatted_source_id"], identity(expected));
+    assert_eq!(result["style"], "standard");
+    assert_eq!(result["formatted"], std::str::from_utf8(expected).unwrap());
+    assert_eq!(result["updated_files"], serde_json::json!([]));
+
+    let checked = buffer(root.path(), source, &["--check", "--format=json"]);
+    assert_eq!(checked.status.code(), Some(1));
+    let envelope: Envelope = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "formatting_required");
+    let result = envelope.result.unwrap();
+    assert_eq!(result["style"], "legacy");
+    assert!(result["diff"].as_str().unwrap().starts_with("--- a/stdin.qli\n"));
+    assert_eq!(
+        fs::read(root.path().join("stdin.qli")).unwrap(),
+        b"unrelated disk bytes"
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn buffer_failures_emit_no_candidate_and_empty_buffers_succeed() {
+    let root = root(&[]);
+    let invalid = buffer(root.path(), b"fn incomplete(", &[]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).starts_with("stdin.qli:1:"));
+    let invalid = buffer(root.path(), b"\xff", &["--format=json"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    let envelope: Envelope = serde_json::from_slice(&invalid.stdout).unwrap();
+    assert_eq!(envelope.result.unwrap()["formatted"], serde_json::Value::Null);
+    let oversized = buffer(root.path(), &vec![b' '; FILE_BYTES as usize + 1], &[]);
+    assert_eq!(oversized.status.code(), Some(1));
+    assert!(oversized.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("1 MiB"));
+    let empty = buffer(root.path(), b"", &[]);
+    assert!(empty.status.success(), "{empty:?}");
+    assert!(empty.stdout.is_empty());
+    assert!(empty.stderr.is_empty());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
 }
 
 #[test]
@@ -284,6 +444,37 @@ fn output_validation_rejects_token_comment_and_file_set_changes() {
 }
 
 #[test]
+fn output_validation_rejects_line_ending_changes() {
+    let lf = files(FORMATTED);
+    let crlf_text = FORMATTED.replace('\n', "\r\n");
+    let crlf = files(&crlf_text);
+    let lf_then_crlf = files(&FORMATTED.replacen("    q\n", "    q\r\n", 1));
+    let crlf_then_lf = files(&crlf_text.replacen("    q\r\n", "    q\n", 1));
+    for (original, candidate) in [
+        (&lf, &crlf),
+        (&crlf, &lf),
+        (&lf, &lf_then_crlf),
+        (&crlf, &crlf_then_lf),
+    ] {
+        let error = validate_formatted(original, candidate).unwrap_err();
+        assert!(error.message.contains("line endings"), "{error}");
+    }
+}
+
+#[test]
+fn output_validation_accepts_preserved_line_endings_inside_comments() {
+    let source = format!("\r\n/* first\n   second */ {SOURCE}\n");
+    let original = files(&source);
+    let formatted = format_files(&original).unwrap();
+    let expected = format!(
+        "/* first\n   second */\r\n{}",
+        FORMATTED.replace('\n', "\r\n")
+    );
+    assert_eq!(formatted, files(&expected));
+    validate_formatted(&original, &original).unwrap();
+}
+
+#[test]
 fn input_change_preflight_prevents_all_updates() {
     let root = root(&[("a.qli", SOURCE), ("b.qli", SOURCE)]);
     let original = Files::from([
@@ -413,6 +604,13 @@ fn cli_rejects_repeated_unknown_and_conflicting_options() {
         vec!["--version", "--check"],
         vec!["--help", "source"],
         vec!["source", "other"],
+        vec!["-", "source"],
+        vec!["-", "-"],
+        vec!["-", "--style=unknown"],
+        vec!["-", "--style=", "--format=json"],
+        vec!["-", "--style"],
+        vec!["-", "--style=legacy", "--style", "standard"],
+        vec!["--version", "--style=standard"],
         vec!["source", "--check", "--check"],
         vec!["source", "--format=json", "--format=json"],
         vec!["source", "--unknown"],

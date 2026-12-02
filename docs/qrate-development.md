@@ -113,6 +113,11 @@ lookups, and directory enumeration are outside that audit. The guard covers
 Cargo stages only, and the extraction record makes no claim of whole-process
 filesystem isolation.
 
+The verifier reads Linux trace bytes through a retained anonymous file. It
+exports `build-access-*.log` beside the `work` directory after auditing those
+bytes. Build output paths do not select the bytes audited by the verifier.
+Protection against arbitrary same-user process access requires host isolation.
+
 Native build records bind the actual Rust installation, compiler/helper binaries,
 native SDK/header/library inventories, selected commands, admitted environment,
 each stage's dependency build outputs and Rust dep-info, and separate executable

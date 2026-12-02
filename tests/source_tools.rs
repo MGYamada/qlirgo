@@ -129,6 +129,84 @@ fn formatting_check_and_apply_bind_original_inputs_and_preserve_checker_behavior
 }
 
 #[test]
+fn managed_format_selects_and_reports_the_same_explicit_style_as_the_engine() {
+    let root = qrate();
+    let file = root.path().join("src/module.qli");
+    let source = "pub use std::gate::{z,x};";
+    fs::write(&file, source).unwrap();
+    let checked = run(
+        root.path(),
+        "fmt",
+        &["--style".into(), "standard".into(), "--check".into()],
+    );
+    assert_eq!(checked.exit_code, 1, "{:?}", checked.envelope);
+    assert_eq!(checked.envelope.diagnostics[0].id, "formatting_required");
+    assert_eq!(result(&checked)["style"], "standard");
+    assert_eq!(result(&checked)["updated_files"], json!([]));
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+
+    let applied = run(root.path(), "fmt", &["--style=standard".into()]);
+    assert_eq!(applied.exit_code, 0, "{:?}", applied.envelope);
+    assert_eq!(result(&applied)["style"], "standard");
+    assert_eq!(
+        result(&applied)["formatted_source_id"],
+        result(&checked)["formatted_source_id"]
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "pub use std::gate::{z, x};\n"
+    );
+    let legacy = run(root.path(), "fmt", &["--check".into()]);
+    assert_eq!(legacy.exit_code, 1, "{:?}", legacy.envelope);
+    assert!(result(&legacy).get("style").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn formatter_cannot_report_standard_style_for_a_legacy_candidate() {
+    let root = qrate();
+    let original = root.path().join("src/module.qli");
+    let source = "pub use std::gate::{z,x};";
+    fs::write(&original, source).unwrap();
+    let sources = FrozenSources::capture(&root.path().join("src")).unwrap();
+    let legacy = qlirgo_tools::qlifmt_engine::format_files(sources.files()).unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let candidate = tools.path().join("legacy.qli");
+    let response_path = tools.path().join("response.json");
+    fs::write(&candidate, &legacy["module.qli"]).unwrap();
+    let tool = script(
+        tools.path(),
+        &format!(
+            "/bin/cp {} \"$1/module.qli\"\n/bin/cat {}",
+            quote(&candidate),
+            quote(&response_path)
+        ),
+    );
+    let mut result = response(&tool, &sources, "fmt");
+    result["result"]["style"] = json!("standard");
+    result["result"]["formatted_source_id"] = json!(digest_files("qleisli.source.v1", &legacy));
+    result["result"]["changed_files"] = json!(["module.qli"]);
+    result["result"]["updated_files"] = json!(["module.qli"]);
+    fs::write(response_path, serde_json::to_vec(&result).unwrap()).unwrap();
+    let report = run(
+        root.path(),
+        "fmt",
+        &[
+            format!("--qlifmt={}", tool.display()),
+            "--style=standard".into(),
+        ],
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(report.envelope.diagnostics[0].id, "invalid_tool_response");
+    assert!(
+        report.envelope.diagnostics[0]
+            .message
+            .contains("does not match the requested style")
+    );
+    assert_eq!(fs::read_to_string(original).unwrap(), source);
+}
+
+#[test]
 fn syntax_errors_prevent_any_format_writes_or_doc_publication() {
     let root = qrate();
     fs::write(

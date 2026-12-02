@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::qlifmt_engine::FormatStyle;
+
 pub(super) enum SourceSelection {
     Qrate { manifest: Option<PathBuf> },
     Standalone(PathBuf),
@@ -35,11 +37,13 @@ pub(super) enum Request {
         input: SourceSelection,
         executable: Option<PathBuf>,
         lint_config: Option<PathBuf>,
+        report_unmatched_scopes: bool,
         deny_warnings: bool,
     },
     Format {
         input: SourceSelection,
         executable: Option<PathBuf>,
+        style: Option<FormatStyle>,
         check: bool,
     },
     Document {

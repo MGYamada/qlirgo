@@ -349,6 +349,48 @@ fn source_overlap_is_rejected_but_a_file_can_write_a_sibling_directory() {
 }
 
 #[test]
+fn overlapping_default_output_suggests_an_explicit_directory() {
+    let (_temp, root) = canonical_temp();
+    let source = root.join("src");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("module.qli"), "pub fn identity(b:Bit)->Bit{b}").unwrap();
+
+    let binary = env!("CARGO_BIN_EXE_qlidoc");
+    let help = Command::new(binary).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    assert!(
+        String::from_utf8(help.stdout)
+            .unwrap()
+            .contains("If the default output is inside the source root")
+    );
+
+    let output = Command::new(binary)
+        .current_dir(&source)
+        .args([".", "--format=json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagnostics"][0]["id"], "doc_output");
+    assert_eq!(
+        report["diagnostics"][0]["suggestion"],
+        "Use --output=PATH to choose a separate output directory."
+    );
+    assert!(report["result"]["artifact_path"].is_null());
+    assert!(!source.join("target").exists());
+
+    let destination = root.join("docs");
+    let output = Command::new(binary)
+        .current_dir(&source)
+        .arg(".")
+        .arg(format!("--output={}", destination.display()))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(destination.join("index.md").is_file());
+}
+
+#[test]
 fn artifact_path_traversal_and_file_directory_collisions_are_rejected() {
     let (_temp, root) = canonical_temp();
     let output = root.join("docs");
