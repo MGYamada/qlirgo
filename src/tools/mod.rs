@@ -4,8 +4,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::qlinties_engine::policy::{CapturedPolicy, POLICY_FILE};
 use crate::report::{Diagnostic, Report, ToolIdentity};
-use crate::snapshot::{Files, FrozenSources};
+use crate::snapshot::{Files, FrozenSources, materialize};
 
 mod document;
 mod executable;
@@ -61,20 +62,37 @@ pub(crate) fn lint(
     sources: &FrozenSources,
     configuration: &Files,
     explicit: Option<&Path>,
+    lint_config: Option<&Path>,
     deny_warnings: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<Report, Diagnostic> {
+    let policy = lint_config.map(CapturedPolicy::capture).transpose()?;
     // Configuration failures on empty inputs precede source checking. Reject
     // them here without asking a child for an impossible count-zero failed
     // checking result under the unchanged qlinties schema.
     if sources.count() == 0 {
         crate::adapter::check(sources, configuration)?;
     }
-    let args = if deny_warnings {
+    let mut args = if deny_warnings {
         vec!["--deny-warnings".into()]
     } else {
         Vec::new()
     };
+    let staged_policy = policy
+        .as_ref()
+        .map(|policy| materialize(policy.files()))
+        .transpose()?;
+    if let Some(stage) = &staged_policy {
+        let file = stage.path().join(POLICY_FILE);
+        let path = file.to_str().ok_or_else(|| {
+            Diagnostic::error(
+                "transport",
+                "tool",
+                "Staged lint settings path is not UTF-8.",
+            )
+        })?;
+        args.push(format!("--lint-config={path}"));
+    }
     execute_with_configuration(
         "qlinties",
         explicit,
@@ -83,17 +101,28 @@ pub(crate) fn lint(
         orchestrator,
         Some(configuration),
         |bytes, status, digest, _stage| {
-            let mut envelope =
-                response::lint_response(bytes, status, sources, digest, deny_warnings)?;
+            let mut envelope = response::lint_response(
+                bytes,
+                status,
+                sources,
+                digest,
+                deny_warnings,
+                policy.as_ref(),
+            )?;
             if let Some(result) = envelope.result.as_mut() {
                 let compiler_failed = envelope
                     .diagnostics
                     .iter()
                     .any(|diagnostic| diagnostic.category == "compiler");
+                let denied_lints = envelope.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.category == "lint" && diagnostic.severity == "error"
+                });
                 let (lint_status, lint_reason) = if compiler_failed {
                     ("not_run", json!("compiler_error"))
                 } else if sources.count() == 0 {
                     ("not_run", json!("no_sources"))
+                } else if denied_lints {
+                    ("failed", json!("denied_lints"))
                 } else if status != 0 {
                     ("failed", json!("denied_warnings"))
                 } else {
@@ -129,6 +158,7 @@ mod configuration_tests {
             &sources,
             &configuration,
             Some(Path::new("/nonexistent/qlinties-not-selected")),
+            None,
             false,
             &orchestrator,
         )

@@ -108,12 +108,12 @@ def observe(bundle, name, identities, root, environment, content, denied, exit_c
     return {"exit": exit_code, "report": report}
 
 
-def compare(baseline, candidate):
+def compare(baseline, candidate, baseline_version):
     kernel, environment = native_environment()
     evidence = {"kernel_sha256": sha256(kernel.read_bytes()), "observations": []}
     with tempfile.TemporaryDirectory(prefix="qlinties-comparison-") as directory:
         work = Path(directory).resolve()
-        sides = (("baseline", baseline, BASELINE_VERSION), ("candidate", candidate, PRODUCT_VERSION))
+        sides = (("baseline", baseline, baseline_version), ("candidate", candidate, PRODUCT_VERSION))
         for label, bundle, version in sides:
             evidence[label] = bundle_identities(bundle, version, work, environment)
         for case, content, denied, exit_code, diagnostic_id in CASES:
@@ -137,14 +137,16 @@ def compare(baseline, candidate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-bin-dir", type=Path, required=True)
+    parser.add_argument("--baseline-version", choices=(BASELINE_VERSION, "0.2.1"), default=BASELINE_VERSION)
     parser.add_argument("--candidate-bin-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    evidence = compare(args.baseline_bin_dir.resolve(strict=True), args.candidate_bin_dir.resolve(strict=True))
+    evidence = compare(args.baseline_bin_dir.resolve(strict=True),
+                       args.candidate_bin_dir.resolve(strict=True), args.baseline_version)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(evidence, output, indent=2, sort_keys=True)
         output.write("\n")
-    print(f"Matched {len(evidence['observations'])} lint observations against qlirgo {BASELINE_VERSION}")
+    print(f"Matched {len(evidence['observations'])} lint observations against qlirgo {args.baseline_version}")
 
 
 if __name__ == "__main__":

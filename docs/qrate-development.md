@@ -109,8 +109,7 @@ file-content opens remain audited. Failed executable probes supply no executable
 bytes, and interleaved syscall entries/returns are matched by process identity.
 Unrecorded reads in those guarded Cargo stages fail verification. Direct runtime
 comparison subprocesses are not wrapped by that guard; this is not a whole-process
-read attestation. The on-demand extraction workflow
-also makes the original checkout unreadable while running the copied verifier.
+read attestation.
 
 Native build records bind the actual Rust installation, compiler/helper binaries,
 native SDK/header/library inventories, selected commands, admitted environment,
@@ -130,23 +129,12 @@ installation exercises compatibility without changing that project identity.
 For development in the original checkout, `python3 scripts/qrate_project.py`
 audits component dependency direction and checks that root CLI/test adapters
 remain wiring only. Release validation compares literal standard-qrate and Rust
-versions to root Cargo `[package].version`. For the stable candidate, Rust
-packages, tools and bundled qrates all use 0.2.0. It does not change qrate
-version syntax or relax full-version tool compatibility. Qlirgo commands do not run these
-developer scripts or Cargo.
+versions to root Cargo `[package].version`. The root version selects the
+release under qualification. Qlirgo commands run independently of these
+developer scripts and Cargo.
 
-## On-demand workflow
-
-The `Verify independent qrate extraction` workflow (`qrate-extraction.yml`) is
-started manually from GitHub Actions. Select the intended branch or tag before
-starting it. It checks all three components on Linux/macOS with Rust 1.85 and
-stable and uploads the project, native-input and build records. It is not
-triggered by pushes or pull requests. This optional check can help verify changes
-to extraction boundaries or Rust environments. Use the tested commit and run URL
-when reporting its results. The workflow allows 90 minutes
-per macOS job for native input capture and revalidation and 40 minutes per Linux job.
-These checks belong outside routine feedback.
+## Routine CI
 
 Normal CI retains the lightweight project-identity, manifest, dependency and
-adapter checks, as well as the bundle source/package tests. Independent extraction
-remains a supported development operation through the copied scripts above.
+adapter checks, as well as the bundle source/package tests. Developers can run
+independent extraction locally using the scripts above.

@@ -35,7 +35,8 @@ def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None)
         inputs, _ = qrate_inputs(source_root / "qrates" / name)
         for label, content in inputs.items():
             expected["qrates/" + name + "/" + label] = content
-    for label in ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "AGENTS.md", "QRATEBOUNDARY.md", "install.sh"):
+    for label in ("README.md", "README.crates.md", "CHANGELOG.md", "LICENSE", "NOTICE",
+                  "AGENTS.md", "QRATEBOUNDARY.md", "install.sh"):
         expected[label] = (source_root / label).read_bytes()
     expected["Cargo.toml.orig"] = (source_root / "Cargo.toml").read_bytes()
     different = [label for label, content in expected.items() if packaged.get(label) != content]
@@ -66,6 +67,8 @@ def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None)
                 "Incorrect package identity")
         require(package["documentation"] == DOCUMENTATION_URL,
                 "Package must declare its documentation URL for crates.io search results")
+        require(package["readme"] == "README.crates.md",
+                "Package must select README.crates.md for crates.io")
         require(package["rust_version"] == "1.85", "Incorrect package MSRV")
         bins = {target["name"] for target in package["targets"] if "bin" in target["kind"]}
         require(bins == set(TOOLS), "Package must install all four executables")

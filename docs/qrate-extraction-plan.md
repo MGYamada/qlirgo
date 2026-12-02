@@ -252,9 +252,7 @@ Cargo configuration, source kinds, cross compilation and external tools fail
 until their capture profiles are specified. Existing native distribution builds
 retain their separate verification, including Linux musl.
 
-The manually dispatched `Verify independent qrate extraction` workflow moves
-the original checkout away and removes read access during verification. It does
-not run on pushes or pull requests; ordinary CI retains the lightweight manifest,
-identity, dependency-direction and adapter audits. The optional manual matrix
-checks each component separately on Linux/macOS with Rust 1.85 and stable. Standard-bundle version alignment and all existing public
-transport, package and native-installation contracts remain unchanged.
+Developers can verify each component locally with the copied verifier. For an
+isolation check, make the original checkout inaccessible to the verifier for
+the duration of the run. Ordinary CI runs the lightweight manifest, identity,
+dependency-direction and adapter audits. See the [local verification instructions](qrate-development.md#verifying-without-the-original-checkout).

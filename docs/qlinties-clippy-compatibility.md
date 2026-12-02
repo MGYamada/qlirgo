@@ -10,19 +10,21 @@ Each active ID in the pinned inventory starts as **unassessed**. Use this table 
 
 | Clippy ID | qlinties status | Qleisli behavior or remaining work |
 | --- | --- | --- |
-| `absolute_paths` | Applicable, open | Define when Qleisli's root-qualified references should trigger the restriction and which imports can substitute for them. Validate name-resolution and shadowing cases. |
+| `absolute_paths` | Partial | Opt-in checks cover calls with a matching resolved import and no possible local shadowing. Calls without a matching import and other qualified reference positions remain open. |
+| `double_neg` | Qleisli counterpart | `double_negation` checks nested `not` in runtime and basis Bit expressions. Rust numeric negation has no matching Qleisli operator. |
+| `needless_bool` | Qleisli counterpart | `needless_bool` checks opposite literal Bit branches in runtime conditionals when both branches have no statements. |
 | `multiple_crate_versions` | Nonapplicable | qlirgo has no qrate dependency version resolver or parallel resolution of qrate versions. |
 
 ## Feature status
 
-| Clippy capability | qlinties status in the 0.2.1 candidate |
+| Clippy capability | qlinties status in the 0.2.2 candidate |
 | --- | --- |
 | Standalone driver and project invocation | qlinties runs against an explicit source root. `qlirgo lint` selects the owning qrate or a standalone root and passes its frozen inputs to qlinties. Cargo crate, target, feature, and dependency selection remain specific to Rust. |
-| Rule catalog, ID lookup, default levels, and groups | `--list-rules` exposes the qlinties catalog and policies. Configurable groups and complete parity are open. |
+| Rule catalog, ID lookup, default levels, and groups | `--list-rules` exposes the independently versioned catalog. An explicit lint policy can set the level for any listed rule or group. |
 | Per-rule explanation and correction guidance | `--explain ID` gives a local diagnostic explanation in human or JSON output. The command uses the catalog and the same advisory correction as the lint. |
-| CLI levels and CI escalation | `--deny-warnings` escalates the command outcome. Per-rule and per-group levels, precedence, and Clippy's scoped level behavior remain open. |
-| Scoped allowances, expectations, and lint reasons | Open. An alternative operation can count when tests show the same scope and behavior. |
-| Project configuration and rule-specific limits | Open. The pinned keys provide the comparison inventory. Assess applicability and bind supported configuration to the effective lint input before adding it. |
+| CLI levels and CI escalation | Explicit policy settings support allow, warn and deny for rules and groups. `--deny-warnings` escalates remaining warnings. Clippy-specific forbid and expectation semantics remain open. |
+| Scoped allowances, expectations, and lint reasons | Exact source-relative modules and functions may override the global policy with a stated reason. Expectations and other lexical scopes remain open. |
+| Project configuration and rule-specific limits | Explicit JSON policies are captured and bound to the lint result. Rule-specific limits and automatic discovery remain open. |
 | Diagnostics and machine-readable output | Implemented for existing lint IDs, severity, source ranges, text suggestions, and checker and tool binding. Per-suggestion applicability and structured edits remain open. |
 | Automatic suggestions, preview, and application | Text suggestions are available. Editable ranges, applicability, and automated application require the applicable upstream protocol and a separately specified public contract. |
 | Rust driver integration, Cargo forwarding, and Rust-specific policy | Cargo builds qlirgo outside qlirgo operations. Assess equivalent qrate-facing controls where a Qleisli use case exists. |
@@ -38,12 +40,12 @@ python3 -B scripts/qlinties_clippy_baseline.py \
   --evidence /absolute/clippy-evidence.json
 ```
 
-Prepare all four executables from qlirgo `v0.2.0` at commit `eae55b3cb414f58263b9f0ab318c95058ee3d5bb` and all four from the candidate, each in its own already built or installed bin directory. Both bundles use the same explicit Qleisli 0.3.0 checker. The comparison covers `qlinties` and `qlirgo lint` on empty, clean, advisory, denied-advisory, syntax-error, and unresolved-name inputs. It validates each executable identity before comparing exits, schemas, diagnostic IDs and spans, checker steps, and captured input identities.
+Prepare all four executables from qlirgo `v0.2.1` at commit `135badb4894ff4f22ff5ad12b4a61212b788bc6f` and all four from the candidate, each in its own already built or installed bin directory. Both bundles use the same explicit Qleisli 0.3.0 checker. The comparison covers `qlinties` and `qlirgo lint` on empty, clean, advisory, denied-advisory, syntax-error, and unresolved-name inputs. It validates each executable identity before comparing exits, schemas, diagnostic IDs and spans, checker steps, and captured input identities.
 
 ```sh
 QLEISLI_KERNEL=/absolute/verified/qleisli-kernel \
   python3 -B scripts/compare_qlinties.py \
-  --baseline-bin-dir /absolute/qlirgo-0.2.0/bin \
+  --baseline-version 0.2.1 --baseline-bin-dir /absolute/qlirgo-0.2.1/bin \
   --candidate-bin-dir /absolute/candidate/bin \
   --output /absolute/lint-comparison.json
 ```

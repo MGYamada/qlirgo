@@ -22,11 +22,11 @@ Rust engines declare the same full product version. The bundled qrates use
 the canonical base version. Edition selection, qrate schema and result
 protocol versions have their own contracts.
 
-Starting with qlirgo 0.2.1, the manually dispatched [independent extraction
-workflow](qrate-development.md#on-demand-workflow) is optional developer
-verification. Release qualification uses the exact candidate’s ordinary
+Release qualification uses the exact candidate’s ordinary
 Linux/macOS × Rust 1.85/stable CI, crate packaging and clean installation, the
 registry dry run, and the three native distribution jobs with asset collection.
+Developers can run optional extraction verification locally. See the
+[local verification instructions](qrate-development.md#verifying-without-the-original-checkout).
 
 ## Historical beta publication gates
 
@@ -63,7 +63,8 @@ registry dry run, and the three native distribution jobs with asset collection.
 
 ## User migration and later formal release
 
-Use the pinned examples in README.md and release-notes-0.2.0-beta.md. Existing
+Use the pinned installer in `README.md`, Cargo instructions in `README.crates.md`,
+and beta examples in `release-notes-0.2.0-beta.md`. Existing
 qargo/qlippy scripts, --qlippy and old JSON names must migrate explicitly. Prefer
 Qlirgo.toml, retain Qargo.toml fallback and reject nonidentical dual files. During
 beta both names remain identical in bundled qrates. Choose a fresh prefix for

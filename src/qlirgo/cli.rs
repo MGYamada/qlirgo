@@ -7,7 +7,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{QrateOperation, Request, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -15,6 +15,7 @@ struct Options {
     manifest: Option<PathBuf>,
     source: Option<PathBuf>,
     qlinties: Option<PathBuf>,
+    lint_config: Option<PathBuf>,
     qlifmt: Option<PathBuf>,
     qlidoc: Option<PathBuf>,
     deny_warnings: bool,
@@ -58,6 +59,12 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             }
             options.qlinties =
                 Some(path_argument("--qlinties", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--lint-config" || arg.starts_with("--lint-config=") {
+            if options.lint_config.is_some() {
+                return Err(usage("--lint-config requires one nonempty path."));
+            }
+            options.lint_config =
+                Some(path_argument("--lint-config", arg, &mut remaining).map_err(usage)?);
         } else if arg == "--qlifmt" || arg.starts_with("--qlifmt=") {
             if options.qlifmt.is_some() {
                 return Err(usage("--qlifmt requires one nonempty path."));
@@ -113,8 +120,12 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             "A standalone source root cannot be combined with --manifest-path; select either a source root or a qrate manifest.",
         ));
     }
-    if options.command != "lint" && (options.qlinties.is_some() || options.deny_warnings) {
-        return Err(usage("--qlinties and --deny-warnings apply only to lint."));
+    if options.command != "lint"
+        && (options.qlinties.is_some() || options.lint_config.is_some() || options.deny_warnings)
+    {
+        return Err(usage(
+            "--qlinties, --lint-config, and --deny-warnings apply only to lint.",
+        ));
     }
     if options.command != "fmt" && (options.qlifmt.is_some() || options.check) {
         return Err(usage("--qlifmt and --check apply only to fmt."));
@@ -147,6 +158,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         "lint" => Request::Lint {
             input,
             executable: options.qlinties,
+            lint_config: options.lint_config,
             deny_warnings: options.deny_warnings,
         },
         "fmt" => Request::Format {
