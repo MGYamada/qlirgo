@@ -129,6 +129,53 @@ fn formatting_check_and_apply_bind_original_inputs_and_preserve_checker_behavior
 }
 
 #[test]
+fn distant_format_changes_are_visible_in_human_and_json_check_output() {
+    let root = qrate();
+    let file = root.path().join("src/module.qli");
+    let mut source = String::new();
+    for index in 0..2201 {
+        use std::fmt::Write as _;
+        let separator = if index == 0 || index == 2200 { "" } else { " " };
+        writeln!(source, "fn f{index}(b:{separator}Bit) -> Bit {{\n    b\n}}").unwrap();
+    }
+    fs::write(&file, &source).unwrap();
+    for (binary, args) in [
+        (env!("CARGO_BIN_EXE_qlifmt"), vec![file.to_str().unwrap()]),
+        (
+            env!("CARGO_BIN_EXE_qlirgo"),
+            vec!["fmt", concat!("--qlifmt=", env!("CARGO_BIN_EXE_qlifmt"))],
+        ),
+    ] {
+        for json_mode in [false, true] {
+            let mut command = std::process::Command::new(binary);
+            command
+                .current_dir(root.path())
+                .args(&args)
+                .args(["--style=standard", "--check"]);
+            if json_mode {
+                command.arg("--format=json");
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            let text = if json_mode {
+                let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(report["diagnostics"][0]["id"], "formatting_required");
+                assert_eq!(report["result"]["updated_files"], json!([]));
+                report["result"]["diff"].as_str().unwrap().to_owned()
+            } else {
+                String::from_utf8(output.stdout).unwrap()
+            };
+            assert!(text.contains("--- a/module.qli"), "{text}");
+            assert!(text.contains("+fn f0(b: Bit)"), "{text}");
+            assert!(text.contains("+fn f2200(b: Bit)"), "{text}");
+            assert!(!text.contains("fn f1000("), "{text}");
+            assert!(!text.contains("diff truncated"), "{text}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        }
+    }
+}
+
+#[test]
 fn managed_format_selects_and_reports_the_same_explicit_style_as_the_engine() {
     let root = qrate();
     let file = root.path().join("src/module.qli");

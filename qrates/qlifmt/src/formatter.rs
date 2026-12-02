@@ -1,15 +1,18 @@
 //! Whitespace layout over compiler tokens; comments remain byte-exact pieces.
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{FILE_BYTES, Files, TOTAL_BYTES, portable_relative};
 use crate::support::source::parse_diagnostic;
-use qleisli::frontend::ast::Module;
+use qleisli::frontend::ast::{Module, Span};
 use qleisli::frontend::documentation::{DocComment, DocumentedModule};
 use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
 
+use super::editor::{LineRange, SourceLines};
 use super::{error, source_text};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,20 +50,28 @@ struct SpannedPiece<'a> {
     piece: Piece<'a>,
 }
 
+impl SpannedPiece<'_> {
+    fn span(&self) -> Span {
+        let text = match &self.piece {
+            Piece::Token(_, text) | Piece::Comment(text) => text,
+        };
+        Span::new(self.start, self.start + text.len())
+    }
+}
+
 #[derive(Default)]
 struct SourcePieces<'a> {
     items: Vec<SpannedPiece<'a>>,
     // Only layout whitespace can change. Tokens and comments retain their bytes.
+    first_layout_newline: Option<&'static str>,
     layout_has_lf: bool,
     layout_has_crlf: bool,
 }
 
-fn is_crlf(source: &str, lf: usize) -> bool {
-    source[..lf].ends_with('\r')
-}
-
-fn layout_uses_crlf(source: &str) -> bool {
-    source.find('\n').is_some_and(|lf| is_crlf(source, lf))
+impl SourcePieces<'_> {
+    fn layout_newline(&self) -> &'static str {
+        self.first_layout_newline.unwrap_or("\n")
+    }
 }
 
 fn pieces(source: &str) -> Result<SourcePieces<'_>, Diagnostic> {
@@ -111,7 +122,10 @@ fn pieces(source: &str) -> Result<SourcePieces<'_>, Diagnostic> {
             } else {
                 let ch = gap[position..].chars().next().expect("gap character");
                 if ch == '\n' {
-                    let crlf = is_crlf(source, cursor + position);
+                    let crlf = gap[..position].ends_with('\r');
+                    result
+                        .first_layout_newline
+                        .get_or_insert(if crlf { "\r\n" } else { "\n" });
                     result.layout_has_crlf |= crlf;
                     result.layout_has_lf |= !crlf;
                 }
@@ -319,22 +333,47 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
     layout
 }
 
-fn format_source(source: &str, module: &Module, style: FormatStyle) -> Result<Vec<u8>, Diagnostic> {
-    let newline = if layout_uses_crlf(source) {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let mut writer = Writer::new(newline);
+/// In the linked grammar, angle comparisons occur only in a `requires`
+/// clause or after `if static`. Neither predicate context contains braces
+/// or type arguments before its opening body brace.
+fn angle_comparisons(items: &[SpannedPiece<'_>]) -> Vec<bool> {
+    use TokenKind::*;
+    let mut predicate = false;
+    let mut previous = None;
+    items
+        .iter()
+        .map(|item| {
+            let Piece::Token(kind, _) = &item.piece else {
+                return false;
+            };
+            match kind {
+                Requires => predicate = true,
+                Static if previous == Some(&If) => predicate = true,
+                LBrace => predicate = false,
+                _ => {}
+            }
+            previous = Some(kind);
+            predicate && matches!(kind, LAngle | RAngle)
+        })
+        .collect()
+}
+
+fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle) -> String {
+    let mut writer = Writer::new(source.layout_newline());
     let mut blocks = 0usize;
     let mut delimiters = 0usize;
     let mut module_header = false;
     let mut previous = None;
-    let source_pieces = pieces(source)?.items;
-    let layout = (style == FormatStyle::Standard).then(|| standard_layout(&source_pieces, module));
-    let spacing: fn(Option<&TokenKind>, &TokenKind) -> bool = match style {
-        FormatStyle::Legacy => space_before,
-        FormatStyle::Standard => standard_space,
+    let source_pieces = &source.items;
+    let comparisons = angle_comparisons(source_pieces);
+    let mut previous_comparison = false;
+    let layout = (style == FormatStyle::Standard).then(|| standard_layout(source_pieces, module));
+    let spacing = |previous: Option<&TokenKind>, kind: &TokenKind, beside_angle_comparison| {
+        beside_angle_comparison
+            || match style {
+                FormatStyle::Legacy => space_before(previous, kind),
+                FormatStyle::Standard => standard_space(previous, kind),
+            }
     };
     // Include adjacent punctuation in the width of each breakable token group.
     let mut widths = vec![0usize; source_pieces.len()];
@@ -346,23 +385,25 @@ fn format_source(source: &str, module: &Module, style: FormatStyle) -> Result<Ve
                 ..
             }) = source_pieces.get(index + 1)
             {
-                if !spacing(Some(kind), next)
-                    && !matches!(
-                        kind,
-                        TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semicolon
-                    )
-                    && *next != TokenKind::RBrace
+                if !spacing(
+                    Some(kind),
+                    next,
+                    comparisons[index] || comparisons[index + 1],
+                ) && !matches!(
+                    kind,
+                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semicolon
+                ) && *next != TokenKind::RBrace
                 {
                     widths[index] += widths[index + 1];
                 }
             }
         }
     }
-    for (index, piece) in source_pieces.into_iter().enumerate() {
+    for (index, piece) in source_pieces.iter().enumerate() {
         let mark = layout
             .as_ref()
             .map_or_else(Layout::default, |layout| layout[index]);
-        match piece.piece {
+        match &piece.piece {
             Piece::Comment(comment) => {
                 writer.newline();
                 writer.write(comment, blocks, false);
@@ -370,32 +411,29 @@ fn format_source(source: &str, module: &Module, style: FormatStyle) -> Result<Ve
             }
             Piece::Token(kind, spelling) => {
                 use TokenKind::*;
-                if kind == Hash {
+                if *kind == Hash {
                     module_header = true;
                 }
-                if kind == RBrace && !mark.compact {
+                if *kind == RBrace && !mark.compact {
                     blocks = blocks.saturating_sub(1);
                     writer.newline();
                 } else if !mark.compact
-                    && previous == Some(RBrace)
+                    && previous == Some(&RBrace)
                     && !matches!(kind, Else | Comma | Semicolon | RParen | RBracket | RAngle)
                 {
                     writer.newline();
                 }
-                if mark.starts_import {
-                    // A top-level import starts outside the preceding declaration.
-                    delimiters = 0;
-                }
                 if mark.before || mark.starts_import {
                     writer.newline();
                 }
-                if matches!(kind, RParen | RBracket | RAngle) {
+                let comparison = comparisons[index];
+                if !comparison && matches!(kind, RParen | RBracket | RAngle) {
                     delimiters = delimiters.saturating_sub(1);
                 }
                 let space = if mark.compact {
-                    compact_space(previous.as_ref(), &kind)
+                    compact_space(previous, kind)
                 } else {
-                    spacing(previous.as_ref(), &kind)
+                    spacing(previous, kind, previous_comparison || comparison)
                 };
                 let breakable = space || matches!(previous, Some(LParen | LBracket));
                 let wrap = !mark.compact
@@ -406,44 +444,76 @@ fn format_source(source: &str, module: &Module, style: FormatStyle) -> Result<Ve
                     writer.newline();
                 }
                 let indent = blocks
-                    + usize::from(wrap || writer.line_start && delimiters > 0 && kind != RBrace);
+                    + usize::from(wrap || writer.line_start && delimiters > 0 && *kind != RBrace);
                 writer.write(spelling, indent, space);
-                if matches!(kind, LParen | LBracket | LAngle) {
+                if !comparison && matches!(kind, LParen | LBracket | LAngle) {
                     delimiters += 1;
                 }
-                if kind == LBrace && !mark.compact {
+                if *kind == LBrace && !mark.compact {
                     blocks += 1;
                     writer.newline();
-                } else if kind == Semicolon || mark.after {
+                } else if *kind == Semicolon || mark.after {
                     writer.newline();
                 }
-                if module_header && kind == RBracket {
+                if module_header && *kind == RBracket {
                     writer.newline();
                     module_header = false;
                 }
                 previous = Some(kind);
+                previous_comparison = comparison;
             }
         }
     }
     writer.newline();
-    Ok(writer.output.into_bytes())
+    writer.output
 }
 
-fn validate_file_set(files: &Files) -> Result<(), Diagnostic> {
-    let mut total = 0usize;
+#[derive(Clone, Copy)]
+enum FileSet {
+    Input,
+    Candidate,
+}
+
+impl FileSet {
+    fn limit(self, message: &str) -> Diagnostic {
+        let (id, subject) = match self {
+            Self::Input => ("limit", "Formatter input"),
+            Self::Candidate => ("format_candidate_limit", "Formatted candidate"),
+        };
+        Diagnostic::error(id, "qlirgo", format!("{subject} {message}"))
+    }
+
+    fn account(self, label: &str, bytes: usize, total: &mut usize) -> Result<(), Diagnostic> {
+        if bytes as u64 > FILE_BYTES {
+            return Err(self.limit(&format!(
+                "{label:?} is {bytes} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes)."
+            )));
+        }
+        *total += bytes;
+        if *total > TOTAL_BYTES {
+            return Err(self.limit(&format!(
+                "totals {total} bytes through {label:?} and exceeds the 16 MiB aggregate limit ({TOTAL_BYTES} bytes)."
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn validate_file_set(files: &Files, side: FileSet) -> Result<(), Diagnostic> {
+    let mut total = 0;
     if files.len() > 4096 {
-        return Err(error("Too many source files."));
+        return Err(side.limit(&format!(
+            "has {} files and exceeds the 4096-file limit.",
+            files.len()
+        )));
     }
     for (label, bytes) in files {
         if !label.ends_with(".qli") || portable_relative(Path::new(label))? != *label {
-            return Err(error("Formatter input contains a noncanonical .qli path."));
+            return Err(error(
+                "Formatter source set contains a noncanonical .qli path.",
+            ));
         }
-        total = total
-            .checked_add(bytes.len())
-            .ok_or_else(|| error("Source byte accounting overflow."))?;
-        if bytes.len() as u64 > FILE_BYTES || total > TOTAL_BYTES {
-            return Err(error("Formatter input exceeds source byte limits."));
-        }
+        side.account(label, bytes.len(), &mut total)?;
     }
     Ok(())
 }
@@ -454,16 +524,132 @@ pub fn format_files(original: &Files) -> Result<Files, Diagnostic> {
 }
 
 pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<Files, Diagnostic> {
-    validate_file_set(original)?;
+    validate_file_set(original, FileSet::Input)?;
     let mut formatted = Files::new();
+    let mut candidate_total = 0;
     for (label, bytes) in original {
         let source = source_text(label, bytes)?;
         let parsed = parse_documented_module(source)
             .map_err(|failure| parse_diagnostic(label, source, &failure))?;
-        formatted.insert(label.clone(), format_source(source, &parsed.syntax, style)?);
+        let candidate = format_source(&pieces(source)?, &parsed.syntax, style).into_bytes();
+        FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
+        formatted.insert(label.clone(), candidate);
     }
     validate_formatted(original, &formatted)?;
     Ok(formatted)
+}
+
+pub(super) fn format_selected_lines(
+    label: &str,
+    bytes: &[u8],
+    style: FormatStyle,
+    requested: LineRange,
+) -> Result<(Vec<u8>, LineRange), Diagnostic> {
+    let source = source_text(label, bytes)?;
+    let lines = SourceLines::new(source);
+    lines.validate_range(requested)?;
+    let parsed = parse_documented_module(source)
+        .map_err(|failure| parse_diagnostic(label, source, &failure))?;
+    let original = pieces(source)?;
+    let expanded = lines.expand(requested, range_units(&parsed, &original.items));
+    let selected = lines.bytes(expanded);
+    let first = original
+        .items
+        .partition_point(|item| item.start < selected.start);
+    let end = original
+        .items
+        .partition_point(|item| item.start < selected.end);
+    let mut candidate = String::with_capacity(source.len());
+    candidate.push_str(&source[..selected.start]);
+
+    if first != end {
+        let complete = format_source(&original, &parsed.syntax, style);
+        let formatted = pieces(&complete)?;
+        if !same_pieces(&original.items, &formatted.items) {
+            return Err(error(format!(
+                "Formatter output changed tokens or comments: {label}"
+            )));
+        }
+
+        // Select the same tokens and comments in the formatter's output. Its
+        // leading indentation belongs to the selection, while earlier lines do not.
+        let previous_end = first
+            .checked_sub(1)
+            .map_or(0, |index| formatted.items[index].span().end);
+        let first_start = formatted.items[first].start;
+        let indent = if first == 0 {
+            &complete[..first_start]
+        } else {
+            complete[previous_end..first_start]
+                .rsplit_once('\n')
+                .map_or("", |(_, indent)| indent)
+        };
+        candidate.push_str(indent);
+        if selected.end == source.len() {
+            candidate.push_str(&complete[first_start..]);
+        } else {
+            candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end]);
+            candidate.push_str(original.layout_newline());
+        }
+    }
+    candidate.push_str(&source[selected.end..]);
+    let mut candidate_total = 0;
+    FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
+    // Untouched lines can retain mixed line endings. Only the selected bytes
+    // come from the canonical layout or its line-ending convention.
+    if candidate != source {
+        validate_source_candidate(label, &parsed, &original.items, &candidate)?;
+    }
+    Ok((candidate.into_bytes(), expanded))
+}
+
+fn range_units(module: &DocumentedModule, items: &[SpannedPiece<'_>]) -> Vec<Span> {
+    let with_docs = |span: Span, comments: &[DocComment]| {
+        let start = comments
+            .iter()
+            .fold(span.start, |start, comment| start.min(comment.span.start));
+        Span::new(start, span.end)
+    };
+    let syntax = &module.syntax;
+    let mut units: Vec<_> = syntax
+        .uses
+        .iter()
+        .map(|item| item.span)
+        .zip(&module.import_docs)
+        .chain(
+            syntax
+                .type_decls
+                .iter()
+                .map(|item| item.span)
+                .zip(&module.type_declaration_docs),
+        )
+        .chain(
+            syntax
+                .decls
+                .iter()
+                .map(|item| item.span)
+                .zip(&module.declaration_docs),
+        )
+        .map(|(span, comments)| with_docs(span, comments))
+        .chain(
+            items
+                .iter()
+                .filter(|item| matches!(item.piece, Piece::Comment(_)))
+                .map(SpannedPiece::span),
+        )
+        .collect();
+    if syntax.no_implicit_prelude {
+        let header_start = items
+            .iter()
+            .find(|item| matches!(item.piece, Piece::Token(TokenKind::Hash, _)));
+        let header_end = items
+            .iter()
+            .find(|item| matches!(item.piece, Piece::Token(TokenKind::RBracket, _)));
+        if let (Some(start), Some(end)) = (header_start, header_end) {
+            units.push(start.span().cover(end.span()));
+        }
+    }
+    units
 }
 
 fn docs(comments: &[DocComment]) -> Vec<(qleisli::frontend::documentation::DocStyle, &str)> {
@@ -471,6 +657,31 @@ fn docs(comments: &[DocComment]) -> Vec<(qleisli::frontend::documentation::DocSt
         .iter()
         .map(|comment| (comment.style, comment.text.as_str()))
         .collect()
+}
+
+fn same_pieces(original: &[SpannedPiece<'_>], candidate: &[SpannedPiece<'_>]) -> bool {
+    original
+        .iter()
+        .map(|item| &item.piece)
+        .eq(candidate.iter().map(|item| &item.piece))
+}
+
+fn validate_source_candidate<'a>(
+    label: &str,
+    original_ast: &DocumentedModule,
+    original: &[SpannedPiece<'_>],
+    after: &'a str,
+) -> Result<SourcePieces<'a>, Diagnostic> {
+    let formatted_ast = parse_documented_module(after)
+        .map_err(|_| error(format!("Formatter output does not parse: {label}")))?;
+    let candidate = pieces(after)?;
+    if !same_pieces(original, &candidate.items) || !same_documentation(original_ast, &formatted_ast)
+    {
+        return Err(error(format!(
+            "Formatter output changed tokens, comments or documentation attachment: {label}"
+        )));
+    }
+    Ok(candidate)
 }
 
 fn same_documentation(original: &DocumentedModule, formatted: &DocumentedModule) -> bool {
@@ -503,8 +714,8 @@ fn same_documentation(original: &DocumentedModule, formatted: &DocumentedModule)
 
 /// Validate the file set, syntax, preserved pieces, documentation attachment and layout line endings.
 pub fn validate_formatted(original: &Files, formatted: &Files) -> Result<(), Diagnostic> {
-    validate_file_set(original)?;
-    validate_file_set(formatted)?;
+    validate_file_set(original, FileSet::Input)?;
+    validate_file_set(formatted, FileSet::Candidate)?;
     if !original.keys().eq(formatted.keys()) {
         return Err(error("Formatter output changed the source file set."));
     }
@@ -516,21 +727,9 @@ pub fn validate_formatted(original: &Files, formatted: &Files) -> Result<(), Dia
         if before == after {
             continue;
         }
-        let formatted_ast = parse_documented_module(after)
-            .map_err(|_| error(format!("Formatter output does not parse: {label}")))?;
-        let candidate = pieces(after)?;
-        if !pieces(before)?
-            .items
-            .iter()
-            .map(|item| &item.piece)
-            .eq(candidate.items.iter().map(|item| &item.piece))
-            || !same_documentation(&original_ast, &formatted_ast)
-        {
-            return Err(error(format!(
-                "Formatter output changed tokens, comments or documentation attachment: {label}"
-            )));
-        }
-        let wrong_line_endings = if layout_uses_crlf(before) {
+        let original = pieces(before)?;
+        let candidate = validate_source_candidate(label, &original_ast, &original.items, after)?;
+        let wrong_line_endings = if original.layout_newline() == "\r\n" {
             candidate.layout_has_lf
         } else {
             candidate.layout_has_crlf
@@ -552,72 +751,129 @@ pub fn changed_files(original: &Files, formatted: &Files) -> Vec<String> {
         .collect()
 }
 
-/// Linear-time line diff bounded to 64 KiB; common prefix/suffix are omitted.
+fn unique_line_positions<'a>(lines: &[&'a str]) -> HashMap<&'a str, Option<usize>> {
+    let mut positions = HashMap::new();
+    for (index, &line) in lines.iter().enumerate() {
+        positions
+            .entry(line)
+            .and_modify(|position| *position = None)
+            .or_insert(Some(index));
+    }
+    positions
+}
+
+// Match equal lines in order. Unique lines can reestablish alignment after an
+// insertion or deletion. A small window also realigns repeated lines without
+// searching every pair of lines for a minimum edit.
+fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<usize>)> {
+    let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let suffix = before[prefix..]
+        .iter()
+        .rev()
+        .zip(after[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let before_end = before.len() - suffix;
+    let after_end = after.len() - suffix;
+    let before_positions = unique_line_positions(&before[prefix..before_end]);
+    let after_positions = unique_line_positions(&after[prefix..after_end]);
+
+    let mut hunks = Vec::new();
+    let mut before_start = prefix;
+    let mut after_start = prefix;
+    for (offset, &line) in before[prefix..before_end].iter().enumerate() {
+        let before_index = prefix + offset;
+        let aligned = after_start + (before_index - before_start);
+        let after_index = if aligned < after_end && after[aligned] == line {
+            aligned
+        } else if let (Some(Some(_)), Some(Some(index))) =
+            (before_positions.get(line), after_positions.get(line))
+        {
+            let index = prefix + index;
+            if index < after_start {
+                continue;
+            }
+            index
+        } else {
+            const WINDOW: usize = 4;
+            let lower = after_start.max(aligned.saturating_sub(WINDOW));
+            let upper = after_end.min(aligned + WINDOW + 1);
+            let Some(offset) = after
+                .get(lower..upper)
+                .and_then(|nearby| nearby.iter().position(|&candidate| candidate == line))
+            else {
+                continue;
+            };
+            lower + offset
+        };
+        if before_start != before_index || after_start != after_index {
+            hunks.push((before_start..before_index, after_start..after_index));
+        }
+        before_start = before_index + 1;
+        after_start = after_index + 1;
+    }
+    if before_start != before_end || after_start != after_end {
+        hunks.push((before_start..before_end, after_start..after_end));
+    }
+    hunks
+}
+
+const DIFF_LIMIT: usize = 64 * 1024;
+const DIFF_TRUNCATED: &str = "... diff truncated ...\n";
+
+fn append_diff(output: &mut String, parts: &[&str]) -> bool {
+    let length: usize = parts.iter().map(|part| part.len()).sum();
+    if output.len() + length + DIFF_TRUNCATED.len() > DIFF_LIMIT {
+        output.push_str(DIFF_TRUNCATED);
+        return false;
+    }
+    for part in parts {
+        output.push_str(part);
+    }
+    true
+}
+
+/// Render changed line ranges in order, with at most 64 KiB of UTF-8 output.
 pub fn diff(original: &Files, formatted: &Files) -> String {
-    const LIMIT: usize = 64 * 1024;
-    const END: &str = "... diff truncated ...\n";
     let mut output = String::new();
     for label in changed_files(original, formatted) {
-        let before = String::from_utf8_lossy(&original[&label]);
-        let after = formatted
+        let before_text = String::from_utf8_lossy(&original[&label]);
+        let after_text = formatted
             .get(&label)
             .map_or_else(|| "".into(), |bytes| String::from_utf8_lossy(bytes));
-        let before: Vec<_> = before.split_inclusive('\n').collect();
-        let after: Vec<_> = after.split_inclusive('\n').collect();
-        let prefix = before
-            .iter()
-            .zip(&after)
-            .take_while(|(a, b)| a == b)
-            .count();
-        let suffix = before[prefix..]
-            .iter()
-            .rev()
-            .zip(after[prefix..].iter().rev())
-            .take_while(|(a, b)| a == b)
-            .count();
-        let header = format!(
-            "--- a/{label}\n+++ b/{label}\n@@ -{},{} +{},{} @@\n",
-            prefix + 1,
-            before.len() - prefix - suffix,
-            prefix + 1,
-            after.len() - prefix - suffix
-        );
-        if output.len() + header.len() + END.len() > LIMIT {
-            output.push_str(END);
+        let before: Vec<_> = before_text.split_inclusive('\n').collect();
+        let after: Vec<_> = after_text.split_inclusive('\n').collect();
+        if !append_diff(&mut output, &["--- a/", &label, "\n+++ b/", &label, "\n"]) {
             return output;
         }
-        output.push_str(&header);
-        for (marker, lines) in [
-            ('-', &before[prefix..before.len() - suffix]),
-            ('+', &after[prefix..after.len() - suffix]),
-        ] {
-            for line in lines {
-                let (content, annotation) = if let Some(content) = line.strip_suffix("\r\n") {
-                    (content, "\\ CRLF line ending\n")
-                } else {
-                    (line.strip_suffix('\n').unwrap_or(line), "")
-                };
-                if output.len() + content.len() + annotation.len() + 2 + END.len() > LIMIT {
-                    output.push_str(END);
-                    return output;
-                }
-                output.push(marker);
-                output.push_str(content);
-                output.push('\n');
-                output.push_str(annotation);
-            }
-        }
-        if original[&label].ends_with(b"\n")
-            != formatted
-                .get(&label)
-                .is_some_and(|bytes| bytes.ends_with(b"\n"))
-        {
-            let annotation = "\\ No newline at end of original file\n";
-            if output.len() + annotation.len() + END.len() > LIMIT {
-                output.push_str(END);
+        for (removed, added) in changed_hunks(&before, &after) {
+            let header = format!(
+                "@@ -{},{} +{},{} @@\n",
+                removed.start + usize::from(!removed.is_empty()),
+                removed.len(),
+                added.start + usize::from(!added.is_empty()),
+                added.len(),
+            );
+            if !append_diff(&mut output, &[&header]) {
                 return output;
             }
-            output.push_str(annotation);
+            for (marker, lines) in [("-", &before[removed]), ("+", &after[added])] {
+                for line in lines {
+                    let (content, annotation) = if let Some(content) = line.strip_suffix("\r\n") {
+                        (content, "\\ CRLF line ending\n")
+                    } else {
+                        (line.strip_suffix('\n').unwrap_or(line), "")
+                    };
+                    if !append_diff(&mut output, &[marker, content, "\n", annotation]) {
+                        return output;
+                    }
+                }
+            }
+        }
+        if before_text.ends_with('\n') != after_text.ends_with('\n')
+            && !append_diff(&mut output, &["\\ No newline at end of original file\n"])
+        {
+            return output;
         }
     }
     output

@@ -5,33 +5,34 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use qleisli::frontend::ast::{
-    AxisSelection, BasisExpr, BasisExprKind, Block, CoherentArm, Count, Decl, Expr, ExprKind,
-    FnBody, FnKind, Ident, Module, NatKind, Natural, Pattern, PatternKind, Predicate, QuantumLabel,
-    Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind, Type, TypeDeclKind,
-    TypeKind,
+    AxisSelection, BasisExpr, BasisExprKind, Block, CoherentArm, Compare, Count, Decl, Expr,
+    ExprKind, FnBody, FnKind, Ident, Module, NatKind, Natural, Pattern, PatternKind, Predicate,
+    QuantumLabel, Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind, Type,
+    TypeDeclKind, TypeKind, UseDecl,
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::project::{ImportKind, ModuleOrigin, Project, SourceModule};
 use serde_json::json;
 
 use super::adapter;
-use super::policy::{CapturedPolicy, Policy};
+use super::policy::{CapturedPolicy, Policy, ScopeReporting};
 use super::rules::{
-    self, ABSOLUTE_PATHS, BIT_IDENTITY, DOUBLE_INVERSE, DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE,
-    IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE,
-    LITERAL_IF_CONDITION, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE,
-    REDUNDANT_STATIC_ARITHMETIC, Rule, UNIT_ARG, UNUSED_IMPORT,
+    self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_IDENTITY, BIT_XOR_ONE, DOUBLE_INVERSE,
+    DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED,
+    LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_STATIC_IF_CONDITION,
+    NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_STATIC_ARITHMETIC, Rule,
+    UNIT_ARG, UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
 const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
     lint_config: Option<PathBuf>,
-    report_unmatched_scopes: bool,
+    scope_reporting: ScopeReporting,
     deny_warnings: bool,
     no_inherited_manifests: bool,
     help: bool,
@@ -53,7 +54,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     let mut options = Options {
         source_root: None,
         lint_config: None,
-        report_unmatched_scopes: false,
+        scope_reporting: ScopeReporting::Ignore,
         deny_warnings: false,
         no_inherited_manifests: false,
         help: false,
@@ -66,8 +67,14 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--format=json") if !format_seen => format_seen = true,
-            Some("--report-unmatched-scopes") if !options.report_unmatched_scopes => {
-                options.report_unmatched_scopes = true;
+            Some(flag @ ("--report-unmatched-scopes" | "--deny-unmatched-scopes"))
+                if options.scope_reporting == ScopeReporting::Ignore =>
+            {
+                options.scope_reporting = if flag == "--deny-unmatched-scopes" {
+                    ScopeReporting::Deny
+                } else {
+                    ScopeReporting::Report
+                };
             }
             Some("--deny-warnings") if !options.deny_warnings => options.deny_warnings = true,
             Some("--no-inherited-manifests") if !options.no_inherited_manifests => {
@@ -126,7 +133,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             || options.source_root.is_some()
             || options.deny_warnings
             || options.lint_config.is_some()
-            || options.report_unmatched_scopes
+            || options.scope_reporting != ScopeReporting::Ignore
             || options.no_inherited_manifests
         {
             return Err(Box::new(usage(
@@ -138,10 +145,11 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             "A source root is required. Use --help for usage.",
         )));
     }
-    if options.report_unmatched_scopes && options.lint_config.is_none() {
-        return Err(Box::new(usage(
-            "--report-unmatched-scopes requires --lint-config.",
-        )));
+    if options.scope_reporting != ScopeReporting::Ignore && options.lint_config.is_none() {
+        return Err(Box::new(usage(&format!(
+            "{} requires --lint-config.",
+            options.scope_reporting.flag(),
+        ))));
     }
     Ok(options)
 }
@@ -198,7 +206,7 @@ pub fn run(args: &[OsString]) -> Report {
         input.configuration(),
         options.deny_warnings,
         policy.as_ref(),
-        options.report_unmatched_scopes,
+        options.scope_reporting,
     )
 }
 
@@ -239,7 +247,7 @@ fn analyze(
     configuration: &Files,
     deny_warnings: bool,
     configured: Option<&CapturedPolicy>,
-    report_unmatched_scopes: bool,
+    scope_reporting: ScopeReporting,
 ) -> Report {
     let tool = match tool_info("qlinties", super::VERSION) {
         Ok(tool) => tool,
@@ -272,23 +280,21 @@ fn analyze(
     };
     let defaults = Policy::default();
     let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
-    let diagnostics = match checked.project() {
+    let mut diagnostics = match checked.project() {
         Some(project) => match lint_project(project, sources, policy) {
             Ok(diagnostics) => diagnostics,
             Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
         },
         None => Vec::new(),
     };
+    let mut result = bound_result(checked.qleisli_check());
+    match scope_reporting.record(policy, sources, &mut result) {
+        Ok(scope_error) => diagnostics.extend(scope_error),
+        Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
+    }
     let denied = diagnostics.iter().any(|diagnostic| {
         diagnostic.severity == "error" || (deny_warnings && diagnostic.severity == "warning")
     });
-    let mut result = bound_result(checked.qleisli_check());
-    if report_unmatched_scopes {
-        match policy.unmatched_scopes(sources) {
-            Ok(scopes) => result["unmatched_scopes"] = json!(scopes),
-            Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
-        }
-    }
     let mut report = Report::ok(FORMAT, "lint", result);
     report.envelope.diagnostics = diagnostics;
     if denied {
@@ -376,6 +382,11 @@ fn lint_project(
             }
         }
         let imports = &module.ast.uses;
+        let singleton_leaves: BTreeSet<_> = imports
+            .chunk_by(|a, b| a.span == b.span)
+            .filter(|statement| statement.len() > 1 && !statement[0].public)
+            .flat_map(|statement| nested_singleton_leaves(&module.source, statement))
+            .collect();
         for (index, import) in imports.iter().enumerate() {
             // A public reexport may be used externally even without a local call.
             if import.public {
@@ -409,6 +420,10 @@ fn lint_project(
                 };
                 let suggestion = if has_reported_call {
                     Some("Keep this import and use its short name in the reported qualified calls.")
+                } else if singleton_leaves.contains(&name.span.start) {
+                    Some(
+                        "Remove this member together with any enclosing groups it leaves empty and the separating comma, if present.",
+                    )
                 } else if shared_group {
                     Some("Remove only this member from the grouped import.")
                 } else {
@@ -444,6 +459,47 @@ fn lint_project(
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(diagnostics)
+}
+
+/// Count the written children of each group before the flattened AST loses their nesting.
+fn nested_singleton_leaves(source: &str, statement: &[UseDecl]) -> Vec<usize> {
+    let span = statement[0].span;
+    let Ok(tokens) = lex(&source[span.start..span.end]) else {
+        return Vec::new();
+    };
+    let mut names = statement
+        .iter()
+        .filter_map(|leaf| leaf.path.last().map(|name| name.span.start))
+        .peekable();
+    let mut open_groups: Vec<usize> = Vec::new();
+    let mut child_counts: Vec<usize> = Vec::new();
+    let mut leaf_parents = Vec::new();
+    for token in tokens {
+        let position = span.start + token.span.start;
+        match token.kind {
+            TokenKind::LBrace => {
+                if let Some(&parent) = open_groups.last() {
+                    child_counts[parent] += 1;
+                }
+                open_groups.push(child_counts.len());
+                child_counts.push(0);
+            }
+            TokenKind::RBrace => {
+                open_groups.pop();
+            }
+            _ if names.next_if_eq(&position).is_some() => {
+                if let Some(&parent) = open_groups.last() {
+                    child_counts[parent] += 1;
+                    leaf_parents.push((position, parent));
+                }
+            }
+            _ => {}
+        }
+    }
+    leaf_parents
+        .into_iter()
+        .filter_map(|(position, group)| (child_counts[group] == 1).then_some(position))
+        .collect()
 }
 
 fn lint_diagnostic(
@@ -917,12 +973,14 @@ impl<'a> Visitor<'a> {
                 }
             }
             BasisExprKind::Not(inner) => {
-                if matches!(inner.kind, BasisExprKind::Not(_)) {
-                    self.findings.push(Finding::new(
+                match inner.kind {
+                    BasisExprKind::Bit(value) => self.literal_bit_result(expression.span, !value),
+                    BasisExprKind::Not(_) => self.findings.push(Finding::new(
                         &DOUBLE_NEGATION,
                         expression.span,
                         "Negating a Bit twice is redundant.",
-                    ));
+                    )),
+                    _ => {}
                 }
                 self.basis(inner);
             }
@@ -931,7 +989,7 @@ impl<'a> Visitor<'a> {
                     BasisExprKind::Bit(value) => Some(value),
                     _ => None,
                 };
-                self.bit_identity(
+                self.binary_bit_operation(
                     expression.span,
                     [literal(a), literal(b)],
                     matches!(expression.kind, BasisExprKind::And(..)),
@@ -956,14 +1014,39 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn bit_identity(&mut self, span: Span, operands: [Option<bool>; 2], identity: bool) {
-        if has_commutative_identity(operands, identity) {
-            self.findings.push(Finding::new(
+    fn literal_bit_result(&mut self, span: Span, result: bool) {
+        self.findings.push(Finding::new(
+            &LITERAL_BIT_EXPRESSION,
+            span,
+            if result {
+                "This Bit operation produces literal 1."
+            } else {
+                "This Bit operation produces literal 0."
+            },
+        ));
+    }
+
+    fn binary_bit_operation(&mut self, span: Span, operands: [Option<bool>; 2], is_and: bool) {
+        let literal = match operands {
+            [Some(left), Some(right)] => {
+                let result = if is_and { left && right } else { left ^ right };
+                self.literal_bit_result(span, result);
+                return;
+            }
+            [Some(literal), None] | [None, Some(literal)] => literal,
+            [None, None] => return,
+        };
+        let (rule, message) = if literal == is_and {
+            (
                 &BIT_IDENTITY,
-                span,
                 "This Bit operation combines an expression with its identity literal.",
-            ));
-        }
+            )
+        } else if is_and {
+            (&BIT_ANNIHILATOR, "This conjunction always produces Bit 0.")
+        } else {
+            (&BIT_XOR_ONE, "Xor with literal 1 negates the other Bit.")
+        };
+        self.findings.push(Finding::new(rule, span, message));
     }
 
     fn static_op(&mut self, operation: &'a StaticOp) {
@@ -1125,6 +1208,27 @@ impl<'a> Visitor<'a> {
                 then_branch,
                 else_branch,
             } => {
+                if let (NatKind::Number(left), NatKind::Number(right)) =
+                    (&predicate.left.kind, &predicate.right.kind)
+                {
+                    let first_branch = match predicate.comparison {
+                        Compare::Eq => left == right,
+                        Compare::Ne => left != right,
+                        Compare::Lt => left < right,
+                        Compare::Le => left <= right,
+                        Compare::Gt => left > right,
+                        Compare::Ge => left >= right,
+                    };
+                    self.findings.push(Finding::new(
+                        &LITERAL_STATIC_IF_CONDITION,
+                        predicate.left.span.cover(predicate.right.span),
+                        if first_branch {
+                            "The literal comparison selects the first static branch."
+                        } else {
+                            "The literal comparison selects the second static branch."
+                        },
+                    ));
+                }
                 self.predicate(predicate);
                 self.block(then_branch);
                 self.block(else_branch);
@@ -1155,12 +1259,14 @@ impl<'a> Visitor<'a> {
                 }
             }
             ExprKind::Not(inner) => {
-                if matches!(inner.kind, ExprKind::Not(_)) {
-                    self.findings.push(Finding::new(
+                match inner.kind {
+                    ExprKind::Bit(value) => self.literal_bit_result(expression.span, !value),
+                    ExprKind::Not(_) => self.findings.push(Finding::new(
                         &DOUBLE_NEGATION,
                         expression.span,
                         "Negating a Bit twice is redundant.",
-                    ));
+                    )),
+                    _ => {}
                 }
                 self.expr(inner);
             }
@@ -1169,7 +1275,7 @@ impl<'a> Visitor<'a> {
                     ExprKind::Bit(value) => Some(value),
                     _ => None,
                 };
-                self.bit_identity(
+                self.binary_bit_operation(
                     expression.span,
                     [literal(a), literal(b)],
                     matches!(expression.kind, ExprKind::And(..)),
@@ -1340,7 +1446,13 @@ mod tests {
         let input = adapter::CapturedCheckInput::capture(root.path()).unwrap();
         let frozen = input.sources();
         std::fs::write(root.path().join("module.qli"), "invalid source").unwrap();
-        let report = analyze(frozen, input.configuration(), false, None, false);
+        let report = analyze(
+            frozen,
+            input.configuration(),
+            false,
+            None,
+            ScopeReporting::Ignore,
+        );
         assert_eq!(report.exit_code, 0);
         assert_eq!(report.envelope.diagnostics[0].id, "unused_import");
         assert_eq!(
@@ -1361,7 +1473,7 @@ mod tests {
     #[test]
     fn a_frozen_empty_input_skips_the_compiler() {
         let source = FrozenSources::from_files(Files::new()).unwrap();
-        let report = analyze(&source, &Files::new(), true, None, false);
+        let report = analyze(&source, &Files::new(), true, None, ScopeReporting::Ignore);
         assert_eq!(report.exit_code, 0);
         let result = report.envelope.result.as_ref().unwrap();
         assert_eq!(result["source_count"], 0);
@@ -1375,7 +1487,7 @@ mod tests {
             "Qlirgo.toml".to_owned(),
             b"schema-version=2\n[qrate]\nedition='2027'\n".to_vec(),
         )]);
-        let report = analyze(&source, &configuration, false, None, false);
+        let report = analyze(&source, &configuration, false, None, ScopeReporting::Ignore);
         assert_eq!(report.exit_code, 1);
         assert_eq!(report.envelope.version, 1);
         assert!(report.envelope.result.is_none());

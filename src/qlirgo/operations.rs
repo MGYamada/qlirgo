@@ -107,7 +107,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             input,
             executable,
             lint_config,
-            report_unmatched_scopes,
+            scope_reporting,
             deny_warnings,
         } => {
             let subject = CapturedSubject::capture_for_lint(input)?;
@@ -118,7 +118,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 &configuration,
                 executable.as_deref(),
                 lint_config.as_deref(),
-                *report_unmatched_scopes,
+                *scope_reporting,
                 *deny_warnings,
                 &orchestrator,
             )?;

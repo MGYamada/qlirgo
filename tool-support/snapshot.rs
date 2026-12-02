@@ -395,6 +395,7 @@ mod anchored {
         fn read_checked(
             &self,
             name: &OsStr,
+            label: &str,
             expected: &Stat,
             qrate_bytes: Option<usize>,
         ) -> Result<Vec<u8>, Diagnostic> {
@@ -415,6 +416,17 @@ mod anchored {
             if !unchanged_file(expected, &before) {
                 return Err(input_error("Input file changed while it was being opened."));
             }
+            if let Ok(size) = u64::try_from(before.st_size) {
+                if size > FILE_BYTES {
+                    return Err(Diagnostic::error(
+                        "limit",
+                        "qlirgo",
+                        format!(
+                            "Input {label:?} is {size} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes)."
+                        ),
+                    ));
+                }
+            }
             let mut file = File::from(fd);
             let mut bytes = Vec::new();
             let remaining = qrate_bytes.map_or(FILE_BYTES, |bytes| FILE_BYTES.min(bytes as u64));
@@ -426,7 +438,10 @@ mod anchored {
                 return Err(Diagnostic::error(
                     "limit",
                     "qlirgo",
-                    "Input exceeds the 1 MiB file limit.",
+                    format!(
+                        "Input {label:?} is at least {} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes).",
+                        bytes.len()
+                    ),
                 ));
             }
             if bytes.len() as u64 > remaining {
@@ -442,11 +457,11 @@ mod anchored {
         }
 
         pub fn read_regular(&self, name: &OsStr) -> Result<Vec<u8>, Diagnostic> {
-            portable_relative(Path::new(name))?;
+            let label = portable_relative(Path::new(name))?;
             if Path::new(name).components().count() != 1 {
                 return Err(input_error("Expected one portable file component."));
             }
-            self.read_checked(name, &self.stat(name)?, None)
+            self.read_checked(name, &label, &self.stat(name)?, None)
         }
 
         fn manifest_entries(&self) -> Result<[Option<Stat>; 2], Diagnostic> {
@@ -492,7 +507,7 @@ mod anchored {
                 if let Some(stat) = entry {
                     files.insert(
                         (*name).into(),
-                        self.read_checked(OsStr::new(name), stat, None)?,
+                        self.read_checked(OsStr::new(name), name, stat, None)?,
                     );
                 }
             }
@@ -728,7 +743,7 @@ mod anchored {
                         } else {
                             None
                         };
-                        let bytes = self.read_checked(name, expected, qrate_bytes)?;
+                        let bytes = self.read_checked(name, &label, expected, qrate_bytes)?;
                         if let Some(budget) = state.qrate_budget.as_mut() {
                             budget.files -= 1;
                             budget.bytes -= bytes.len();
@@ -738,7 +753,10 @@ mod anchored {
                             return Err(Diagnostic::error(
                                 "limit",
                                 "qlirgo",
-                                "Input exceeds the 16 MiB total limit.",
+                                format!(
+                                    "Input totals {} bytes through {label:?} and exceeds the 16 MiB aggregate limit ({TOTAL_BYTES} bytes).",
+                                    state.total
+                                ),
                             ));
                         }
                         if state.files.insert(label, bytes).is_some() {
@@ -1148,7 +1166,10 @@ impl FrozenSources {
                 return Err(Diagnostic::error(
                     "limit",
                     "qlirgo",
-                    "Source exceeds the 1 MiB file limit.",
+                    format!(
+                        "Source input {label:?} is {} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes).",
+                        bytes.len()
+                    ),
                 ));
             }
             total = total
@@ -1158,7 +1179,9 @@ impl FrozenSources {
                 return Err(Diagnostic::error(
                     "limit",
                     "qlirgo",
-                    "Source exceeds the 16 MiB total limit.",
+                    format!(
+                        "Source input totals {total} bytes through {label:?} and exceeds the 16 MiB aggregate limit ({TOTAL_BYTES} bytes)."
+                    ),
                 ));
             }
         }

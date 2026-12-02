@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::qlinties_engine::policy::{CapturedPolicy, POLICY_FILE};
+use crate::qlinties_engine::policy::{CapturedPolicy, POLICY_FILE, ScopeReporting};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{Files, FrozenSources, materialize};
 
@@ -63,7 +63,7 @@ pub(crate) fn lint(
     configuration: &Files,
     explicit: Option<&Path>,
     lint_config: Option<&Path>,
-    report_unmatched_scopes: bool,
+    scope_reporting: ScopeReporting,
     deny_warnings: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<Report, Diagnostic> {
@@ -110,28 +110,33 @@ pub(crate) fn lint(
                 deny_warnings,
                 policy.as_ref(),
             )?;
+            let mut scope_denied = false;
             if let Some(result) = envelope.result.as_mut() {
                 let compiler_failed = envelope
                     .diagnostics
                     .iter()
                     .any(|diagnostic| diagnostic.category == "compiler");
-                if let Some(policy) = policy
-                    .as_ref()
-                    .filter(|_| report_unmatched_scopes && !compiler_failed)
-                {
-                    result["unmatched_scopes"] = json!(policy.policy().unmatched_scopes(sources)?);
+                if let Some(policy) = policy.as_ref().filter(|_| !compiler_failed) {
+                    if let Some(diagnostic) =
+                        scope_reporting.record(policy.policy(), sources, result)?
+                    {
+                        scope_denied = true;
+                        envelope.diagnostics.push(diagnostic);
+                    }
                 }
                 let denied_lints = envelope.diagnostics.iter().any(|diagnostic| {
                     diagnostic.category == "lint" && diagnostic.severity == "error"
                 });
                 let (lint_status, lint_reason) = if compiler_failed {
                     ("not_run", json!("compiler_error"))
-                } else if sources.count() == 0 {
-                    ("not_run", json!("no_sources"))
                 } else if denied_lints {
                     ("failed", json!("denied_lints"))
                 } else if status != 0 {
                     ("failed", json!("denied_warnings"))
+                } else if scope_denied {
+                    ("failed", json!("unmatched_scopes"))
+                } else if sources.count() == 0 {
+                    ("not_run", json!("no_sources"))
                 } else {
                     ("passed", Value::Null)
                 };
@@ -141,9 +146,12 @@ pub(crate) fn lint(
                     {"name":"lint","status":lint_status,"reason":lint_reason}
                 ]);
             }
+            if scope_denied {
+                envelope.outcome = "error".into();
+            }
             Ok(Report {
                 envelope,
-                exit_code: status as u8,
+                exit_code: if scope_denied { 1 } else { status as u8 },
             })
         },
     )
@@ -166,7 +174,7 @@ mod configuration_tests {
             &configuration,
             Some(Path::new("/nonexistent/qlinties-not-selected")),
             None,
-            false,
+            ScopeReporting::Ignore,
             false,
             &orchestrator,
         )

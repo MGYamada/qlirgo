@@ -1,5 +1,17 @@
 # Changelog
 
+## qlirgo 0.2.5 — Unreleased
+
+- Format editor selections in a single file or buffer and preview source-bound UTF-8 byte edits.
+- Keep mixed line endings stable across repeated selections, validate line ranges before parsing, and reject single-source options on directories before traversal.
+- Add opt-in diagnostics for literal Bit operations, conjunction with zero, xor with one, and literal static conditions.
+- Add `--deny-unmatched-scopes` to both lint commands for CI checks on scoped lint policies.
+- Correct static comparison spacing and indentation in both formatter styles.
+- Keep distant changes visible in bounded formatter check diffs.
+- Report input and candidate size failures separately before applying or emitting formatted sources.
+- Explain how to remove an unused leaf from nested import groups without leaving an empty group.
+- Keep documentation example annotations inside code fences out of verification.
+
 ## qlirgo 0.2.4 — 2026-12-03
 
 - Format unsaved Qleisli buffers with `qlifmt -` and return the complete candidate as source text or JSON.

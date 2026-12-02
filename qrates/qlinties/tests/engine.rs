@@ -230,6 +230,122 @@ static fn right_multiply[const n:Nat]()->Nat{n * 1}
     );
 }
 
+#[test]
+fn bit_simplifications_preserve_operand_evaluation() {
+    let source = r#"fn literal_not()->Bit{not 0}
+classical fn basis_not()->Bit{not 1}
+fn literal_and()->Bit{1 and 0}
+classical fn basis_xor()->Bit{0 xor 1}
+fn reversed(b:Bit)->Bit{1 xor b}
+classical fn basis_toggle(b:Bit)->Bit{b xor 1}
+observe fn measured(q:Q<Bit>)->Bit{measure_z(q) xor 1}
+observe fn first(q:Q<Bit>)->Bit{0 and measure_z(q)}
+observe fn second(q:Q<Bit>)->Bit{measure_z(q) and 0}
+classical fn basis_zero(b:Bit)->Bit{b and 0}
+fn unchanged(b:Bit, c:Bit)->Bit{not b xor c}
+fn identities(b:Bit)->Bit{0 xor (b and 1)}
+"#;
+    let files = [("bits.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"bit_annihilator","level":"warn"},
+            {"kind":"rule","id":"bit_xor_one","level":"warn"},
+            {"kind":"rule","id":"literal_bit_expression","level":"warn"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let findings = &report.envelope.diagnostics;
+    let locations: Vec<_> = findings
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(diagnostic.severity, "warning");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect();
+    assert_eq!(
+        locations,
+        [
+            ("literal_bit_expression", "not 0"),
+            ("literal_bit_expression", "not 1"),
+            ("literal_bit_expression", "1 and 0"),
+            ("literal_bit_expression", "0 xor 1"),
+            ("bit_xor_one", "1 xor b"),
+            ("bit_xor_one", "b xor 1"),
+            ("bit_xor_one", "measure_z(q) xor 1"),
+            ("bit_annihilator", "0 and measure_z(q)"),
+            ("bit_annihilator", "measure_z(q) and 0"),
+            ("bit_annihilator", "b and 0"),
+        ]
+    );
+    for (diagnostic, expected) in findings[..4].iter().zip(["1.", "0.", "0.", "1."]) {
+        assert!(diagnostic.message.ends_with(expected), "{diagnostic:?}");
+    }
+    assert!(findings[6].suggestion.as_deref().unwrap().contains("evaluate it once"));
+    for diagnostic in &findings[7..9] {
+        assert!(diagnostic.suggestion.as_deref().unwrap().contains("preserve evaluation"));
+    }
+}
+
+#[test]
+fn literal_static_if_reports_only_direct_comparisons_and_the_selected_branch() {
+    let source = r#"fn lt(b:Bit)->Bit{if static 1 < 2 {b}else{not b}}
+fn gt(b:Bit)->Bit{if static 1 > 2 {b}else{not b}}
+fn le(b:Bit)->Bit{if static 2 <= 2 {b}else{not b}}
+fn ge(b:Bit)->Bit{if static 1 >= 2 {b}else{not b}}
+fn eq(b:Bit)->Bit{if static 2 == 2 {b}else{not b}}
+fn ne(b:Bit)->Bit{if static 2 != 2 {b}else{not b}}
+fn symbolic[const n:Nat](b:Bit)->Bit{if static n < 2 {b}else{not b}}
+fn arithmetic(b:Bit)->Bit{if static 1 + 1 == 2 {b}else{not b}}
+fn required[const n:Nat](b:Bit)->Bit requires 1 <= 2 {b}
+"#;
+    let files = [("comparisons.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"literal_static_if_condition","level":"deny"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed",
+        "{:?}",
+        report.envelope
+    );
+    let findings: Vec<_> = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(diagnostic.id, "literal_static_if_condition");
+            assert_eq!(diagnostic.severity, "error");
+            (&source[span.start..span.end], diagnostic.message.as_str())
+        })
+        .collect();
+    let first = "The literal comparison selects the first static branch.";
+    let second = "The literal comparison selects the second static branch.";
+    assert_eq!(
+        findings,
+        [
+            ("1 < 2", first),
+            ("1 > 2", second),
+            ("2 <= 2", first),
+            ("1 >= 2", second),
+            ("2 == 2", first),
+            ("2 != 2", second),
+        ]
+    );
+}
+
 const OWNERSHIP_POLICY: &str = r#"{"version":1,"settings":[
     {"kind":"group","id":"resource","level":"warn"}
 ]}"#;
@@ -532,6 +648,20 @@ fn a_single_member_group_also_points_to_the_leaf() {
     assert_eq!(repaired.envelope.result.unwrap()["qleisli_check"]["status"], "passed");
 }
 #[test]
+fn nested_singleton_import_repair_preserves_other_members() {
+    let source = "use std::gate::{{{z}},x}; unitary fn apply(q:Q<Bit>)->Q<Bit>{x(q)}";
+    let report = lint(&[("gate.qli", source)], false);
+    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    let span = diagnostic.primary.as_ref().unwrap();
+    assert_eq!(&source[span.start..span.end], "z");
+    assert!(diagnostic.suggestion.as_deref().unwrap().contains("enclosing groups it leaves empty"));
+    let repaired = source.replace("{{z}},", "");
+    let repaired = lint(&[("gate.qli", &repaired)], true);
+    assert_eq!(repaired.exit_code, 0, "{:?}", repaired.envelope);
+    assert_eq!(repaired.envelope.result.unwrap()["qleisli_check"]["status"], "passed");
+}
+
+#[test]
 fn qmatch_retains_imports_in_named_and_composed_arms() {
     let source = "#![no_implicit_prelude]
         use gates::{plain, first, second};
@@ -603,7 +733,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 4);
+    assert_eq!(result["catalog_version"], 5);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -623,7 +753,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         ids,
         [
             "absolute_paths",
+            "bit_annihilator",
             "bit_identity",
+            "bit_xor_one",
             "double_inverse",
             "double_negation",
             "eq_op",
@@ -632,7 +764,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "let_and_return",
             "let_underscore_untyped",
             "let_unit_value",
+            "literal_bit_expression",
             "literal_if_condition",
+            "literal_static_if_condition",
             "needless_bool",
             "redundant_locals",
             "redundant_repeat_one",
@@ -705,7 +839,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 4);
+        assert_eq!(result["catalog_version"], 5);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

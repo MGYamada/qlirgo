@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 4;
+pub const CATALOG_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +72,16 @@ pub const ABSOLUTE_PATHS: Rule = Rule {
     suggestion: "Consider using the imported name at this call.",
 };
 
+pub const BIT_ANNIHILATOR: Rule = Rule {
+    id: "bit_annihilator",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime or basis Bit conjunction combines an expression with literal 0.",
+    rationale: "The result is always 0. Evaluating the other operand can perform an explicit quantum operation.",
+    suggestion: "Review the fixed result and preserve evaluation of the other operand, including any explicit quantum operation.",
+};
+
 pub const BIT_IDENTITY: Rule = Rule {
     id: "bit_identity",
     group: Group::Complexity,
@@ -80,6 +90,16 @@ pub const BIT_IDENTITY: Rule = Rule {
     description: "A runtime or basis Bit operation combines an expression with literal 1 using and or literal 0 using xor.",
     rationale: "The remaining operand supplies the same Bit and may perform an explicit operation during its evaluation.",
     suggestion: "Use the other operand with any necessary parentheses and evaluate it once.",
+};
+
+pub const BIT_XOR_ONE: Rule = Rule {
+    id: "bit_xor_one",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime or basis Bit xor combines an expression with literal 1.",
+    rationale: "A negation expresses the same Bit operation directly.",
+    suggestion: "Use not on the other operand with any necessary parentheses and evaluate it once.",
 };
 
 pub const DOUBLE_NEGATION: Rule = Rule {
@@ -142,6 +162,16 @@ pub const LET_AND_RETURN: Rule = Rule {
     suggestion: "Use the final binding's initializer as the block result.",
 };
 
+pub const LITERAL_BIT_EXPRESSION: Rule = Rule {
+    id: "literal_bit_expression",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime or basis Bit operation uses only literal operands.",
+    rationale: "A single literal expresses the result without evaluating any nonliteral operand.",
+    suggestion: "Use the literal result named in the diagnostic if it makes the expression clearer.",
+};
+
 pub const LITERAL_IF_CONDITION: Rule = Rule {
     id: "literal_if_condition",
     group: Group::Complexity,
@@ -149,6 +179,16 @@ pub const LITERAL_IF_CONDITION: Rule = Rule {
     default_severity: "allow",
     description: "A runtime if uses a literal Bit as its condition.",
     rationale: "A literal selects a fixed branch even though the syntax presents a runtime choice.",
+    suggestion: "Review whether the conditional is needed and preserve the selected block's statements and bindings.",
+};
+
+pub const LITERAL_STATIC_IF_CONDITION: Rule = Rule {
+    id: "literal_static_if_condition",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An if static compares two literal natural numbers.",
+    rationale: "The comparison selects a fixed branch independently of generic parameters.",
     suggestion: "Review whether the conditional is needed and preserve the selected block's statements and bindings.",
 };
 
@@ -203,9 +243,11 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 17] = [
+pub const RULES: [Rule; 21] = [
     ABSOLUTE_PATHS,
+    BIT_ANNIHILATOR,
     BIT_IDENTITY,
+    BIT_XOR_ONE,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EQ_OP,
@@ -214,7 +256,9 @@ pub const RULES: [Rule; 17] = [
     LET_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
     LET_UNIT_VALUE,
+    LITERAL_BIT_EXPRESSION,
     LITERAL_IF_CONDITION,
+    LITERAL_STATIC_IF_CONDITION,
     NEEDLESS_BOOL,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,

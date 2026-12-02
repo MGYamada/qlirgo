@@ -31,12 +31,13 @@ actual executable digests for the host under test.
 | `hex_literal_case`, `reorder_modules`, `merge_derives`, `use_try_shorthand`, `force_explicit_abi` | Qleisli 0.3.0 has no such Rust literal, module declaration, derive, try macro or ABI declaration. | Check against the fixed grammar when closing the comparison. |
 | `disable_all_formatting` and skip controls | A caller can omit a formatting request. | Compare a reproducible skip policy for applicable files and syntax. |
 
-The nightly comparisons cover explicit line-range formatting and machine-readable
-changes. In 0.2.5, compare range expansion, byte edits, stale input rejection and
-the use of these features in an editor on the normal release channel. The
-[rustfmt JSON emitter](https://github.com/rust-lang/rust/blob/1.100.1/src/tools/rustfmt/src/emitter/json.rs)
-reports original and replacement line ranges. The planned qlifmt response binds
-exact edits to the original UTF-8 buffer, including CRLF.
+The 0.2.5 editor workflow compares expansion and machine-readable changes.
+Qlifmt's regular CLI reports the expanded lines and the exact UTF-8 byte
+replacement, including CRLF. The local probe replays the edit into the
+captured input and rejects a retry with a stale source identity. See the
+[editor contract](specification.md#editor-selections-and-byte-edits).
+The [rustfmt JSON emitter](https://github.com/rust-lang/rust/blob/1.100.1/src/tools/rustfmt/src/emitter/json.rs)
+reports original and replacement line ranges.
 
 ## Syntax-changing operations
 
@@ -82,3 +83,7 @@ It also records input size, output size and five timings for the new editor
 buffer path on a small input and on a 1 MiB input. Timing and peak resident size
 from a host profiler are machine-specific. Use the same host, builds and inputs
 when measuring the next release.
+
+Supply `--nightly-rustfmt /absolute/path/to/nightly/rustfmt` to also record
+the selected file ranges, JSON changes, and stdout candidate from a nightly
+binary. Both comparison executables are identified by version and SHA-256.

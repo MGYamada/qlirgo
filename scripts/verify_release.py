@@ -128,6 +128,44 @@ def verify_buffer_format(binary, environment, tool):
             and result["updated_files"] == [], "Formatter buffer metadata does not match the candidate")
 
 
+def verify_editor_format(binary, environment, tool):
+    prefix = b"fn before(b:Bit)->Bit{b}\r\n"
+    suffix = b"fn after(b:Bit)->Bit{b}\n"
+    docs = "/// \u96ea\U0001f600\r\n".encode("utf-8")
+    source = prefix + docs + b"fn selected(b:Bit)->Bit{\r\nb}\r\n" + suffix
+    expected = prefix + docs + b"fn selected(b: Bit) -> Bit {\r\n    b\r\n}\r\n" + suffix
+    before_id = input_id("qleisli.source.v1", {"stdin.qli": source})
+    after_id = input_id("qleisli.source.v1", {"stdin.qli": expected})
+    arguments = ["-", "--style=standard", "--line-range=4:4", "--edits",
+                 "--expect-source-id=" + before_id]
+    report = invoke(binary, arguments, environment, "qlifmt", source=source)
+    result = report["result"]
+    require(report["command"] == "fmt-buffer" and result["tool"] == tool
+            and result["source_id"] == before_id and result["formatted_source_id"] == after_id
+            and result["formatted"].encode("utf-8") == expected and result["updated_files"] == []
+            and result["line_range"] == {"requested": {"start": 4, "end": 4}, "expanded": {"start": 2, "end": 4}},
+            "Formatter editor range and candidate are not bound to the captured buffer")
+    edits = result["edits"]
+    require(isinstance(edits, list) and len(edits) == 1
+            and set(edits[0]) == {"start", "end", "replacement"}, "Incorrect formatter byte edit")
+    edit = edits[0]
+    start, end = edit["start"], edit["end"]
+    require(type(start) is int and type(end) is int and len(prefix) <= start <= end <= len(source) - len(suffix)
+            and source[start - 1:start + 1] != b"\r\n" and source[end - 1:end + 1] != b"\r\n"
+            and source[:start] + edit["replacement"].encode("utf-8") + source[end:] == expected,
+            "Formatter byte edit changed bytes outside the selection or did not replay")
+    for boundary in (start, end):
+        source[:boundary].decode("utf-8")
+
+    stale = invoke(binary, arguments, environment, "qlifmt", expected_exit=1, source=expected)
+    require([item["id"] for item in stale["diagnostics"]] == ["source_changed"]
+            and stale["result"]["source_id"] == after_id
+            and all(stale["result"][field] is None for field in ("edits", "formatted", "formatted_source_id")),
+            "Formatter offered edits for a stale buffer")
+    return {"source_id": before_id, "formatted_source_id": after_id,
+            "line_range": result["line_range"], "edits": edits, "stale_diagnostic": "source_changed"}
+
+
 def expected_std(source_root):
     """Compare an explicitly associated source distribution, not binary provenance.
 
@@ -453,13 +491,15 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 4 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 5 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
-            "absolute_paths": "allow", "bit_identity": "allow", "double_inverse": "warning", "double_negation": "allow",
+            "absolute_paths": "allow", "bit_annihilator": "allow", "bit_identity": "allow",
+            "bit_xor_one": "allow", "double_inverse": "warning", "double_negation": "allow",
             "eq_op": "allow", "if_not_else": "allow", "if_same_then_else": "allow",
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
-            "literal_if_condition": "allow", "needless_bool": "allow", "redundant_locals": "allow",
+            "literal_bit_expression": "allow", "literal_if_condition": "allow",
+            "literal_static_if_condition": "allow", "needless_bool": "allow", "redundant_locals": "allow",
             "redundant_repeat_one": "warning", "redundant_static_arithmetic": "allow",
             "unit_arg": "allow", "unused_import": "warning",
         }
@@ -483,6 +523,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker)
             require(not any(marker.exists() for marker in markers.values()), "Runtime invoked developer Cargo or Rustdoc")
         verify_buffer_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
+        verify_editor_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         require(not any(marker.exists() for marker in markers.values()), "Buffer formatting invoked Cargo or Rustdoc")
 
         with tempfile.TemporaryDirectory(prefix="qlirgo-release-empty-") as directory:
