@@ -55,6 +55,11 @@ def annotation(line, document, number):
     return data
 
 
+def closes_fence(line, opening):
+    delimiter = FENCE.match(line.rstrip("\r\n"))
+    return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip()
+
+
 def examples_from(document, content):
     # Retain the actual line endings for the bytes passed to the tools.
     lines = content.decode("utf-8").splitlines(keepends=True)
@@ -64,11 +69,11 @@ def examples_from(document, content):
         start = cursor
         line = lines[cursor].rstrip("\r\n")
         cursor += 1
-        delimiter = FENCE.match(line)
         if fence is not None:
-            if delimiter and delimiter[1].startswith(fence) and not delimiter[2].strip():
+            if closes_fence(line, fence):
                 fence = None
             continue
+        delimiter = FENCE.match(line)
         if delimiter:
             fence = delimiter[1]
             continue
@@ -83,7 +88,7 @@ def examples_from(document, content):
                     f"Expected a qli fence for {label} in {data['id']}")
             cursor += 1
             first = cursor
-            while cursor < len(lines) and lines[cursor].rstrip("\r\n") != "```":
+            while cursor < len(lines) and not closes_fence(lines[cursor], "```"):
                 cursor += 1
             require(first < cursor < len(lines), f"Empty or unclosed qli fence for {label} in {data['id']}")
             files.append((label, "".join(lines[first:cursor]).encode("utf-8")))

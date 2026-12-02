@@ -1,5 +1,16 @@
 # Changelog
 
+## qlirgo 0.2.3 — Unreleased
+
+- Add opt-in advisory lints for final bindings returned directly and runtime conditionals with a leading Bit negation.
+- Add opt-in advisory lints for repeated Bit operands, identical simple branch results, and redundant local rebindings.
+- Add opt-in resource lints that distinguish an ignored classical result from the explicit consumption of a quantum owner.
+- Add an opt-in lint for passing a classical Unit result as an argument, with guidance to preserve explicit quantum transitions and evaluation order.
+- Support explicit forbidden lint levels and document the observed scope of the Clippy comparison.
+- Reject unknown installer versions before downloading assets and direct updates to the target release's installer. Check versioned installation examples during release preparation.
+- Bound formatter descriptor use, isolate captured lint configuration from staging ancestors, and revalidate executable identity before formatter or documentation effects.
+- Clarify which file reads and executable launches the Linux extraction audit covers.
+
 ## qlirgo 0.2.2 — 2026-12-02
 
 - Configure lint levels for rules and groups with an explicit JSON policy. Module and function scopes can override broader settings in both `qlinties` and `qlirgo lint`.

@@ -45,6 +45,7 @@ pub enum Level {
     Allow,
     Warn,
     Deny,
+    Forbid,
 }
 
 impl Level {
@@ -52,7 +53,7 @@ impl Level {
         match self {
             Self::Allow => None,
             Self::Warn => Some("warning"),
-            Self::Deny => Some("error"),
+            Self::Deny | Self::Forbid => Some("error"),
         }
     }
 }
@@ -191,7 +192,38 @@ impl Policy {
                 return Err(invalid("Repeated lint scope."));
             }
         }
+        policy.validate_prohibitions()?;
         Ok(policy)
+    }
+
+    fn validate_prohibitions(&self) -> Result<(), Diagnostic> {
+        for (module, scoped) in &self.modules {
+            for rule in &rules::RULES {
+                let global = self.global.level(rule);
+                let local = scoped
+                    .module
+                    .as_ref()
+                    .and_then(|settings| settings.level(rule));
+                let weakens = |level| matches!(level, Some(Level::Allow | Level::Warn));
+                if global == Some(Level::Forbid) && weakens(local) {
+                    return Err(invalid(format!(
+                        "Module {module:?} cannot weaken forbidden lint {:?}.",
+                        rule.id
+                    )));
+                }
+                if [global, local].contains(&Some(Level::Forbid)) {
+                    for (function, settings) in &scoped.functions {
+                        if weakens(settings.level(rule)) {
+                            return Err(invalid(format!(
+                                "Function {function:?} in {module:?} cannot weaken forbidden lint {:?}.",
+                                rule.id
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn uses_function_scopes(&self, path: &str) -> bool {
@@ -211,14 +243,24 @@ impl Policy {
                     .find(|decl| decl.span.start <= span.start && span.end <= decl.span.end)?;
                 settings.functions.get(&function.name.text)?.level(rule)
             });
-        function_level
-            .or_else(|| module?.module.as_ref()?.level(rule))
-            .or_else(|| self.global.level(rule))
-            .unwrap_or(if rule.default_severity == "warning" {
-                Level::Warn
-            } else {
-                Level::Allow
-            })
+        let levels = [
+            function_level,
+            module.and_then(|settings| settings.module.as_ref()?.level(rule)),
+            self.global.level(rule),
+        ];
+        if levels.contains(&Some(Level::Forbid)) {
+            Level::Forbid
+        } else {
+            levels
+                .into_iter()
+                .flatten()
+                .next()
+                .unwrap_or(if rule.default_severity == "warning" {
+                    Level::Warn
+                } else {
+                    Level::Allow
+                })
+        }
     }
 }
 

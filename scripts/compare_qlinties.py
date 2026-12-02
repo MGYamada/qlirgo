@@ -137,7 +137,7 @@ def compare(baseline, candidate, baseline_version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-bin-dir", type=Path, required=True)
-    parser.add_argument("--baseline-version", choices=(BASELINE_VERSION, "0.2.1"), default=BASELINE_VERSION)
+    parser.add_argument("--baseline-version", choices=(BASELINE_VERSION, "0.2.1", "0.2.2"), default=BASELINE_VERSION)
     parser.add_argument("--candidate-bin-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
