@@ -17,19 +17,21 @@ use serde_json::json;
 use super::adapter;
 use super::policy::{CapturedPolicy, Policy};
 use super::rules::{
-    self, ABSOLUTE_PATHS, DOUBLE_INVERSE, DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_SAME_THEN_ELSE,
-    LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, NEEDLESS_BOOL, REDUNDANT_LOCALS,
-    REDUNDANT_REPEAT_ONE, Rule, UNIT_ARG, UNUSED_IMPORT,
+    self, ABSOLUTE_PATHS, BIT_IDENTITY, DOUBLE_INVERSE, DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE,
+    IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE,
+    LITERAL_IF_CONDITION, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE,
+    REDUNDANT_STATIC_ARITHMETIC, Rule, UNIT_ARG, UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
 const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
     lint_config: Option<PathBuf>,
+    report_unmatched_scopes: bool,
     deny_warnings: bool,
     no_inherited_manifests: bool,
     help: bool,
@@ -51,6 +53,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     let mut options = Options {
         source_root: None,
         lint_config: None,
+        report_unmatched_scopes: false,
         deny_warnings: false,
         no_inherited_manifests: false,
         help: false,
@@ -63,6 +66,9 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--format=json") if !format_seen => format_seen = true,
+            Some("--report-unmatched-scopes") if !options.report_unmatched_scopes => {
+                options.report_unmatched_scopes = true;
+            }
             Some("--deny-warnings") if !options.deny_warnings => options.deny_warnings = true,
             Some("--no-inherited-manifests") if !options.no_inherited_manifests => {
                 options.no_inherited_manifests = true;
@@ -120,6 +126,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             || options.source_root.is_some()
             || options.deny_warnings
             || options.lint_config.is_some()
+            || options.report_unmatched_scopes
             || options.no_inherited_manifests
         {
             return Err(Box::new(usage(
@@ -129,6 +136,11 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     } else if options.source_root.is_none() {
         return Err(Box::new(usage(
             "A source root is required. Use --help for usage.",
+        )));
+    }
+    if options.report_unmatched_scopes && options.lint_config.is_none() {
+        return Err(Box::new(usage(
+            "--report-unmatched-scopes requires --lint-config.",
         )));
     }
     Ok(options)
@@ -186,6 +198,7 @@ pub fn run(args: &[OsString]) -> Report {
         input.configuration(),
         options.deny_warnings,
         policy.as_ref(),
+        options.report_unmatched_scopes,
     )
 }
 
@@ -226,6 +239,7 @@ fn analyze(
     configuration: &Files,
     deny_warnings: bool,
     configured: Option<&CapturedPolicy>,
+    report_unmatched_scopes: bool,
 ) -> Report {
     let tool = match tool_info("qlinties", super::VERSION) {
         Ok(tool) => tool,
@@ -268,7 +282,14 @@ fn analyze(
     let denied = diagnostics.iter().any(|diagnostic| {
         diagnostic.severity == "error" || (deny_warnings && diagnostic.severity == "warning")
     });
-    let mut report = Report::ok(FORMAT, "lint", bound_result(checked.qleisli_check()));
+    let mut result = bound_result(checked.qleisli_check());
+    if report_unmatched_scopes {
+        match policy.unmatched_scopes(sources) {
+            Ok(scopes) => result["unmatched_scopes"] = json!(scopes),
+            Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
+        }
+    }
+    let mut report = Report::ok(FORMAT, "lint", result);
     report.envelope.diagnostics = diagnostics;
     if denied {
         report.envelope.outcome = "error".to_owned();
@@ -388,8 +409,11 @@ fn lint_project(
                 };
                 let suggestion = if has_reported_call {
                     Some("Keep this import and use its short name in the reported qualified calls.")
+                } else if shared_group {
+                    Some("Remove only this member from the grouped import.")
                 } else {
-                    shared_group.then_some("Remove only this member from the grouped import.")
+                    grouped
+                        .then_some("Remove the entire use statement for this single-member group.")
                 };
                 emit(
                     &UNUSED_IMPORT,
@@ -480,6 +504,10 @@ fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
         (ExprKind::Unit, ExprKind::Unit) => true,
         _ => false,
     }
+}
+
+fn has_commutative_identity<T: Eq>(operands: [Option<T>; 2], identity: T) -> bool {
+    matches!(operands, [Some(value), None] | [None, Some(value)] if value == identity)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -763,6 +791,24 @@ impl<'a> Visitor<'a> {
                 }
             }
             NatKind::Add(left, right) | NatKind::Sub(left, right) | NatKind::Mul(left, right) => {
+                let literal = |operand: &Natural| match operand.kind {
+                    NatKind::Number(value) => Some(value),
+                    _ => None,
+                };
+                let operands = [literal(left), literal(right)];
+                let redundant = match natural.kind {
+                    NatKind::Add(..) => has_commutative_identity(operands, 0),
+                    NatKind::Sub(..) => matches!(operands, [None, Some(0)]),
+                    NatKind::Mul(..) => has_commutative_identity(operands, 1),
+                    _ => false,
+                };
+                if redundant {
+                    self.findings.push(Finding::new(
+                        &REDUNDANT_STATIC_ARITHMETIC,
+                        natural.span,
+                        "This static natural operation combines an expression with its identity literal.",
+                    ));
+                }
                 self.natural(left);
                 self.natural(right);
             }
@@ -881,6 +927,15 @@ impl<'a> Visitor<'a> {
                 self.basis(inner);
             }
             BasisExprKind::Xor(a, b) | BasisExprKind::And(a, b) => {
+                let literal = |operand: &BasisExpr| match operand.kind {
+                    BasisExprKind::Bit(value) => Some(value),
+                    _ => None,
+                };
+                self.bit_identity(
+                    expression.span,
+                    [literal(a), literal(b)],
+                    matches!(expression.kind, BasisExprKind::And(..)),
+                );
                 let same = match (&a.kind, &b.kind) {
                     (BasisExprKind::Name(left), BasisExprKind::Name(right)) => {
                         left.text == right.text
@@ -898,6 +953,16 @@ impl<'a> Visitor<'a> {
                 self.basis(a);
                 self.basis(b);
             }
+        }
+    }
+
+    fn bit_identity(&mut self, span: Span, operands: [Option<bool>; 2], identity: bool) {
+        if has_commutative_identity(operands, identity) {
+            self.findings.push(Finding::new(
+                &BIT_IDENTITY,
+                span,
+                "This Bit operation combines an expression with its identity literal.",
+            ));
         }
     }
 
@@ -1100,6 +1165,15 @@ impl<'a> Visitor<'a> {
                 self.expr(inner);
             }
             ExprKind::And(a, b) | ExprKind::Xor(a, b) => {
+                let literal = |operand: &Expr| match operand.kind {
+                    ExprKind::Bit(value) => Some(value),
+                    _ => None,
+                };
+                self.bit_identity(
+                    expression.span,
+                    [literal(a), literal(b)],
+                    matches!(expression.kind, ExprKind::And(..)),
+                );
                 if same_simple_result(&a.kind, &b.kind) {
                     self.findings.push(Finding::new(
                         &EQ_OP,
@@ -1130,6 +1204,17 @@ impl<'a> Visitor<'a> {
                 then_branch,
                 else_branch,
             } => {
+                if let ExprKind::Bit(value) = condition.kind {
+                    self.findings.push(Finding::new(
+                        &LITERAL_IF_CONDITION,
+                        condition.span,
+                        if value {
+                            "The literal condition selects the first branch."
+                        } else {
+                            "The literal condition selects the second branch."
+                        },
+                    ));
+                }
                 if matches!(condition.kind, ExprKind::Not(_)) {
                     self.findings.push(Finding::new(
                         &IF_NOT_ELSE,
@@ -1255,7 +1340,7 @@ mod tests {
         let input = adapter::CapturedCheckInput::capture(root.path()).unwrap();
         let frozen = input.sources();
         std::fs::write(root.path().join("module.qli"), "invalid source").unwrap();
-        let report = analyze(frozen, input.configuration(), false, None);
+        let report = analyze(frozen, input.configuration(), false, None, false);
         assert_eq!(report.exit_code, 0);
         assert_eq!(report.envelope.diagnostics[0].id, "unused_import");
         assert_eq!(
@@ -1276,7 +1361,7 @@ mod tests {
     #[test]
     fn a_frozen_empty_input_skips_the_compiler() {
         let source = FrozenSources::from_files(Files::new()).unwrap();
-        let report = analyze(&source, &Files::new(), true, None);
+        let report = analyze(&source, &Files::new(), true, None, false);
         assert_eq!(report.exit_code, 0);
         let result = report.envelope.result.as_ref().unwrap();
         assert_eq!(result["source_count"], 0);
@@ -1290,7 +1375,7 @@ mod tests {
             "Qlirgo.toml".to_owned(),
             b"schema-version=2\n[qrate]\nedition='2027'\n".to_vec(),
         )]);
-        let report = analyze(&source, &configuration, false, None);
+        let report = analyze(&source, &configuration, false, None, false);
         assert_eq!(report.exit_code, 1);
         assert_eq!(report.envelope.version, 1);
         assert!(report.envelope.result.is_none());

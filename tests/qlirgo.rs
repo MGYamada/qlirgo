@@ -36,6 +36,104 @@ fn result(report: &Report) -> &Value {
 }
 
 #[test]
+fn lint_recovers_in_both_entry_points_with_an_explicit_native_checker() {
+    let qrate = qrate();
+    fs::write(
+        qrate.path().join("src/lib.qli"),
+        "fn keep(b: Bit) -> Bit { b }",
+    )
+    .unwrap();
+    let kernel = std::env::var_os("QLEISLI_KERNEL").expect("tests select the matching checker");
+    let explicit = concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"));
+    for (binary, args) in [
+        (env!("CARGO_BIN_EXE_qlirgo"), vec!["lint", explicit]),
+        (env!("CARGO_BIN_EXE_qlinties"), vec!["src"]),
+    ] {
+        let command = || {
+            let mut command = Command::new(binary);
+            command
+                .current_dir(qrate.path())
+                .args(&args)
+                .arg("--format=json");
+            command
+        };
+        let missing = command().env_remove("QLEISLI_KERNEL").output().unwrap();
+        assert_eq!(missing.status.code(), Some(1));
+        let report: Value = serde_json::from_slice(&missing.stdout).unwrap();
+        let message = report["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(message.contains("Set QLEISLI_KERNEL"), "{message}");
+        assert!(!message.contains("--lean-kernel"), "{message}");
+        let retry = command().env("QLEISLI_KERNEL", &kernel).output().unwrap();
+        assert!(retry.status.success(), "{retry:?}");
+        let report: Value = serde_json::from_slice(&retry.stdout).unwrap();
+        assert_eq!(report["result"]["qleisli_check"]["status"], "passed");
+    }
+}
+
+#[test]
+fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
+    let qrate = qrate();
+    let source = qrate.path().join("library");
+    fs::rename(qrate.path().join("src"), &source).unwrap();
+    fs::write(
+        qrate.path().join("Qlirgo.toml"),
+        MANIFEST.replace("root = \"src\"", "root = \"library\""),
+    )
+    .unwrap();
+    fs::write(source.join("lib.qli"), "fn quiet(b:Bit)->Bit{b}").unwrap();
+    let policy = qrate.path().join("lint.json");
+    let scope = |module: &str, function: &str| {
+        json!({
+            "module":module, "function":function, "reason":"Test scope matching.",
+            "settings":[{"kind":"rule","id":"double_negation","level":"allow"}]
+        })
+    };
+    fs::write(
+        &policy,
+        json!({"version":1, "scopes":[
+            scope("lib.qli", "quiet"),
+            scope("lib.qli", "typo"),
+            scope("library/lib.qli", "quiet")
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let options = [
+        concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+        "--lint-config=lint.json", // The subprocess runs from the qrate directory.
+    ];
+    let expected = json!([
+        {"module":"lib.qli","function":"typo","reason":"missing_function"},
+        {"module":"library/lib.qli","function":"quiet","reason":"missing_module"}
+    ]);
+    for (binary, args) in [
+        (
+            env!("CARGO_BIN_EXE_qlirgo"),
+            vec!["lint", options[0], options[1]],
+        ),
+        (env!("CARGO_BIN_EXE_qlinties"), vec!["library", options[1]]),
+    ] {
+        let run = |extra: &[&str]| {
+            Command::new(binary)
+                .current_dir(qrate.path())
+                .args(&args)
+                .args(extra)
+                .output()
+                .unwrap()
+        };
+        let ordinary = run(&["--format=json"]);
+        assert!(ordinary.status.success(), "{ordinary:?}");
+        let ordinary: Value = serde_json::from_slice(&ordinary.stdout).unwrap();
+        assert!(ordinary["result"].get("unmatched_scopes").is_none());
+        let reported = run(&["--report-unmatched-scopes", "--format=json"]);
+        assert!(reported.status.success(), "{reported:?}");
+        let reported: Value = serde_json::from_slice(&reported.stdout).unwrap();
+        assert_eq!(reported["result"]["unmatched_scopes"], expected);
+        assert_eq!(reported["diagnostics"], json!([]));
+    }
+}
+
+#[test]
 fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
     let qrate = qrate();
     let source = qrate.path().join("src");
@@ -221,7 +319,10 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         fn choose(bit:Bit)->Bit{if bit {1} else {0}}\n\
         fn exempt(bit:Bit)->Bit{not not bit}\n\
         fn simple(bit:Bit)->Bit{not bit}\n\
-        fn same(bit:Bit)->Bit{if bit {0} else {0}}";
+        fn same(bit:Bit)->Bit{if bit {0} else {0}}\n\
+        fn literal_if(bit:Bit)->Bit{if 1 {bit} else {not bit}}\n\
+        fn identity_bit(bit:Bit)->Bit{bit and 1}\n\
+        static fn identity_nat[const n:Nat]()->Nat{n + 0}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -283,6 +384,9 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("absolute_paths", "warning"),
             ("needless_bool", "warning"),
             ("if_same_then_else", "warning"),
+            ("literal_if_condition", "warning"),
+            ("bit_identity", "warning"),
+            ("redundant_static_arithmetic", "warning"),
             ("double_negation", "error"),
         ]
     );
@@ -324,7 +428,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         ],
     );
     assert_eq!(warning_denial.exit_code, 1, "{:?}", warning_denial.envelope);
-    assert_eq!(warning_denial.envelope.diagnostics.len(), 4);
+    assert_eq!(warning_denial.envelope.diagnostics.len(), 7);
     assert!(
         warning_denial
             .envelope

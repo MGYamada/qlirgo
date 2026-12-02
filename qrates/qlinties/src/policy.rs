@@ -1,17 +1,18 @@
 //! Captured advisory lint settings and deterministic scope precedence.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::Path;
 
 use qleisli::frontend::ast::{Module, Span};
+use qleisli::frontend::parser::parse_module;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::rules::{self, Group, Rule};
 use crate::report::Diagnostic;
-use crate::snapshot::{Files, digest_files, portable_relative, read_regular};
+use crate::snapshot::{Files, FrozenSources, digest_files, portable_relative, read_regular};
 
 pub const POLICY_FILE: &str = "lint-policy.json";
 
@@ -144,6 +145,13 @@ pub struct Policy {
     modules: BTreeMap<String, ModuleSettings>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct UnmatchedScope<'a> {
+    module: &'a str,
+    function: Option<&'a str>,
+    reason: &'static str,
+}
+
 impl Policy {
     fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
         let JsonObject(file): JsonObject<PolicyFile> = serde_json::from_slice(bytes)
@@ -230,6 +238,63 @@ impl Policy {
         self.modules
             .get(path)
             .is_some_and(|module| !module.functions.is_empty())
+    }
+
+    /// Compare selectors with declarations in the same frozen sources used for linting.
+    pub(crate) fn unmatched_scopes(
+        &self,
+        sources: &FrozenSources,
+    ) -> Result<Vec<UnmatchedScope<'_>>, Diagnostic> {
+        let mut unmatched = Vec::new();
+        for (module, scoped) in &self.modules {
+            let Some(bytes) = sources.files().get(module) else {
+                for function in scoped
+                    .module
+                    .iter()
+                    .map(|_| None)
+                    .chain(scoped.functions.keys().map(|name| Some(name.as_str())))
+                {
+                    unmatched.push(UnmatchedScope {
+                        module,
+                        function,
+                        reason: "missing_module",
+                    });
+                }
+                continue;
+            };
+            if scoped.functions.is_empty() {
+                continue;
+            }
+            let ast = std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|source| parse_module(source).ok())
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        "snapshot_mismatch",
+                        "tool",
+                        format!(
+                            "Cannot inspect lint scope declarations in checked source {module:?}."
+                        ),
+                    )
+                })?;
+            let names: BTreeSet<_> = ast
+                .decls
+                .iter()
+                .map(|decl| decl.name.text.as_str())
+                .collect();
+            for function in scoped
+                .functions
+                .keys()
+                .filter(|name| !names.contains(name.as_str()))
+            {
+                unmatched.push(UnmatchedScope {
+                    module,
+                    function: Some(function),
+                    reason: "missing_function",
+                });
+            }
+        }
+        Ok(unmatched)
     }
 
     pub fn level(&self, rule: &Rule, path: &str, span: Span, ast: Option<&Module>) -> Level {

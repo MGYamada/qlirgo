@@ -74,7 +74,7 @@ def examples_from(document, content):
                 fence = None
             continue
         delimiter = FENCE.match(line)
-        if delimiter:
+        if delimiter and (delimiter[1].startswith("~") or "`" not in delimiter[2]):
             fence = delimiter[1]
             continue
         if not line.lstrip().startswith(MARKER):

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Record rustfmt capabilities and compare candidate formatting with released qlifmt."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+import tempfile
+import time
+
+from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, require, sha256
+
+
+BASELINE_VERSION = "0.2.3"
+RUSTFMT_VERSION = "rustfmt 1.11.0-stable (20ddd01716 2026-11-25)"
+TOOLS = ("qlifmt", "qlirgo")
+CASES = (
+    ("empty_root", {}, 0, 0),
+    ("empty_module", {"empty.qli": b""}, 0, 0),
+    ("formatted", {"module.qli": b"fn identity(b: Bit) -> Bit {\n    b\n}\n"}, 0, 0),
+    ("layout", {"module.qli": b"pub use std::gate::{z,x};struct R{left:Bit,right:Bit}\n"
+                             b"fn choose(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{qif(s,q){0=>z,1=>x}}\n",
+                "nested/match.qli": b"fn branch(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{qmatch(s,q){1=>x,0=>z}}"},
+     1, 0),
+    ("comments_crlf", {"module.qli": "//! 雪\r\n/// gate\r\npub use std::gate::{z,/* λ */x};\r\n"
+                                     "fn f(a:Bit)->Bit{a}\r\n".encode()}, 1, 0),
+    ("syntax_failure", {"a.qli": b"fn f(a:Bit)->Bit{a}", "nested/z.qli": b"fn missing("}, 1, 1),
+)
+STYLE_SOURCE = b"pub use std::gate::{z,x}; struct R{left:Bit,right:Bit}"
+STYLE_EXPECTED = b"pub use std::gate::{z, x};\nstruct R {\n    left: Bit,\n    right: Bit\n}\n"
+
+
+def identities(directory, version, environment):
+    output = {}
+    for name in TOOLS:
+        binary = directory / name
+        version_report = invoke(binary, ["--version"], environment, name)
+        result = version_report["result"]
+        identity = dict(name=name, version=version, executable_sha256=sha256(binary.read_bytes()),
+                        qleisli_version=QLEISLI_VERSION, profile="finite-v0")
+        require(result.get("tool", result) == identity, f"Unexpected identity for {binary}")
+        output[name] = identity
+    return output
+
+
+def read_sources(root):
+    return {path.relative_to(root).as_posix(): path.read_bytes()
+            for path in sorted(root.rglob("*.qli")) if path.is_file()}
+
+
+def observe(directory, name, tools, root, files, check_exit, apply_exit, environment):
+    root.mkdir()
+    for label, content in files.items():
+        destination = root / label
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+
+    arguments = ([str(root)] if name == "qlifmt"
+                 else ["fmt", str(root), f"--qlifmt={directory / 'qlifmt'}"])
+    steps = [("check", ["--check"], check_exit), ("apply", [], apply_exit)]
+    if apply_exit == 0:
+        steps.append(("check_again", ["--check"], 0))
+    observations = {}
+    for label, options, status in steps:
+        original = read_sources(root)
+        report = invoke(directory / name, [*arguments, *options], environment, name, status)
+        result = report["result"]
+        require(result["source_id"] == input_id("qleisli.source.v1", original)
+                and result["source_count"] == len(original), f"Unexpected source identity: {name}/{label}")
+        require(result["tool"] == tools["qlifmt"], "Incorrect formatter executable identity")
+        result["tool"] = "qlifmt"
+        if name == "qlirgo":
+            require(result["orchestrator"] == tools["qlirgo"], "Incorrect orchestrator identity")
+            result["orchestrator"] = "qlirgo"
+        current = read_sources(root)
+        if label != "apply" or status:
+            require(current == original, f"Source changed during {name}/{label}")
+        else:
+            require(result["formatted_source_id"] == input_id("qleisli.source.v1", current),
+                    f"Applied output differs from the reported identity: {name}")
+        observations[label] = dict(exit=status, report=report,
+                                   sources={key: sha256(value) for key, value in current.items()})
+    return observations
+
+
+def rustfmt_observations(binary, root, environment):
+    def run(arguments, source=None, expected=0):
+        result = subprocess.run([str(binary), *arguments], input=source, cwd=root, env=environment,
+                                capture_output=True, timeout=60)
+        require(result.returncode == expected and not result.stderr,
+                f"Unexpected rustfmt result: {arguments} exit={result.returncode} stderr={result.stderr!r}")
+        return result.stdout.decode()
+
+    release = run(["--version"]).strip()
+    require(release == RUSTFMT_VERSION, f"Expected pinned stable rustfmt, got {release}")
+    config = root / "rustfmt.toml"
+    config.write_text('edition = "2024"\nstyle_edition = "2024"\n', encoding="utf-8")
+    options = ["--config-path", str(config), "--edition", "2024", "--style-edition", "2024"]
+    source = b"use std::{io,fmt}; struct Record{x:u8,y:u8} fn choose(x:bool)->bool{match x{true=>false,false=>true}}\n"
+    formatted = run([*options, "--emit", "stdout"], source)
+    require(formatted == run([*options, "--emit", "stdout"], formatted.encode()), "rustfmt case is not idempotent")
+    stdin_diff = run([*options, "--check"], source)
+    sample = root / "sample.rs"
+    sample.write_bytes(source)
+    file_diff = run([*options, "--check", str(sample)], expected=1)
+    require(sample.read_bytes() == source and "Diff in " in stdin_diff and "Diff in " in file_diff,
+            "rustfmt did not report the original dirty input")
+    return dict(version=release, executable_sha256=sha256(binary.read_bytes()), help=run(["--help"]),
+                config_help=run(["--help=config"]), settings_sha256=sha256(config.read_bytes()),
+                case=dict(source=source.decode(), source_sha256=sha256(source), formatted=formatted,
+                          formatted_sha256=sha256(formatted.encode()), stdin_check_exit=0,
+                          file_check_exit=1))
+
+
+def candidate_buffer_observations(binary, root, environment):
+    observations = {}
+    for label, source in (("editor_buffer", STYLE_SOURCE),
+                          ("file_limit", STYLE_SOURCE.ljust(1024 * 1024, b" "))):
+        timings = []
+        for _ in range(5):
+            start = time.perf_counter()
+            output = subprocess.run([str(binary), "-", "--style=standard"], input=source,
+                                    cwd=root, env=environment, capture_output=True, timeout=60)
+            timings.append(time.perf_counter() - start)
+            require(output.returncode == 0 and not output.stderr and output.stdout == STYLE_EXPECTED,
+                    f"Unexpected candidate formatter result for {label}: {output.stderr!r}")
+        observations[label] = dict(input_sha256=sha256(source), input_bytes=len(source),
+                                   output_sha256=sha256(output.stdout), output_bytes=len(output.stdout),
+                                   seconds=timings, median_seconds=statistics.median(timings))
+    return observations
+
+
+def compare(baseline, candidate, rustfmt):
+    with tempfile.TemporaryDirectory(prefix="qlifmt-comparison-") as directory:
+        root = Path(directory).resolve()
+        environment = dict(os.environ, QLEISLI_KERNEL=str(root / "absent-kernel"))
+        baseline_tools = identities(baseline, BASELINE_VERSION, environment)
+        candidate_tools = identities(candidate, PRODUCT_VERSION, environment)
+        evidence = dict(platform=platform.platform(), baseline=baseline_tools, candidate=candidate_tools,
+                        default_behavior=[])
+        for case, files, check_exit, apply_exit in CASES:
+            for name in TOOLS:
+                previous = observe(baseline, name, baseline_tools, root / f"{case}-{name}-baseline",
+                                   files, check_exit, apply_exit, environment)
+                updated = observe(candidate, name, candidate_tools, root / f"{case}-{name}-candidate",
+                                  files, check_exit, apply_exit, environment)
+                require(previous == updated, f"Default formatting changed: {case}/{name}")
+                evidence["default_behavior"].append(dict(case=case, entry_point=name, observations=updated))
+        evidence["rustfmt"] = rustfmt_observations(rustfmt, root, environment)
+        evidence["candidate_buffers"] = candidate_buffer_observations(candidate / "qlifmt", root, environment)
+    return evidence
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline-bin-dir", required=True, type=Path)
+    parser.add_argument("--candidate-bin-dir", required=True, type=Path)
+    parser.add_argument("--rustfmt", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    evidence = compare(args.baseline_bin_dir.resolve(strict=True), args.candidate_bin_dir.resolve(strict=True),
+                       args.rustfmt.resolve(strict=True))
+    with args.output.open("x", encoding="utf-8") as stream:
+        json.dump(evidence, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    print(f"Matched {len(evidence['default_behavior'])} formatter cases against released qlirgo {BASELINE_VERSION}.")
+
+
+if __name__ == "__main__":
+    main()

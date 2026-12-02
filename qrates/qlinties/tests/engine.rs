@@ -143,6 +143,93 @@ fn changed(x:Bit)->Bit{let x=not x; not x}
     );
 }
 
+#[test]
+fn literal_rules_check_only_their_supported_shapes_and_preserve_evaluation_guidance() {
+    let source = r#"fn runtime_and(b:Bit)->Bit{b and 1}
+fn runtime_xor(b:Bit)->Bit{0 xor b}
+classical fn basis_and(b:Bit)->Bit{1 and b}
+classical fn basis_xor(b:Bit)->Bit{b xor 0}
+observe fn measure(q:Q<Bit>)->Bit{measure_z(q) and 1}
+fn annihilator(b:Bit)->Bit{b and 0}
+classical fn toggle(b:Bit)->Bit{1 xor b}
+classical fn both_literals()->Bit{1 and 0}
+static fn add[const n:Nat]()->Nat{n + 0}
+static fn subtract[const n:Nat]()->Nat{n - 0}
+static fn multiply[const n:Nat]()->Nat{1 * n}
+static fn increment[const n:Nat]()->Nat{n + 1}
+static fn literal_nat()->Nat{0 + 1}
+fn first(b:Bit)->Bit{if 1 {not b} else {b}}
+fn second(b:Bit)->Bit{if 0 {not b} else {b}}
+fn variable(b:Bit)->Bit{if b {not b} else {b}}
+observe fn selected(q:Q<Bit>)->Bit{if 1 {let measured=measure_z(q); measured} else {discard(q); 0}}
+static fn left_add[const n:Nat]()->Nat{0 + n}
+static fn right_multiply[const n:Nat]()->Nat{n * 1}
+"#;
+    let files = [("literals.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"bit_identity","level":"warn"},
+            {"kind":"rule","id":"literal_if_condition","level":"warn"},
+            {"kind":"rule","id":"redundant_static_arithmetic","level":"warn"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let findings = report.envelope.diagnostics;
+    let locations: Vec<_> = findings
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(diagnostic.severity, "warning");
+            assert_eq!(span.path, "literals.qli");
+            (
+                diagnostic.id.as_str(),
+                span.line,
+                &source[span.start..span.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        locations,
+        [
+            ("bit_identity", 1, "b and 1"),
+            ("bit_identity", 2, "0 xor b"),
+            ("bit_identity", 3, "1 and b"),
+            ("bit_identity", 4, "b xor 0"),
+            ("bit_identity", 5, "measure_z(q) and 1"),
+            ("redundant_static_arithmetic", 9, "n + 0"),
+            ("redundant_static_arithmetic", 10, "n - 0"),
+            ("redundant_static_arithmetic", 11, "1 * n"),
+            ("literal_if_condition", 14, "1"),
+            ("literal_if_condition", 15, "0"),
+            ("literal_if_condition", 17, "1"),
+            ("redundant_static_arithmetic", 18, "0 + n"),
+            ("redundant_static_arithmetic", 19, "n * 1"),
+        ]
+    );
+    assert!(
+        findings[4]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("evaluate it once")
+    );
+    assert!(findings[8].message.contains("first branch"));
+    assert!(findings[9].message.contains("second branch"));
+    assert!(
+        findings[10]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("statements and bindings")
+    );
+}
+
 const OWNERSHIP_POLICY: &str = r#"{"version":1,"settings":[
     {"kind":"group","id":"resource","level":"warn"}
 ]}"#;
@@ -438,6 +525,11 @@ fn a_single_member_group_also_points_to_the_leaf() {
     let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
     let span = diagnostic.primary.as_ref().unwrap();
     assert_eq!(&source[span.start..span.end], "z");
+    assert!(diagnostic.suggestion.as_deref().unwrap().contains("entire use statement"));
+    let (_, repaired) = source.split_once("; ").unwrap();
+    let repaired = lint(&[("gate.qli", repaired)], true);
+    assert_eq!(repaired.exit_code, 0, "{:?}", repaired.envelope);
+    assert_eq!(repaired.envelope.result.unwrap()["qleisli_check"]["status"], "passed");
 }
 #[test]
 fn qmatch_retains_imports_in_named_and_composed_arms() {
@@ -511,7 +603,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 3);
+    assert_eq!(result["catalog_version"], 4);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -531,6 +623,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         ids,
         [
             "absolute_paths",
+            "bit_identity",
             "double_inverse",
             "double_negation",
             "eq_op",
@@ -539,9 +632,11 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "let_and_return",
             "let_underscore_untyped",
             "let_unit_value",
+            "literal_if_condition",
             "needless_bool",
             "redundant_locals",
             "redundant_repeat_one",
+            "redundant_static_arithmetic",
             "unit_arg",
             "unused_import",
         ]
@@ -549,27 +644,28 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     for rule in rules {
         assert!(groups.contains(&rule["group"].as_str().unwrap()));
         assert_eq!(rule["promotion"], "advisory");
-        let default = if [
-            "absolute_paths",
-            "double_negation",
-            "eq_op",
-            "if_not_else",
-            "if_same_then_else",
-            "let_and_return",
-            "let_underscore_untyped",
-            "let_unit_value",
-            "needless_bool",
-            "redundant_locals",
-            "unit_arg",
-        ]
-        .contains(&rule["id"].as_str().unwrap())
-        {
-            "allow"
-        } else {
-            "warning"
+        let default = match rule["id"].as_str().unwrap() {
+            "double_inverse" | "redundant_repeat_one" | "unused_import" => "warning",
+            _ => "allow",
         };
         assert_eq!(rule["default_severity"], default);
         assert!(!rule["rationale"].as_str().unwrap().is_empty());
+    }
+    let human = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        .arg("--list-rules")
+        .output()
+        .unwrap();
+    assert!(human.status.success());
+    let catalog = String::from_utf8(human.stdout).unwrap();
+    for rule in rules {
+        let prefix = format!(
+            "{} [{}; {}; default: {}]",
+            rule["id"].as_str().unwrap(),
+            rule["group"].as_str().unwrap(),
+            rule["promotion"].as_str().unwrap(),
+            rule["default_severity"].as_str().unwrap(),
+        );
+        assert!(catalog.lines().any(|line| line.starts_with(&prefix)), "{prefix}");
     }
     for args in [
         vec!["--list-rules", "--list-rules"],
@@ -609,7 +705,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 3);
+        assert_eq!(result["catalog_version"], 4);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

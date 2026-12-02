@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::qlifmt_engine;
+use crate::qlifmt_engine::{self, FormatStyle};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
@@ -23,6 +23,8 @@ struct FormatResult {
     updated_files: Vec<String>,
     check: bool,
     diff: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    style: Option<String>,
 }
 
 /// The candidate and its report are accepted together against these exact inputs.
@@ -36,35 +38,38 @@ pub(crate) struct FormatPlan<'a> {
 pub(crate) fn prepare<'a>(
     sources: &'a FrozenSources,
     explicit: Option<&Path>,
+    style: Option<FormatStyle>,
     check: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<FormatPlan<'a>, Diagnostic> {
     // The child always writes to its disposable working copy.
+    let args: Vec<_> = style
+        .map(|style| format!("--style={}", style.name()))
+        .into_iter()
+        .collect();
+    let mut keys = vec![
+        "source_count",
+        "source_id",
+        "qleisli_check",
+        "tool",
+        "formatted_source_id",
+        "changed_files",
+        "updated_files",
+        "check",
+        "diff",
+    ];
+    if style.is_some() {
+        keys.push("style");
+    }
     super::execute(
         "qlifmt",
         explicit,
         sources,
-        &[],
+        &args,
         orchestrator,
         |bytes, status, digest, stage| {
             let mut envelope = syntax_response::<FormatResult>(
-                bytes,
-                status,
-                sources,
-                "qlifmt",
-                "fmt",
-                digest,
-                &[
-                    "source_count",
-                    "source_id",
-                    "qleisli_check",
-                    "tool",
-                    "formatted_source_id",
-                    "changed_files",
-                    "updated_files",
-                    "check",
-                    "diff",
-                ],
+                bytes, status, sources, "qlifmt", "fmt", digest, &keys,
             )?;
             redact(&mut envelope, &[stage]);
             let result = envelope.result.as_mut().expect("validated result");
@@ -72,6 +77,13 @@ pub(crate) fn prepare<'a>(
                 return Err(transport(
                     "The formatter did not follow the requested write mode.",
                 ));
+            }
+            if let Some(style) = style {
+                if result["style"] != style.name() {
+                    return Err(transport(
+                        "The formatter did not report the requested style.",
+                    ));
+                }
             }
             for field in ["changed_files", "updated_files"] {
                 let labels: Vec<_> = result[field]
@@ -99,8 +111,20 @@ pub(crate) fn prepare<'a>(
                 None
             } else {
                 let formatted = snapshot::collect_tree(stage, None)?;
-                qlifmt_engine::validate_formatted(sources.files(), &formatted)
-                .map_err(|_| transport("Formatter output changed source tokens, comments, documentation attachment or file names."))?;
+                if let Some(style) = style {
+                    let expected = qlifmt_engine::format_files_with_style(sources.files(), style)
+                        .map_err(|_| {
+                        transport("Cannot validate output for the requested formatter style.")
+                    })?;
+                    if formatted != expected {
+                        return Err(transport(
+                            "Formatter output does not match the requested style.",
+                        ));
+                    }
+                } else {
+                    qlifmt_engine::validate_formatted(sources.files(), &formatted)
+                        .map_err(|_| transport("Formatter output changed source tokens, comments, documentation attachment, line endings or file names."))?;
+                }
                 let changed = qlifmt_engine::changed_files(sources.files(), &formatted);
                 if result["formatted_source_id"]
                     != snapshot::digest_files("qleisli.source.v1", &formatted)

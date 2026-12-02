@@ -270,10 +270,11 @@ fn emit_human(report: &Report) -> io::Result<()> {
             for metadata in result["rules"].as_array().into_iter().flatten() {
                 writeln!(
                     output,
-                    "{} [{}; {}]: {}",
+                    "{} [{}; {}; default: {}]: {}",
                     metadata["id"].as_str().unwrap_or(""),
                     metadata["group"].as_str().unwrap_or(""),
                     metadata["promotion"].as_str().unwrap_or(""),
+                    metadata["default_severity"].as_str().unwrap_or(""),
                     metadata["description"].as_str().unwrap_or("")
                 )?;
             }
@@ -301,6 +302,27 @@ fn emit_human(report: &Report) -> io::Result<()> {
             }
             if let Some(path) = result.get("artifact_path").and_then(Value::as_str) {
                 writeln!(output, "  artifacts: {path}")?;
+            }
+            if let Some(scopes) = result.get("unmatched_scopes").and_then(Value::as_array) {
+                if scopes.is_empty() {
+                    writeln!(output, "  All lint policy scopes matched.")?;
+                }
+                for scope in scopes {
+                    let module = scope["module"].as_str().unwrap_or("");
+                    let reason = if scope["reason"] == "missing_module" {
+                        "module not found"
+                    } else {
+                        "function not found"
+                    };
+                    if let Some(function) = scope["function"].as_str() {
+                        writeln!(
+                            output,
+                            "  unmatched lint scope {module:?}, function {function:?} ({reason})"
+                        )?;
+                    } else {
+                        writeln!(output, "  unmatched lint scope {module:?} ({reason})")?;
+                    }
+                }
             }
             if let Some(diff) = result
                 .get("diff")

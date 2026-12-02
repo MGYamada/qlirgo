@@ -63,6 +63,7 @@ pub(crate) fn lint(
     configuration: &Files,
     explicit: Option<&Path>,
     lint_config: Option<&Path>,
+    report_unmatched_scopes: bool,
     deny_warnings: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<Report, Diagnostic> {
@@ -114,6 +115,12 @@ pub(crate) fn lint(
                     .diagnostics
                     .iter()
                     .any(|diagnostic| diagnostic.category == "compiler");
+                if let Some(policy) = policy
+                    .as_ref()
+                    .filter(|_| report_unmatched_scopes && !compiler_failed)
+                {
+                    result["unmatched_scopes"] = json!(policy.policy().unmatched_scopes(sources)?);
+                }
                 let denied_lints = envelope.diagnostics.iter().any(|diagnostic| {
                     diagnostic.category == "lint" && diagnostic.severity == "error"
                 });
@@ -159,6 +166,7 @@ mod configuration_tests {
             &configuration,
             Some(Path::new("/nonexistent/qlinties-not-selected")),
             None,
+            false,
             false,
             &orchestrator,
         )

@@ -171,11 +171,11 @@ fn check_selected(
     let kernel = if let Some(kernel) = selected {
         kernel
     } else {
-        owned = Kernel::selected(project.edition()).map_err(|error| {
+        owned = Kernel::selected(project.edition()).map_err(|_| {
             Diagnostic::error(
                 "project",
                 "compiler",
-                format!("Native checker selection failed: {error}"),
+                "Native checker selection failed. Set QLEISLI_KERNEL to the path of the matching Qleisli native checker.",
             )
         })?;
         &owned

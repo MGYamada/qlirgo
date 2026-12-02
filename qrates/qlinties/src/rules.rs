@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 3;
+pub const CATALOG_VERSION: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +72,16 @@ pub const ABSOLUTE_PATHS: Rule = Rule {
     suggestion: "Consider using the imported name at this call.",
 };
 
+pub const BIT_IDENTITY: Rule = Rule {
+    id: "bit_identity",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime or basis Bit operation combines an expression with literal 1 using and or literal 0 using xor.",
+    rationale: "The remaining operand supplies the same Bit and may perform an explicit operation during its evaluation.",
+    suggestion: "Use the other operand with any necessary parentheses and evaluate it once.",
+};
+
 pub const DOUBLE_NEGATION: Rule = Rule {
     id: "double_negation",
     group: Group::Complexity,
@@ -132,6 +142,16 @@ pub const LET_AND_RETURN: Rule = Rule {
     suggestion: "Use the final binding's initializer as the block result.",
 };
 
+pub const LITERAL_IF_CONDITION: Rule = Rule {
+    id: "literal_if_condition",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime if uses a literal Bit as its condition.",
+    rationale: "A literal selects a fixed branch even though the syntax presents a runtime choice.",
+    suggestion: "Review whether the conditional is needed and preserve the selected block's statements and bindings.",
+};
+
 pub const LET_UNDERSCORE_UNTYPED: Rule = Rule {
     id: "let_underscore_untyped",
     group: Group::Resource,
@@ -162,6 +182,16 @@ pub const REDUNDANT_LOCALS: Rule = Rule {
     suggestion: "Consider referring to the existing local binding directly.",
 };
 
+pub const REDUNDANT_STATIC_ARITHMETIC: Rule = Rule {
+    id: "redundant_static_arithmetic",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static natural expression adds or subtracts literal zero or multiplies by literal one.",
+    rationale: "The remaining natural operand already expresses the same value.",
+    suggestion: "Use the other operand with any necessary parentheses.",
+};
+
 pub const UNIT_ARG: Rule = Rule {
     id: "unit_arg",
     group: Group::Resource,
@@ -173,8 +203,9 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 14] = [
+pub const RULES: [Rule; 17] = [
     ABSOLUTE_PATHS,
+    BIT_IDENTITY,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EQ_OP,
@@ -183,9 +214,11 @@ pub const RULES: [Rule; 14] = [
     LET_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
     LET_UNIT_VALUE,
+    LITERAL_IF_CONDITION,
     NEEDLESS_BOOL,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
+    REDUNDANT_STATIC_ARITHMETIC,
     UNIT_ARG,
     UNUSED_IMPORT,
 ];

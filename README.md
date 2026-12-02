@@ -10,13 +10,13 @@ qlidoc for generating Markdown documentation.
 
 ## Installation
 
-The [0.2.3 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.3)
+The [0.2.4 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.4)
 has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.3/install.sh -o install.sh
-sh install.sh --version 0.2.3 --prefix "$HOME/.local/qlirgo-0.2.3"
-export PATH="$HOME/.local/qlirgo-0.2.3/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.4/install.sh -o install.sh
+sh install.sh --version 0.2.4 --prefix "$HOME/.local/qlirgo-0.2.4"
+export PATH="$HOME/.local/qlirgo-0.2.4/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -27,8 +27,46 @@ Checking, building, and linting nonempty sources require an explicit
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.3)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.4)
 and the [crate README](README.crates.md).
+
+## Enable an opt-in lint
+
+Set the checker path to your installed Qleisli 0.3.0 checker. This example
+creates a scratch qrate and enables `double_negation` for one run.
+
+```sh
+export QLEISLI_KERNEL=/absolute/path/to/matching/qleisli-kernel
+qlinties --list-rules
+qlinties --explain double_negation
+(
+  cd "$(mktemp -d)" || exit
+  mkdir src tests docs
+  cat >Qlirgo.toml <<'EOF'
+schema-version = 2
+[qrate]
+name = "lint-example"
+version = "0.1.0"
+edition = "2026"
+[source]
+root = "src"
+[tests]
+root = "tests"
+[docs]
+root = "docs"
+EOF
+  cat >src/lib.qli <<'EOF'
+fn negate_twice(b: Bit) -> Bit { not not b }
+EOF
+  cat >lint.json <<'EOF'
+{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"warn"}]}
+EOF
+  qlirgo lint --lint-config lint.json
+)
+```
+
+The warning points to `src/lib.qli`. The [lint policy examples](docs/specification.md#lint-settings-and-rules)
+show how to scope settings to a module or function.
 
 ## Documentation
 

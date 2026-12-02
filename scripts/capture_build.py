@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import stat
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 from qrate_project import identity, require
@@ -213,11 +214,22 @@ class BuildGuard:
             command = ["/usr/bin/sandbox-exec", "-f", str(self.profile), *map(str, command)]
             return subprocess.run(command, **kwargs)
         self.sequence += 1
-        trace = self.work / f"build-access-{self.sequence}.log"
-        result = subprocess.run(["/usr/bin/strace", "-f", "-qq", "-yy", "-s", "8192",
-                                 "-e", "trace=open,openat,openat2,execve", "-o", str(trace),
-                                 *map(str, command)], **kwargs)
-        audit_linux_access(trace.read_text(), self.roots)
+        check = kwargs.pop("check", False)
+        # Retain the trace object and keep its writer out of the build's inherited FDs.
+        with tempfile.TemporaryFile(dir=self.work.parent) as trace:
+            destination = f"/proc/{os.getpid()}/fd/{trace.fileno()}"
+            result = subprocess.run(["/usr/bin/strace", "-f", "-qq", "-yy", "-s", "8192",
+                                     "-e", "trace=open,openat,openat2,execve", "-o", destination,
+                                     *map(str, command)], **kwargs)
+            trace.seek(0)
+            captured = trace.read()
+        require(captured, "Linux strace produced no access observations.")
+        audit_linux_access(captured.decode("utf-8"), self.roots)
+        diagnostic_copy = self.work.parent / f"build-access-{self.sequence}.log"
+        with diagnostic_copy.open("xb") as output:
+            output.write(captured)
+        if check:
+            result.check_returncode()
         return result
 
 

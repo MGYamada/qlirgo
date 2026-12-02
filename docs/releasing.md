@@ -34,6 +34,12 @@ directions to their own installer. Keep all previously published files intact.
 Developers can run optional extraction verification locally. See the
 [local verification instructions](qrate-development.md#verifying-without-the-original-checkout).
 
+The pinned Qleisli 0.3.0 Linux loader still uses the generic Linux open flags
+on AArch64. Keep Linux ARM64 outside the distribution matrix until the pinned
+loader supports that host. Qualify the supported checker with native Linux
+ARM64 musl tests on Rust 1.85 and the archive and Cargo-free installer checks
+before adding a release asset. See [issue #18](https://github.com/MGYamada/qlirgo/issues/18).
+
 ## Historical beta publication gates
 
 1. Start from the merged beta implementation, review the version, lockfiles,

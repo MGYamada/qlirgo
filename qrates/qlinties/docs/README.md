@@ -4,7 +4,12 @@ This local qrate contains one short Qleisli management sample, `src/smoke.qli`, 
 
 qlinties is part of the standard Rust bundle alongside qlifmt and qlidoc. Snapshot, diagnostic, identity and syntax utilities come from the neutral Rust modules in `tool-support/`. qlifmt formats Qleisli sources; qlidoc generates Markdown from syntax and doc comments. QLT execution remains unavailable. Qlirgo never substitutes Cargo tests or Rustdoc for Qleisli tools. Build records, lint results, formatting, and generated documentation are metadata, not mathematical evidence.
 
-`qlinties --list-rules --format=json` returns rule catalog version 1 without reading sources or running the checker. `unused_import` belongs to `idiom`; `redundant_repeat_one` and `double_inverse` belong to `complexity`. All remain `advisory` warnings. The empty `resource` group and `checker_candidate`/`theorem_candidate` policies reserve a place for future observations that may be absorbed by Qleisli checking or theorem obligations. Neither classification nor candidate status is evidence. Lint diagnostics retain their existing shape and join to catalog entries by diagnostic ID.
+`qlinties --list-rules --format=json` returns rule catalog version 4. The
+catalog is available outside a qrate and without a native checker. The default
+warnings are `unused_import`, `redundant_repeat_one`, and `double_inverse`.
+Use an explicit `--lint-config` to enable other rules, including `bit_identity`,
+`literal_if_condition`, and `redundant_static_arithmetic`. Lint diagnostics
+join to catalog entries by diagnostic ID. See [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 
 Run `qlinties --explain redundant_repeat_one` to see what triggers the rule, why it is advisory, and how to address the warning. Add `--format=json` for the same explanation and the tool identity. Explanations work outside a qrate and without a native checker.
 

@@ -19,16 +19,16 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.2.3' --locked --bins --root "$HOME/.local/qlirgo-0.2.3"
-export PATH="$HOME/.local/qlirgo-0.2.3/bin:$PATH"
+cargo install qlirgo --version '=0.2.4' --locked --bins --root "$HOME/.local/qlirgo-0.2.4"
+export PATH="$HOME/.local/qlirgo-0.2.4/bin:$PATH"
 qlirgo --version
 ```
 
-Qlirgo 0.2.3 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
+Qlirgo 0.2.4 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
 require a matching native checker. Linux x86_64 and Apple Silicon users can
 download it. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
-[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.3/docs/toolchains.md#native-checker-on-intel-macos)
+[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.4/docs/toolchains.md#native-checker-on-intel-macos)
 
 Set `QLEISLI_KERNEL` to the absolute path of the checker.
 
@@ -88,11 +88,26 @@ QLT execution is unavailable. All four executables support `--help` and
 Select rule and group levels or add module and function exceptions with
 `qlirgo lint --lint-config=PATH` or `qlinties src --lint-config=PATH`.
 
+To try an opt-in rule, keep the matching checker selected and run this block
+from the example qrate directory.
+
+```sh
+qlinties --list-rules
+qlinties --explain double_negation
+cat >src/bits.qli <<'EOF'
+fn negate_twice(b: Bit) -> Bit { not not b }
+EOF
+cat >lint.json <<'EOF'
+{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"warn"}]}
+EOF
+qlirgo lint --lint-config lint.json
+```
+
 ## Documentation
 
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.3/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.3)
-- [Rust API documentation](https://docs.rs/qlirgo/0.2.3) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.4/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.4)
+- [Rust API documentation](https://docs.rs/qlirgo/0.2.4) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

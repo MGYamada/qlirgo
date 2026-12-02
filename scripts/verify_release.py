@@ -88,13 +88,14 @@ def unique_object(pairs):
     return result
 
 
-def invoke(binary, args, environment, expected_tool, expected_exit=0):
+def invoke(binary, args, environment, expected_tool, expected_exit=0, *, source=None):
     require(expected_tool in TOOLS, "Expected tool must be explicit")
     output = subprocess.run(
         [str(binary), *args, "--format=json"],
         env=environment,
         capture_output=True,
         timeout=60,
+        input=source,
     )
     require(output.returncode == expected_exit, "Unexpected exit for " + str(args) + ": " + repr(output.stdout) + repr(output.stderr))
     require(not output.stderr, "Unexpected stderr: " + repr(output.stderr))
@@ -106,6 +107,25 @@ def invoke(binary, args, environment, expected_tool, expected_exit=0):
     if expected_exit == 0:
         require(report["diagnostics"] == [], "Unexpected diagnostic")
     return report
+
+
+def verify_buffer_format(binary, environment, tool):
+    source = b"pub use std::gate::{z,x};\r\n"
+    expected = b"pub use std::gate::{z, x};\r\n"
+    arguments = ["-", "--style=standard"]
+    raw = subprocess.run([str(binary), *arguments], input=source, env=environment,
+                         capture_output=True, timeout=60)
+    require(raw.returncode == 0 and raw.stdout == expected and not raw.stderr,
+            "Formatter buffer did not emit only the candidate bytes")
+    report = invoke(binary, arguments, environment, "qlifmt", source=source)
+    result = report["result"]
+    require(report["command"] == "fmt-buffer" and result["tool"] == tool
+            and result["source_count"] == 1 and result["style"] == "standard"
+            and result["source_id"] == input_id("qleisli.source.v1", {"stdin.qli": source})
+            and result["formatted_source_id"] == input_id("qleisli.source.v1", {"stdin.qli": expected})
+            and result["qleisli_check"] == {"status": "not_run", "reason": "syntax_only"}
+            and result["formatted"] == expected.decode() and result["changed_files"] == ["stdin.qli"]
+            and result["updated_files"] == [], "Formatter buffer metadata does not match the candidate")
 
 
 def expected_std(source_root):
@@ -433,14 +453,15 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 3 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 4 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
-            "absolute_paths": "allow", "double_inverse": "warning", "double_negation": "allow",
+            "absolute_paths": "allow", "bit_identity": "allow", "double_inverse": "warning", "double_negation": "allow",
             "eq_op": "allow", "if_not_else": "allow", "if_same_then_else": "allow",
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
-            "needless_bool": "allow", "redundant_locals": "allow",
-            "redundant_repeat_one": "warning", "unit_arg": "allow", "unused_import": "warning",
+            "literal_if_condition": "allow", "needless_bool": "allow", "redundant_locals": "allow",
+            "redundant_repeat_one": "warning", "redundant_static_arithmetic": "allow",
+            "unit_arg": "allow", "unused_import": "warning",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]
@@ -461,6 +482,8 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         for name in QRATES:
             verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker)
             require(not any(marker.exists() for marker in markers.values()), "Runtime invoked developer Cargo or Rustdoc")
+        verify_buffer_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
+        require(not any(marker.exists() for marker in markers.values()), "Buffer formatting invoked Cargo or Rustdoc")
 
         with tempfile.TemporaryDirectory(prefix="qlirgo-release-empty-") as directory:
             root = Path(directory)
