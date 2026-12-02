@@ -83,11 +83,18 @@ and standard Unix utilities, with neither Rust/Cargo nor Python/jq. State is
 stored under lib/qlirgo in the selected prefix. Existing command collisions stop
 with a separate-prefix instruction. No sudo or shell configuration is used.
 
+When updating a managed installation, download `install.sh` from the release
+you are installing and pass the existing prefix. An installer cached from an
+older release may expect a different linked Qleisli version.
+
 ### Select the matching Qleisli native checker
 
-The qlirgo archive contains four tools, LICENSE and NOTICE. Obtain the matching
-native checker from the [Qleisli 0.3.0 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0)
-and select its absolute executable path:
+The qlirgo archive contains four tools, LICENSE and NOTICE. Linux x86_64 and
+Apple Silicon users can obtain the native checker from the
+[Qleisli 0.3.0 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0).
+Intel Mac users build the matching checker from the published crate using
+[the Intel Mac setup](docs/toolchains.md#native-checker-on-intel-macos).
+Set the absolute path to the checker executable.
 
 ```sh
 export QLEISLI_KERNEL=/absolute/path/to/matching/qleisli-kernel
