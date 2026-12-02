@@ -1,6 +1,6 @@
 # Changelog
 
-## qlirgo 0.2.4 — Unreleased
+## qlirgo 0.2.4 — 2026-12-03
 
 - Format unsaved Qleisli buffers with `qlifmt -` and return the complete candidate as source text or JSON.
 - Add the opt-in `standard` style for grouped imports, nominal members, record fields and coherent arms. Keep v0.2.3 formatting as the default.
