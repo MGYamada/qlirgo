@@ -10,6 +10,7 @@ use qleisli::frontend::ast::{
     Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind, Type, TypeDeclKind,
     TypeKind,
 };
+use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::project::{ModuleOrigin, Project};
 use serde_json::json;
 
@@ -252,7 +253,8 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
         }
         let mut visitor = Visitor::default();
         visitor.module(&module.ast);
-        for import in &module.ast.uses {
+        let imports = &module.ast.uses;
+        for (index, import) in imports.iter().enumerate() {
             // A public reexport may be used externally even without a local call.
             if import.public {
                 continue;
@@ -261,13 +263,31 @@ fn lint_project(project: &Project, sources: &FrozenSources) -> Result<Vec<Diagno
                 continue;
             };
             if !visitor.names.contains(&name.text) {
-                diagnostics.push(warning(
+                // The parser expands a group into adjacent leaves sharing a statement span.
+                let shared_group = index
+                    .checked_sub(1)
+                    .is_some_and(|previous| imports[previous].span == import.span)
+                    || imports
+                        .get(index + 1)
+                        .is_some_and(|next| next.span == import.span);
+                let suffix = &module.source[name.span.end..import.span.end];
+                let grouped = shared_group
+                    || (suffix.contains('}')
+                        && lex(suffix).is_ok_and(|tokens| {
+                            tokens.iter().any(|token| token.kind == TokenKind::RBrace)
+                        }));
+                let mut diagnostic = warning(
                     UNUSED_IMPORT.id,
                     &path,
                     &module.source,
-                    import.span,
+                    if grouped { name.span } else { import.span },
                     format!("Import `{}` has no possible use in this module.", name.text),
-                ));
+                );
+                if shared_group {
+                    diagnostic.suggestion =
+                        Some("Remove only this member from the grouped import.".into());
+                }
+                diagnostics.push(diagnostic);
             }
         }
         for finding in visitor.findings {

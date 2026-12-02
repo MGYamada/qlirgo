@@ -35,6 +35,40 @@ fn result(report: &Report) -> &Value {
     report.envelope.result.as_ref().unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn reusing_a_wide_build_keeps_open_descriptors_bounded() {
+    let qrate = qrate();
+    for number in 0..280 {
+        let directory = qrate.path().join(format!("docs/entry-{number}"));
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("notes.md"), "documentation\n").unwrap();
+    }
+    let build = || {
+        let output = Command::new("/bin/sh")
+            .current_dir(qrate.path())
+            .arg("-c")
+            .arg("ulimit -n 256 && exec \"$@\"")
+            .args([
+                "qlirgo-fd-test",
+                env!("CARGO_BIN_EXE_qlirgo"),
+                "build",
+                "--format=json",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let first = build();
+    let second = build();
+    assert!(first["result"]["artifact_path"].is_string());
+    assert_eq!(
+        first["result"]["artifact_path"],
+        second["result"]["artifact_path"]
+    );
+}
+
 #[test]
 fn empty_qrate_check_and_build_report_no_compiler_result() {
     let qrate = qrate();

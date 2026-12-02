@@ -56,6 +56,26 @@ fn public_reexports_are_not_suggested_for_unused_import_removal() {
     let report = lint(&[("facade.qli", source)], false);
     assert!(warnings(&report).is_empty());
 }
+
+#[test]
+fn a_partially_used_group_points_only_to_the_unused_member() {
+    let source = "#![no_implicit_prelude]\nuse std::gate::{x,z};\npub unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}";
+    let report = lint(&[("gate.qli", source)], false);
+    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    assert_eq!(diagnostic.id, "unused_import");
+    let span = diagnostic.primary.as_ref().unwrap();
+    assert_eq!(&source[span.start..span.end], "z");
+    assert!(diagnostic.suggestion.as_ref().unwrap().contains("only this member"));
+}
+
+#[test]
+fn a_single_member_group_also_points_to_the_leaf() {
+    let source = "use std::gate::{z}; unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
+    let report = lint(&[("gate.qli", source)], false);
+    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    let span = diagnostic.primary.as_ref().unwrap();
+    assert_eq!(&source[span.start..span.end], "z");
+}
 #[test]
 fn qmatch_retains_imports_in_named_and_composed_arms() {
     let source = "#![no_implicit_prelude]

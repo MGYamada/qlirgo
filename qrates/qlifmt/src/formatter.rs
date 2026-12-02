@@ -336,8 +336,8 @@ pub fn diff(original: &Files, formatted: &Files) -> String {
         let after = formatted
             .get(&label)
             .map_or_else(|| "".into(), |bytes| String::from_utf8_lossy(bytes));
-        let before: Vec<_> = before.lines().collect();
-        let after: Vec<_> = after.lines().collect();
+        let before: Vec<_> = before.split_inclusive('\n').collect();
+        let after: Vec<_> = after.split_inclusive('\n').collect();
         let prefix = before
             .iter()
             .zip(&after)
@@ -366,13 +366,19 @@ pub fn diff(original: &Files, formatted: &Files) -> String {
             ('+', &after[prefix..after.len() - suffix]),
         ] {
             for line in lines {
-                if output.len() + line.len() + 2 + END.len() > LIMIT {
+                let (content, annotation) = if let Some(content) = line.strip_suffix("\r\n") {
+                    (content, "\\ CRLF line ending\n")
+                } else {
+                    (line.strip_suffix('\n').unwrap_or(line), "")
+                };
+                if output.len() + content.len() + annotation.len() + 2 + END.len() > LIMIT {
                     output.push_str(END);
                     return output;
                 }
                 output.push(marker);
-                output.push_str(line);
+                output.push_str(content);
                 output.push('\n');
+                output.push_str(annotation);
             }
         }
         if original[&label].ends_with(b"\n")

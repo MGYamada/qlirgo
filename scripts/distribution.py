@@ -84,7 +84,9 @@ def binary_platform(content, target):
                 if kind == 0x32:
                     require(struct.unpack_from("<I", content, offset + 8)[0] == 1, "Expected macOS platform")
                 minimum = struct.unpack_from("<I", content, offset + (8 if kind == 0x24 else 12))[0]
-            if kind in (0xC, 0x80000018, 0x8000001F):
+            # LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB,
+            # LC_LAZY_LOAD_DYLIB, and LC_LOAD_UPWARD_DYLIB.
+            if kind in (0xC, 0x80000018, 0x8000001F, 0x20, 0x80000023):
                 require(size >= 24, "Invalid dylib command")
                 name_offset = struct.unpack_from("<I", content, offset + 8)[0]
                 require(24 <= name_offset < size, "Invalid dylib name offset")

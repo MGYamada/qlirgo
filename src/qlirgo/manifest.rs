@@ -338,9 +338,7 @@ fn capture_with_hook(
         manifests.insert(requested.to_owned(), held_directory.read_regular(path.file_name().unwrap())?);
         requested.to_owned()
     };
-    let raw = manifests[&manifest_name].clone();
-    let text = std::str::from_utf8(&raw)
-        .map_err(|_| Diagnostic::error("invalid_manifest", "qlirgo", "Qlirgo.toml must be UTF-8."))?;
+    let text = crate::support::manifest::text(&manifest_name, &manifests[&manifest_name])?;
     let parsed: toml::Value = toml::from_str(text).map_err(|e| {
         Diagnostic::error(
             "invalid_manifest",
@@ -370,6 +368,7 @@ fn capture_with_hook(
     let held_roots = validate_manifest(&manifest, &held_directory)?;
     after_validation(&directory);
     let mut files = manifests;
+    let mut budget = snapshot::QrateInputBudget::with_manifests(&files)?;
     for (index, (root, held)) in [
         &manifest.source.root,
         &manifest.tests.root,
@@ -379,21 +378,10 @@ fn capture_with_hook(
     .zip(&held_roots)
     .enumerate()
     {
-        let captured = if index == 0 {
-            held.collect_qrate_source()?
-        } else {
-            held.collect(None)?
-        };
+        let captured = held.collect_qrate_inputs(index == 0, &mut budget)?;
         for (path, bytes) in captured {
             files.insert(format!("{root}/{path}"), bytes);
         }
-    }
-    if files.len() > 4096 || files.values().map(Vec::len).sum::<usize>() > 16 * 1024 * 1024 {
-        return Err(Diagnostic::error(
-            "input_budget",
-            "qlirgo",
-            "Qrate exceeds the 4096-file or 16 MiB input budget.",
-        ));
     }
     // Reject nested pair conflicts before selecting a checker or publishing any effects.
     let nested: Files = files.iter().filter_map(|(label, bytes)| {

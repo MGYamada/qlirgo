@@ -8,6 +8,10 @@ on:
         required: true
         default: "0.2.0"
         type: string
+      previous_version:
+        description: Previous formal release for the upgrade check
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -98,6 +102,34 @@ jobs:
             uname -a
             if [[ '${{ runner.os }}' == 'macOS' ]]; then sw_vers; fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify upgrade with the target release installer
+        if: inputs.previous_version != ''
+        shell: bash
+        env:
+          PREVIOUS_RELEASE_VERSION: ${{ inputs.previous_version }}
+        run: |
+          python3 -c '
+          import os, sys
+          sys.path.insert(0, "scripts")
+          from release_version import qrate_version
+          releases = [os.environ[key] for key in ("PREVIOUS_RELEASE_VERSION", "RELEASE_VERSION")]
+          for release in releases:
+              if qrate_version(release) != release:
+                  sys.exit("The upgrade check requires two formal versions.")
+          previous, current = (tuple(map(int, release.split("."))) for release in releases)
+          if previous >= current:
+              sys.exit("The previous release must be older than the target release.")
+          '
+          previous_assets="$RUNNER_TEMP/previous-assets"
+          prefix="$RUNNER_TEMP/upgrade prefix"
+          gh release download "v$PREVIOUS_RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern install.sh --dir "$previous_assets"
+          traps="$RUNNER_TEMP/developer-traps"
+          PATH="$traps:$PATH" sh "$previous_assets/install.sh" --version "$PREVIOUS_RELEASE_VERSION" --prefix "$prefix"
+          test "$(readlink "$prefix/lib/qlirgo/current")" = "releases/qlirgo-$PREVIOUS_RELEASE_VERSION-$RELEASE_TARGET"
+          PATH="$traps:$PATH" sh "$RUNNER_TEMP/published-assets/install.sh" --version "$RELEASE_VERSION" --prefix "$prefix"
+          test "$(readlink "$prefix/lib/qlirgo/current")" = "releases/qlirgo-$RELEASE_VERSION-$RELEASE_TARGET"
+          test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
+          python3 scripts/verify_release.py --source-root=. --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Retain published dependency and native preparation records
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

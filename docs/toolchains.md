@@ -10,6 +10,38 @@ The sibling discovery and explicit-path rules for qlinties, qlifmt, and qlidoc s
 
 Every qrate declares Qleisli `edition = "2026"` under `[qrate]`. Schema 2 requires this string without a default and rejects other editions. The edition is captured in the manifest and checked for compatibility with the linked implementation. A future toolchain selector must also validate that the selected checker supports the qrate's declared edition. Rust implementation manifests separately declare Cargo edition `"2024"`.
 
+## Native checker on Intel macOS
+
+The qlirgo Intel Mac archive provides all four tools. Build their Qleisli 0.3.0
+checker on Intel macOS from the exact published crate. The crate pins Lean
+4.30.0 in `lean-kernel/lean-toolchain` and records the Lake dependency
+revisions. Install Xcode Command Line Tools, Python 3.11 or newer, and elan
+with `lake` on PATH. The package script runs the same full validation as the
+[Intel GitHub Actions job](../.github/actions/beta-kernel/action.yml).
+
+```sh
+work=$(mktemp -d)
+curl --proto '=https' --tlsv1.2 -fsSL \
+  https://github.com/MGYamada/Qleisli/releases/download/v0.3.0/qleisli-0.3.0.crate \
+  -o "$work/qleisli-0.3.0.crate"
+(
+  cd "$work" &&
+  printf '%s  %s\n' d749a9371d117c728deb27c44f9d06419deb2118a5339e583b51c1653713bd3d qleisli-0.3.0.crate |
+    shasum -a 256 -c - &&
+  tar -xzf qleisli-0.3.0.crate
+)
+python3 "$work/qleisli-0.3.0/scripts/package_lean_kernel.py" \
+  --validation full --output "$work/native-checker"
+export QLEISLI_KERNEL="$work/native-checker/bin/qleisli-kernel"
+```
+
+Keep the emitted checker directory for later invocations. From a qlirgo
+checkout, run this ordinary nonempty check with the installed qlirgo on PATH.
+
+```sh
+qlirgo check --manifest-path=qrates/qlinties/Qlirgo.toml
+```
+
 ## qleisliup compatibility plan
 
 [qleisliup](https://github.com/MGYamada/qleisliup) owns toolchain installation, selection, offline proxy dispatch, and distribution authentication. The local 0.1.0 development contract inspected on 2026-10-02 implements Stages 1–3: local selection, links/proxies, and authenticated transactional installation. Production endpoints and initial trust remain unconfigured; bootstrap and self-update remain planned. This is a development reference, not a published or jointly validated distribution.

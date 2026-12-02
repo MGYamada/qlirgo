@@ -8,6 +8,20 @@ use crate::support::snapshot::{Files, portable_relative};
 pub const CANONICAL: &str = "Qlirgo.toml";
 pub const LEGACY: &str = "Qargo.toml";
 pub const NAMES: [&str; 2] = [CANONICAL, LEGACY];
+pub const MAX_MANIFEST_BYTES: usize = 65_536;
+
+pub fn text<'a>(name: &str, bytes: &'a [u8]) -> Result<&'a str, Diagnostic> {
+    if bytes.len() <= MAX_MANIFEST_BYTES {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            return Ok(text);
+        }
+    }
+    Err(Diagnostic::error(
+        "invalid_manifest",
+        "qlirgo",
+        format!("{name} must be UTF-8 and at most {MAX_MANIFEST_BYTES} bytes."),
+    ))
+}
 
 pub fn is_manifest(path: &Path) -> bool {
     path.file_name()
@@ -30,13 +44,7 @@ pub fn selected_name(files: &Files) -> Result<Option<&'static str>, Diagnostic> 
     }
     for name in NAMES {
         if let Some(bytes) = files.get(name) {
-            if bytes.len() > 65_536 || std::str::from_utf8(bytes).is_err() {
-                return Err(Diagnostic::error(
-                    "invalid_manifest",
-                    "qlirgo",
-                    format!("{name} must be UTF-8 and at most 65536 bytes."),
-                ));
-            }
+            text(name, bytes)?;
         }
     }
     match (files.get(CANONICAL), files.get(LEGACY)) {
