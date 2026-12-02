@@ -433,11 +433,14 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 2 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 3 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "double_inverse": "warning", "double_negation": "allow",
-            "needless_bool": "allow", "redundant_repeat_one": "warning", "unused_import": "warning",
+            "eq_op": "allow", "if_not_else": "allow", "if_same_then_else": "allow",
+            "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
+            "needless_bool": "allow", "redundant_locals": "allow",
+            "redundant_repeat_one": "warning", "unit_arg": "allow", "unused_import": "warning",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]

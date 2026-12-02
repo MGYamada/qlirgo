@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 2;
+pub const CATALOG_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,13 +92,101 @@ pub const NEEDLESS_BOOL: Rule = Rule {
     suggestion: "Use the condition when the first branch yields 1, or negate it when the first branch yields 0.",
 };
 
+pub const EQ_OP: Rule = Rule {
+    id: "eq_op",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Bit operation has the same name or literal on both sides.",
+    rationale: "Repeated operands can indicate a copy-and-paste error.",
+    suggestion: "Check whether the two operands were intended to be different.",
+};
+
+pub const IF_NOT_ELSE: Rule = Rule {
+    id: "if_not_else",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime conditional starts by negating its Bit condition.",
+    rationale: "Putting the positive condition first can make the branch order easier to follow.",
+    suggestion: "Use the inner condition and swap the two branch blocks.",
+};
+
+pub const IF_SAME_THEN_ELSE: Rule = Rule {
+    id: "if_same_then_else",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both branches of a runtime conditional explicitly return the same simple result.",
+    rationale: "Identical branch results can indicate a copy-and-paste error.",
+    suggestion: "Review both branch results and preserve evaluation of the condition.",
+};
+
+pub const LET_AND_RETURN: Rule = Rule {
+    id: "let_and_return",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime block returns its final simple binding directly.",
+    rationale: "Returning the initializer directly avoids a local name used only for the result.",
+    suggestion: "Use the final binding's initializer as the block result.",
+};
+
+pub const LET_UNDERSCORE_UNTYPED: Rule = Rule {
+    id: "let_underscore_untyped",
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A wildcard ignores a classical result of a supported initializer.",
+    rationale: "Ignoring a classical value does not consume a quantum owner. Measurement and discard account for the quantum input explicitly.",
+    suggestion: "Confirm that the classical result is intentionally unused and preserve any explicit quantum operation.",
+};
+
+pub const LET_UNIT_VALUE: Rule = Rule {
+    id: "let_unit_value",
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A local name binds the classical Unit returned by a supported call.",
+    rationale: "Naming a classical Unit result is separate from any owner consumption that takes place during the call.",
+    suggestion: "Review whether the classical Unit result needs a name and preserve evaluation of the call.",
+};
+
+pub const REDUNDANT_LOCALS: Rule = Rule {
+    id: "redundant_locals",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An ordinary let binding rebinds an existing runtime local to itself.",
+    rationale: "Shadowing a name with the same local value can obscure where the value comes from.",
+    suggestion: "Consider referring to the existing local binding directly.",
+};
+
+pub const UNIT_ARG: Rule = Rule {
+    id: "unit_arg",
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An argument to a runtime call passes the classical Unit returned by a supported call.",
+    rationale: "Evaluating an argument can consume a quantum owner explicitly before the callee receives the classical Unit.",
+    suggestion: "Keep this argument and its evaluation order. Review whether the callee needs a classical Unit argument.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 6] = [
+pub const RULES: [Rule; 14] = [
     ABSOLUTE_PATHS,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
+    EQ_OP,
+    IF_NOT_ELSE,
+    IF_SAME_THEN_ELSE,
+    LET_AND_RETURN,
+    LET_UNDERSCORE_UNTYPED,
+    LET_UNIT_VALUE,
     NEEDLESS_BOOL,
+    REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
+    UNIT_ARG,
     UNUSED_IMPORT,
 ];
 

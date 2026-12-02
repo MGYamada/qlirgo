@@ -1,24 +1,25 @@
 //! Advisory linting of the same frozen sources accepted by the ordinary checker.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use qleisli::frontend::ast::{
     AxisSelection, BasisExpr, BasisExprKind, Block, CoherentArm, Count, Decl, Expr, ExprKind,
-    FnBody, Ident, Module, NatKind, Natural, Pattern, PatternKind, Predicate, QuantumLabel,
+    FnBody, FnKind, Ident, Module, NatKind, Natural, Pattern, PatternKind, Predicate, QuantumLabel,
     Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind, Type, TypeDeclKind,
     TypeKind,
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
-use qleisli::frontend::project::{ModuleOrigin, Project};
+use qleisli::frontend::project::{ImportKind, ModuleOrigin, Project, SourceModule};
 use serde_json::json;
 
 use super::adapter;
 use super::policy::{CapturedPolicy, Policy};
 use super::rules::{
-    self, ABSOLUTE_PATHS, DOUBLE_INVERSE, DOUBLE_NEGATION, NEEDLESS_BOOL, REDUNDANT_REPEAT_ONE,
-    Rule, UNUSED_IMPORT,
+    self, ABSOLUTE_PATHS, DOUBLE_INVERSE, DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_SAME_THEN_ELSE,
+    LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, NEEDLESS_BOOL, REDUNDANT_LOCALS,
+    REDUNDANT_REPEAT_ONE, Rule, UNIT_ARG, UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
@@ -302,7 +303,7 @@ fn lint_project(
                 "Checked source bytes do not match the captured source snapshot.",
             ));
         }
-        let mut visitor = Visitor::default();
+        let mut visitor = Visitor::for_checked_module(module);
         visitor.module(&module.ast);
         let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
             let Some(severity) = policy
@@ -322,27 +323,34 @@ fn lint_project(
             ));
             true
         };
+        let written_import_paths: BTreeSet<_> = module
+            .ast
+            .uses
+            .iter()
+            .map(|usage| {
+                usage
+                    .path
+                    .iter()
+                    .map(|part| part.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("::")
+            })
+            .collect();
         let mut reported_qualified_imports = BTreeSet::new();
         for call in &visitor.qualified_calls {
             let Some((origin, short)) = call.text.rsplit_once("::") else {
                 continue;
             };
-            if !visitor.binders.contains(short)
-                && module.imports.get(short).is_some_and(|import| {
-                    import.module == origin
-                        && import.name == short
-                        && matches!(
-                            import.kind,
-                            qleisli::frontend::project::ImportKind::Function(_)
-                        )
-                })
-                && emit(
-                    &ABSOLUTE_PATHS,
-                    call.span,
-                    format!("Call uses a qualified path for the imported declaration `{short}`."),
-                    None,
-                )
-            {
+            if module.imports.get(short).is_some_and(|import| {
+                matches!(import.kind, ImportKind::Function(_))
+                    && ((import.module == origin && import.name == short)
+                        || written_import_paths.contains(&call.text))
+            }) && emit(
+                &ABSOLUTE_PATHS,
+                call.span,
+                format!("Call uses a qualified path for the imported declaration `{short}`."),
+                None,
+            ) {
                 reported_qualified_imports.insert(short);
             }
         }
@@ -392,18 +400,11 @@ fn lint_project(
             }
         }
         for finding in visitor.findings {
-            let message = match finding.id {
-                "redundant_repeat_one" => "Repeating an operation once is redundant.",
-                "double_inverse" => "Taking the inverse twice is redundant.",
-                "double_negation" => "Negating a Bit twice is redundant.",
-                "needless_bool" => "The conditional branches produce opposite literal Bits.",
-                _ => unreachable!("the visitor produces only known lint rules"),
-            };
             emit(
-                rules::find(finding.id).expect("registered lint rule"),
+                finding.rule,
                 finding.span,
-                message.to_owned(),
-                None,
+                finding.message.to_owned(),
+                finding.suggestion,
             );
         }
     }
@@ -448,20 +449,178 @@ fn lint_diagnostic(
 }
 
 struct Finding {
-    id: &'static str,
+    rule: &'static Rule,
     span: Span,
+    message: &'static str,
+    suggestion: Option<&'static str>,
+}
+
+impl Finding {
+    fn new(rule: &'static Rule, span: Span, message: &'static str) -> Self {
+        Self {
+            rule,
+            span,
+            message,
+            suggestion: None,
+        }
+    }
+}
+
+enum ValueOrigin {
+    ClassicalLiteral,
+    ClassicalUnitCall,
+    MeasureZ,
+    Discard,
+}
+
+fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
+    match (left, right) {
+        (ExprKind::Name(left), ExprKind::Name(right)) => left.text == right.text,
+        (ExprKind::Bit(left), ExprKind::Bit(right)) => left == right,
+        (ExprKind::Unit, ExprKind::Unit) => true,
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BindingKind {
+    Static,
+    Value,
 }
 
 #[derive(Default)]
-struct Visitor {
+struct Visitor<'a> {
     names: BTreeSet<String>,
-    binders: BTreeSet<String>,
-    qualified_calls: Vec<Ident>,
+    active_binders: BTreeMap<&'a str, BindingKind>,
+    binding_undo: Vec<(&'a str, Option<BindingKind>)>,
+    qualified_calls: Vec<&'a Ident>,
+    bare_observation_primitives: BTreeSet<&'static str>,
+    classical_unit_calls: BTreeSet<&'a str>,
     findings: Vec<Finding>,
 }
 
-impl Visitor {
-    fn coherent_arm(&mut self, arm: &CoherentArm) {
+impl<'a> Visitor<'a> {
+    fn for_checked_module(module: &'a SourceModule) -> Self {
+        // The fixed Qleisli prelude cannot export language primitive spellings.
+        let bare_observation_primitives = ["measure_z", "discard"]
+            .into_iter()
+            .filter(|name| {
+                !module.imports.contains_key(*name)
+                    && !module.ast.decls.iter().any(|decl| decl.name.text == *name)
+                    && !module
+                        .ast
+                        .type_decls
+                        .iter()
+                        .any(|decl| decl.name.text == *name)
+            })
+            .collect();
+        let classical_unit_calls = module
+            .ast
+            .decls
+            .iter()
+            .filter(|decl| {
+                decl.kind == FnKind::Classical
+                    && decl.params.is_empty()
+                    && decl.static_params.is_empty()
+                    && decl.return_type.kind == TypeKind::Unit
+            })
+            .map(|decl| decl.name.text.as_str())
+            .collect();
+        Self {
+            bare_observation_primitives,
+            classical_unit_calls,
+            ..Self::default()
+        }
+    }
+
+    fn value_origin(&self, value: &Expr) -> Option<ValueOrigin> {
+        match &value.kind {
+            ExprKind::Bit(_) | ExprKind::Unit => Some(ValueOrigin::ClassicalLiteral),
+            ExprKind::Call {
+                callee,
+                args,
+                static_args,
+            } if static_args.is_empty() => {
+                let name = callee.text.as_str();
+                if self.active_binders.contains_key(name) {
+                    return None;
+                }
+                if args.is_empty() && self.classical_unit_calls.contains(name) {
+                    return Some(ValueOrigin::ClassicalUnitCall);
+                }
+                if args.len() == 1 && self.bare_observation_primitives.contains(name) {
+                    return match name {
+                        "measure_z" => Some(ValueOrigin::MeasureZ),
+                        "discard" => Some(ValueOrigin::Discard),
+                        _ => None,
+                    };
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn ownership_binding(&self, pattern: &Pattern, value: &Expr, span: Span) -> Option<Finding> {
+        let (rule, message, suggestion) = match (&pattern.kind, self.value_origin(value)?) {
+            (
+                PatternKind::Wildcard,
+                ValueOrigin::ClassicalLiteral | ValueOrigin::ClassicalUnitCall,
+            ) => (
+                &LET_UNDERSCORE_UNTYPED,
+                "This wildcard ignores a classical value. A wildcard cannot dispose of a quantum owner.",
+                Some("Confirm that the classical result is intentionally unused."),
+            ),
+            (PatternKind::Wildcard, ValueOrigin::MeasureZ) => (
+                &LET_UNDERSCORE_UNTYPED,
+                "This wildcard ignores the classical Bit outcome. The measure_z call consumes the quantum owner.",
+                Some(
+                    "Keep the measurement and its evaluation order. Review whether the classical outcome should be used.",
+                ),
+            ),
+            (PatternKind::Wildcard, ValueOrigin::Discard) => (
+                &LET_UNDERSCORE_UNTYPED,
+                "This wildcard ignores the classical Unit result. The discard call consumes the quantum owner.",
+                Some(
+                    "Keep the explicit discard and its evaluation order. Review whether the classical result needs a binding.",
+                ),
+            ),
+            (PatternKind::Name(_), ValueOrigin::ClassicalUnitCall) => (
+                &LET_UNIT_VALUE,
+                "This name binds the classical Unit returned by a classical call. No quantum owner crosses this call.",
+                None,
+            ),
+            (PatternKind::Name(_), ValueOrigin::Discard) => (
+                &LET_UNIT_VALUE,
+                "This name binds the classical Unit result. The discard call consumes the quantum owner.",
+                Some(
+                    "Keep the explicit discard and its evaluation order. Review whether the classical Unit result needs a name.",
+                ),
+            ),
+            _ => return None,
+        };
+        Some(Finding {
+            rule,
+            span,
+            message,
+            suggestion,
+        })
+    }
+
+    fn unit_argument(&self, argument: &Expr) -> Option<Finding> {
+        let message = match self.value_origin(argument)? {
+            ValueOrigin::ClassicalUnitCall => {
+                "This argument passes the classical Unit returned by a classical call."
+            }
+            ValueOrigin::Discard => {
+                "The discard call consumes the quantum owner. Its classical Unit result is passed to the callee."
+            }
+            _ => return None,
+        };
+        Some(Finding::new(&UNIT_ARG, argument.span, message))
+    }
+
+    fn coherent_arm(&mut self, arm: &'a CoherentArm) {
         match arm {
             CoherentArm::Operation(operation) => self.static_op(operation),
             CoherentArm::Block(block) => self.block(block),
@@ -472,19 +631,42 @@ impl Visitor {
         self.names.insert(name.text.clone());
     }
 
-    fn binder(&mut self, name: &Ident) {
+    fn binder(&mut self, name: &'a Ident, kind: BindingKind) {
+        // Binder names still count as possible uses for unused_import.
         self.name(name);
-        self.binders.insert(name.text.clone());
+        let name = name.text.as_str();
+        let previous = self.active_binders.insert(name, kind);
+        self.binding_undo.push((name, previous));
     }
 
-    fn call(&mut self, callee: &Ident) {
-        self.name(callee);
-        if callee.text.contains("::") {
-            self.qualified_calls.push(callee.clone());
+    fn restore_binders(&mut self, checkpoint: usize) {
+        for (name, previous) in self.binding_undo.drain(checkpoint..).rev() {
+            if let Some(previous) = previous {
+                self.active_binders.insert(name, previous);
+            } else {
+                self.active_binders.remove(name);
+            }
         }
     }
 
-    fn module(&mut self, module: &Module) {
+    fn scoped(&mut self, visit: impl FnOnce(&mut Self)) {
+        let checkpoint = self.binding_undo.len();
+        visit(self);
+        self.restore_binders(checkpoint);
+    }
+
+    fn call(&mut self, callee: &'a Ident) {
+        self.name(callee);
+        if callee
+            .text
+            .rsplit_once("::")
+            .is_some_and(|(_, short)| !self.active_binders.contains_key(short))
+        {
+            self.qualified_calls.push(callee);
+        }
+    }
+
+    fn module(&mut self, module: &'a Module) {
         for decl in &module.type_decls {
             if let TypeDeclKind::Record { fields } = &decl.kind {
                 for field in fields {
@@ -497,11 +679,13 @@ impl Visitor {
         }
     }
 
-    fn decl(&mut self, decl: &Decl) {
-        self.binders.insert(decl.name.text.clone());
-        // Binder names deliberately count as possible use under shadowing.
+    fn decl(&mut self, decl: &'a Decl) {
+        let checkpoint = self.binding_undo.len();
+        // Static parameters are visible in all parameter annotations.
         for parameter in &decl.static_params {
-            self.binder(&parameter.name);
+            self.binder(&parameter.name, BindingKind::Static);
+        }
+        for parameter in &decl.static_params {
             match &parameter.kind {
                 StaticParamKind::Natural | StaticParamKind::Basis => {}
                 StaticParamKind::Operation {
@@ -526,8 +710,8 @@ impl Visitor {
             }
         }
         for parameter in &decl.params {
-            self.pattern(&parameter.pattern);
             self.ty(&parameter.ty);
+            self.pattern(&parameter.pattern);
         }
         if let Some(domain) = &decl.meaning_domain {
             self.ty(domain);
@@ -549,9 +733,10 @@ impl Visitor {
             FnBody::Basis(expression) => self.basis(expression),
             FnBody::Quantum(block) => self.block(block),
         }
+        self.restore_binders(checkpoint);
     }
 
-    fn ty(&mut self, ty: &Type) {
+    fn ty(&mut self, ty: &'a Type) {
         match &ty.kind {
             TypeKind::Unit | TypeKind::Bit => {}
             TypeKind::Bits(size) => self.natural(size),
@@ -565,14 +750,14 @@ impl Visitor {
         }
     }
 
-    fn natural(&mut self, natural: &Natural) {
+    fn natural(&mut self, natural: &'a Natural) {
         match &natural.kind {
             NatKind::Number(_) => {}
             NatKind::Name(name) => {
                 self.names.insert(name.clone());
             }
             NatKind::Call { callee, arguments } => {
-                self.name(callee);
+                self.call(callee);
                 for argument in arguments {
                     self.natural(argument);
                 }
@@ -584,14 +769,14 @@ impl Visitor {
         }
     }
 
-    fn predicate(&mut self, predicate: &Predicate) {
+    fn predicate(&mut self, predicate: &'a Predicate) {
         self.natural(&predicate.left);
         self.natural(&predicate.right);
     }
 
-    fn pattern(&mut self, pattern: &Pattern) {
+    fn pattern(&mut self, pattern: &'a Pattern) {
         match &pattern.kind {
-            PatternKind::Name(name) => self.binder(name),
+            PatternKind::Name(name) => self.binder(name, BindingKind::Value),
             PatternKind::Wildcard => {}
             PatternKind::Tuple(items) => {
                 for item in items {
@@ -601,16 +786,46 @@ impl Visitor {
         }
     }
 
-    fn block(&mut self, block: &Block) {
+    fn block(&mut self, block: &'a Block) {
+        if let (Some(last), ExprKind::Name(result)) = (block.statements.last(), &block.result.kind)
+        {
+            if matches!(&last.kind, StmtKind::Let { pattern, .. }
+                if matches!(&pattern.kind, PatternKind::Name(name) if name.text == result.text))
+            {
+                self.findings.push(Finding::new(
+                    &LET_AND_RETURN,
+                    result.span,
+                    "The block returns its last local binding directly.",
+                ));
+            }
+        }
+        let checkpoint = self.binding_undo.len();
         for statement in &block.statements {
             match &statement.kind {
                 StmtKind::StaticLet { name, value } => {
-                    self.binder(name);
                     self.natural(value);
+                    self.binder(name, BindingKind::Static);
                 }
-                StmtKind::Let { pattern, value } | StmtKind::MutableLet { pattern, value, .. } => {
-                    self.pattern(pattern);
+                StmtKind::Let { pattern, value } => {
+                    let ownership = self.ownership_binding(pattern, value, statement.span);
+                    self.findings.extend(ownership);
+                    if matches!((&pattern.kind, &value.kind),
+                        (PatternKind::Name(name), ExprKind::Name(initializer))
+                        if name.text == initializer.text
+                            && self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value))
+                    {
+                        self.findings.push(Finding::new(
+                            &REDUNDANT_LOCALS,
+                            statement.span,
+                            "This binding reuses an existing local with the same name.",
+                        ));
+                    }
                     self.expr(value);
+                    self.pattern(pattern);
+                }
+                StmtKind::MutableLet { pattern, value, .. } => {
+                    self.expr(value);
+                    self.pattern(pattern);
                 }
                 StmtKind::Assign { target, value } => {
                     self.name(target);
@@ -620,9 +835,10 @@ impl Visitor {
             }
         }
         self.expr(&block.result);
+        self.restore_binders(checkpoint);
     }
 
-    fn basis(&mut self, expression: &BasisExpr) {
+    fn basis(&mut self, expression: &'a BasisExpr) {
         match &expression.kind {
             BasisExprKind::Match(selection) => {
                 self.basis(&selection.scrutinee);
@@ -656,21 +872,36 @@ impl Visitor {
             }
             BasisExprKind::Not(inner) => {
                 if matches!(inner.kind, BasisExprKind::Not(_)) {
-                    self.findings.push(Finding {
-                        id: DOUBLE_NEGATION.id,
-                        span: expression.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &DOUBLE_NEGATION,
+                        expression.span,
+                        "Negating a Bit twice is redundant.",
+                    ));
                 }
                 self.basis(inner);
             }
             BasisExprKind::Xor(a, b) | BasisExprKind::And(a, b) => {
+                let same = match (&a.kind, &b.kind) {
+                    (BasisExprKind::Name(left), BasisExprKind::Name(right)) => {
+                        left.text == right.text
+                    }
+                    (BasisExprKind::Bit(left), BasisExprKind::Bit(right)) => left == right,
+                    _ => false,
+                };
+                if same {
+                    self.findings.push(Finding::new(
+                        &EQ_OP,
+                        expression.span,
+                        "This Bit operation has the same operand on both sides.",
+                    ));
+                }
                 self.basis(a);
                 self.basis(b);
             }
         }
     }
 
-    fn static_op(&mut self, operation: &StaticOp) {
+    fn static_op(&mut self, operation: &'a StaticOp) {
         match &operation.kind {
             StaticOpKind::Name(name) => self.name(name),
             StaticOpKind::Type(ty) => self.ty(ty),
@@ -690,10 +921,11 @@ impl Visitor {
             }
             StaticOpKind::Inverse(inner) => {
                 if matches!(inner.kind, StaticOpKind::Inverse(_)) {
-                    self.findings.push(Finding {
-                        id: DOUBLE_INVERSE.id,
-                        span: operation.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &DOUBLE_INVERSE,
+                        operation.span,
+                        "Taking the inverse twice is redundant.",
+                    ));
                 }
                 self.static_op(inner);
             }
@@ -701,10 +933,11 @@ impl Visitor {
             StaticOpKind::Repeat(count, inner) => {
                 // Preserve the literal-one rule; do not evaluate natural formulas.
                 if matches!(count, Count::Natural(natural) if natural.kind == NatKind::Number(1)) {
-                    self.findings.push(Finding {
-                        id: REDUNDANT_REPEAT_ONE.id,
-                        span: operation.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &REDUNDANT_REPEAT_ONE,
+                        operation.span,
+                        "Repeating an operation once is redundant.",
+                    ));
                 }
                 match count {
                     Count::Natural(natural) | Count::Power(natural) => self.natural(natural),
@@ -720,7 +953,7 @@ impl Visitor {
         }
     }
 
-    fn expr(&mut self, expression: &Expr) {
+    fn expr(&mut self, expression: &'a Expr) {
         match &expression.kind {
             ExprKind::Match(selection) => {
                 self.expr(&selection.scrutinee);
@@ -738,10 +971,12 @@ impl Visitor {
             }
             ExprKind::Field { receiver, .. } => self.expr(receiver),
             ExprKind::UnsupportedClosure(closure) => {
-                for parameter in &closure.parameters {
-                    self.pattern(parameter);
-                }
-                self.block(&closure.body);
+                self.scoped(|visitor| {
+                    for parameter in &closure.parameters {
+                        visitor.pattern(parameter);
+                    }
+                    visitor.block(&closure.body);
+                });
             }
             ExprKind::AccessCall {
                 callee,
@@ -784,10 +1019,11 @@ impl Visitor {
                 input,
             } => {
                 if *count == 1 {
-                    self.findings.push(Finding {
-                        id: REDUNDANT_REPEAT_ONE.id,
-                        span: expression.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &REDUNDANT_REPEAT_ONE,
+                        expression.span,
+                        "Repeating an operation once is redundant.",
+                    ));
                 }
                 self.name(function);
                 self.expr(input);
@@ -837,12 +1073,14 @@ impl Visitor {
                 body,
                 ..
             } => {
-                self.binder(index);
                 self.natural(start);
                 self.natural(end);
-                self.pattern(carry);
                 self.expr(initial);
-                self.block(body);
+                self.scoped(|visitor| {
+                    visitor.binder(index, BindingKind::Static);
+                    visitor.pattern(carry);
+                    visitor.block(body);
+                });
             }
             ExprKind::Name(name) => self.name(name),
             ExprKind::Bit(_) | ExprKind::Unit => {}
@@ -853,14 +1091,22 @@ impl Visitor {
             }
             ExprKind::Not(inner) => {
                 if matches!(inner.kind, ExprKind::Not(_)) {
-                    self.findings.push(Finding {
-                        id: DOUBLE_NEGATION.id,
-                        span: expression.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &DOUBLE_NEGATION,
+                        expression.span,
+                        "Negating a Bit twice is redundant.",
+                    ));
                 }
                 self.expr(inner);
             }
             ExprKind::And(a, b) | ExprKind::Xor(a, b) => {
+                if same_simple_result(&a.kind, &b.kind) {
+                    self.findings.push(Finding::new(
+                        &EQ_OP,
+                        expression.span,
+                        "This Bit operation has the same operand on both sides.",
+                    ));
+                }
                 self.expr(a);
                 self.expr(b);
             }
@@ -874,6 +1120,8 @@ impl Visitor {
                     self.static_op(arg);
                 }
                 for arg in args {
+                    let unit_argument = self.unit_argument(arg);
+                    self.findings.extend(unit_argument);
                     self.expr(arg);
                 }
             }
@@ -882,15 +1130,35 @@ impl Visitor {
                 then_branch,
                 else_branch,
             } => {
+                if matches!(condition.kind, ExprKind::Not(_)) {
+                    self.findings.push(Finding::new(
+                        &IF_NOT_ELSE,
+                        expression.span,
+                        "The conditional starts with a negated Bit.",
+                    ));
+                }
                 if then_branch.statements.is_empty()
                     && else_branch.statements.is_empty()
                     && matches!((&then_branch.result.kind, &else_branch.result.kind),
                         (ExprKind::Bit(first), ExprKind::Bit(second)) if first != second)
                 {
-                    self.findings.push(Finding {
-                        id: NEEDLESS_BOOL.id,
-                        span: expression.span,
-                    });
+                    self.findings.push(Finding::new(
+                        &NEEDLESS_BOOL,
+                        expression.span,
+                        "The conditional branches produce opposite literal Bits.",
+                    ));
+                }
+                if then_branch.statements.is_empty()
+                    && else_branch.statements.is_empty()
+                    && !then_branch.implicit_result
+                    && !else_branch.implicit_result
+                    && same_simple_result(&then_branch.result.kind, &else_branch.result.kind)
+                {
+                    self.findings.push(Finding::new(
+                        &IF_SAME_THEN_ELSE,
+                        expression.span,
+                        "The conditional branches return the same simple result.",
+                    ));
                 }
                 self.expr(condition);
                 self.block(then_branch);
@@ -901,19 +1169,31 @@ impl Visitor {
                 input,
                 basis,
             } => {
-                self.pattern(binder);
                 self.expr(input);
-                self.basis(basis);
+                self.scoped(|visitor| {
+                    // A coherent basis body inherits static names only.
+                    visitor.active_binders.retain(|&name, kind| {
+                        if *kind == BindingKind::Static {
+                            return true;
+                        }
+                        visitor.binding_undo.push((name, Some(*kind)));
+                        false
+                    });
+                    visitor.pattern(binder);
+                    visitor.basis(basis);
+                });
             }
             ExprKind::Workspace(scope) => {
                 self.expr(&scope.data);
                 if let Some(dirty) = &scope.dirty {
                     self.expr(dirty);
                 }
-                self.binder(&scope.logical);
-                self.binder(&scope.data_binder);
-                self.binder(&scope.scratch_binder);
-                self.block(&scope.body);
+                self.name(&scope.logical);
+                self.scoped(|visitor| {
+                    visitor.binder(&scope.data_binder, BindingKind::Value);
+                    visitor.binder(&scope.scratch_binder, BindingKind::Value);
+                    visitor.block(&scope.body);
+                });
             }
             ExprKind::WithComputed {
                 source,
@@ -927,8 +1207,10 @@ impl Visitor {
                 for argument in static_args {
                     self.static_op(argument);
                 }
-                self.binder(binder);
-                self.block(body);
+                self.scoped(|visitor| {
+                    visitor.binder(binder, BindingKind::Value);
+                    visitor.block(body);
+                });
             }
             ExprKind::CertifiedComputed {
                 source,
@@ -944,10 +1226,12 @@ impl Visitor {
                 for argument in static_args {
                     self.static_op(argument);
                 }
-                self.binder(logical);
-                self.binder(data_binder);
-                self.binder(ancilla_binder);
-                self.block(body);
+                self.name(logical);
+                self.scoped(|visitor| {
+                    visitor.binder(data_binder, BindingKind::Value);
+                    visitor.binder(ancilla_binder, BindingKind::Value);
+                    visitor.block(body);
+                });
             }
         }
     }
@@ -1058,7 +1342,12 @@ fn runtime_value() -> Unit {
         let findings: Vec<_> = visitor
             .findings
             .iter()
-            .map(|finding| (finding.id, &source[finding.span.start..finding.span.end]))
+            .map(|finding| {
+                (
+                    finding.rule.id,
+                    &source[finding.span.start..finding.span.end],
+                )
+            })
             .collect();
         assert_eq!(findings, [(REDUNDANT_REPEAT_ONE.id, "power(operation, 1)")]);
     }
@@ -1115,7 +1404,7 @@ fn ordinals() -> Unit { qmatch(ordinal_selector, ordinal_target) { 3 => d, 0 => 
             assert!(!visitor.names.contains(label));
         }
         assert_eq!(visitor.findings.len(), 1);
-        assert_eq!(visitor.findings[0].id, REDUNDANT_REPEAT_ONE.id);
+        assert_eq!(visitor.findings[0].rule.id, REDUNDANT_REPEAT_ONE.id);
         assert_eq!(
             &source[visitor.findings[0].span.start..visitor.findings[0].span.end],
             "power(target_op, 1)"
@@ -1171,7 +1460,12 @@ fn expressions(q: Q<Bit>) -> Q<Bit> {
         let findings: Vec<_> = visitor
             .findings
             .iter()
-            .map(|finding| (finding.id, &source[finding.span.start..finding.span.end]))
+            .map(|finding| {
+                (
+                    finding.rule.id,
+                    &source[finding.span.start..finding.span.end],
+                )
+            })
             .collect();
         assert_eq!(
             findings,

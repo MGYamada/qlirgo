@@ -17,7 +17,7 @@ from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, QRATE_VERSION, TOOL
 
 
 ROOT = Path(__file__).resolve().parent.parent
-STABLE_PREDECESSOR = "0.2.1"
+STABLE_PREDECESSOR = "0.2.2"
 BETA_VERSION = "0.2.0-beta"
 
 

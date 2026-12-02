@@ -33,6 +33,43 @@ fn lint(files: &[(&str, &str)], deny: bool) -> Report {
     qlinties::run(&args)
 }
 
+fn lint_with_policy(files: &[(&str, &str)], policy: &str) -> Report {
+    let root = root(files);
+    let config = root.path().join("lint.json");
+    fs::write(&config, policy).unwrap();
+    qlinties::run(&[
+        root.path().as_os_str().to_owned(),
+        OsString::from("--lint-config"),
+        config.into_os_string(),
+    ])
+}
+
+fn assert_denied_qualified_calls(files: &[(&str, &str)], expected: &[(usize, &str)]) {
+    let report = lint_with_policy(
+        files,
+        r#"{"version":1,"settings":[{"kind":"rule","id":"absolute_paths","level":"deny"}]}"#,
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let calls = report
+        .envelope
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.id == "absolute_paths")
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "error");
+            let location = diagnostic.primary.as_ref().unwrap();
+            let (file, source) = files[0];
+            assert_eq!(location.path, file);
+            (location.line, &source[location.start..location.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(calls, expected);
+}
+
 fn warnings(report: &Report) -> &[Diagnostic] {
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
     assert_eq!(report.envelope.outcome, "ok");
@@ -48,6 +85,238 @@ fn warnings(report: &Report) -> &[Diagnostic] {
         );
     }
     &report.envelope.diagnostics
+}
+
+#[test]
+fn representative_clippy_rules_bind_supported_shapes_and_spans() {
+    let source = r#"fn same(b:Bit,x:Bit)->Bit{if b {x} else {x}}
+fn different(b:Bit,x:Bit)->Bit{if b {x} else {0}}
+fn with_statements(b:Bit,x:Bit)->Bit{if b {let y=x;y} else {let y=x;y}}
+fn same_literal(b:Bit)->Bit{if b {1} else {1}}
+fn repeated_runtime(x:Bit)->Bit{x xor x}
+classical fn repeated_basis(x:Bit)->Bit{x and x}
+classical fn literal_bits()->Bit{1 xor 1}
+classical fn distinct(x:Bit,y:Bit)->Bit{x and y}
+fn rebind(x:Bit)->Bit{let x=x; not x}
+fn changed(x:Bit)->Bit{let x=not x; not x}
+"#;
+    let files = [("controls.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+          {"kind":"rule","id":"eq_op","level":"deny"},
+          {"kind":"rule","id":"if_same_then_else","level":"deny"},
+          {"kind":"rule","id":"redundant_locals","level":"deny"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let findings: Vec<_> = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "error");
+            let location = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(location.path, "controls.qli");
+            (
+                diagnostic.id.as_str(),
+                location.line,
+                &source[location.start..location.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        findings,
+        [
+            ("if_same_then_else", 1, "if b {x} else {x}"),
+            ("if_same_then_else", 4, "if b {1} else {1}"),
+            ("eq_op", 5, "x xor x"),
+            ("eq_op", 6, "x and x"),
+            ("eq_op", 7, "1 xor 1"),
+            ("redundant_locals", 9, "let x=x;"),
+        ]
+    );
+}
+
+const OWNERSHIP_POLICY: &str = r#"{"version":1,"settings":[
+    {"kind":"group","id":"resource","level":"warn"}
+]}"#;
+
+#[test]
+fn ownership_lints_distinguish_classical_results_and_explicit_quantum_consumption() {
+    let source = r#"fn ignored_literal()->Bit{let _=0;1}
+classical fn classical_unit()->Unit{()}
+fn named_unit()->Unit{let receipt=classical_unit();receipt}
+observe fn ignored_measurement(q:Q<Bit>)->Bit{let _=measure_z(q);1}
+observe fn named_discard(q:Q<Bit>)->Unit{let receipt=discard(q);receipt}
+observe fn ignored_discard(q:Q<Bit>)->Bit{let _=discard(q);1}
+unitary fn zero_width_owner(q:Q<Unit>)->Q<Unit>{let owner=q;owner}
+observe fn keep_measurement(q:Q<Bit>)->Bit{let bit=measure_z(q);bit}
+fn explicit_unit()->Unit{let marker=();marker}
+"#;
+    let files = [
+        ("controls.qli", source),
+        (
+            "helpers.qli",
+            "pub fn measure_z(b:Bit)->Bit{b} pub fn discard(b:Bit)->Bit{b}",
+        ),
+        (
+            "imported.qli",
+            "use helpers::{measure_z,discard}; fn shadowed()->Bit{let _=measure_z(0);let named=discard(0);named}",
+        ),
+        (
+            "local.qli",
+            "fn measure_z(b:Bit)->Bit{b} fn discard(b:Bit)->Bit{b} fn shadowed()->Bit{let _=measure_z(0);let named=discard(0);named}",
+        ),
+    ];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(&files, OWNERSHIP_POLICY);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let findings = &report.envelope.diagnostics;
+    assert_eq!(findings.len(), 5, "{findings:?}");
+    for (diagnostic, (id, text, message)) in findings.iter().zip([
+        (
+            "let_underscore_untyped",
+            "let _=0;",
+            "ignores a classical value",
+        ),
+        (
+            "let_unit_value",
+            "let receipt=classical_unit();",
+            "classical Unit returned by a classical call",
+        ),
+        (
+            "let_underscore_untyped",
+            "let _=measure_z(q);",
+            "classical Bit outcome",
+        ),
+        (
+            "let_unit_value",
+            "let receipt=discard(q);",
+            "The discard call consumes the quantum owner",
+        ),
+        (
+            "let_underscore_untyped",
+            "let _=discard(q);",
+            "The discard call consumes the quantum owner",
+        ),
+    ]) {
+        assert_eq!(diagnostic.id, id);
+        assert_eq!(diagnostic.severity, "warning");
+        let location = diagnostic.primary.as_ref().unwrap();
+        assert_eq!(location.path, "controls.qli");
+        assert_eq!(&source[location.start..location.end], text);
+        assert!(diagnostic.message.contains(message), "{diagnostic:?}");
+    }
+    assert!(
+        findings[2]
+            .message
+            .contains("The measure_z call consumes the quantum owner")
+    );
+    for finding in &findings[2..] {
+        assert!(
+            finding
+                .suggestion
+                .as_ref()
+                .unwrap()
+                .contains("its evaluation order")
+        );
+    }
+}
+
+#[test]
+fn ownership_lints_leave_wildcards_on_live_quantum_owners_to_the_checker() {
+    for basis in ["Bit", "Unit"] {
+        let source = format!("unitary fn bad(q:Q<{basis}>)->Unit{{let _=q;()}}");
+        let report = lint_with_policy(&[("bad.qli", &source)], OWNERSHIP_POLICY);
+        assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+        assert_eq!(
+            report.envelope.result.as_ref().unwrap()["qleisli_check"]["reason"],
+            "compiler_error"
+        );
+        assert_eq!(report.envelope.diagnostics.len(), 1);
+        let diagnostic = &report.envelope.diagnostics[0];
+        assert_eq!(diagnostic.category, "compiler");
+        assert_eq!(diagnostic.id, "ownership");
+    }
+}
+
+#[test]
+fn unit_arg_preserves_the_ownership_boundary_and_argument_order() {
+    let source = r#"classical fn receipt()->Unit{()}
+fn sink(_:Unit)->Bit{1}
+fn pair(_:Unit,_:Unit)->Bit{0}
+fn from_classical()->Bit{sink(receipt())}
+observe fn from_discard(q:Q<Bit>)->Bit{sink(discard(q))}
+observe fn from_two(q:Q<Bit>,r:Q<Bit>)->Bit{pair(discard(q),discard(r))}
+fn literal()->Bit{sink(())}
+fn pass_owner(q:Q<Unit>)->Q<Unit>{q}
+unitary fn zero_width(q:Q<Unit>)->Q<Unit>{pass_owner(q)}
+fn bit_sink(bit:Bit)->Bit{bit}
+observe fn from_bit(q:Q<Bit>)->Bit{bit_sink(measure_z(q))}
+"#;
+    let files = [
+        ("controls.qli", source),
+        ("helpers.qli", "pub fn discard(b:Bit)->Unit{()}"),
+        (
+            "imported.qli",
+            "use helpers::discard; fn sink(_:Unit)->Bit{1} fn shadowed()->Bit{sink(discard(0))}",
+        ),
+        (
+            "local.qli",
+            "fn discard(b:Bit)->Unit{()} fn sink(_:Unit)->Bit{1} fn shadowed()->Bit{sink(discard(0))}",
+        ),
+    ];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[{"kind":"rule","id":"unit_arg","level":"deny"}]}"#,
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let diagnostics = &report.envelope.diagnostics;
+    assert_eq!(diagnostics.len(), 4, "{diagnostics:?}");
+    for (index, (diagnostic, (line, argument))) in diagnostics
+        .iter()
+        .zip([
+            (4, "receipt()"),
+            (5, "discard(q)"),
+            (6, "discard(q)"),
+            (6, "discard(r)"),
+        ])
+        .enumerate()
+    {
+        assert_eq!(diagnostic.id, "unit_arg");
+        assert_eq!(diagnostic.severity, "error");
+        let location = diagnostic.primary.as_ref().unwrap();
+        assert_eq!(location.path, "controls.qli");
+        assert_eq!(location.line, line);
+        assert_eq!(&source[location.start..location.end], argument);
+        assert!(diagnostic.message.contains("classical Unit"));
+        assert_eq!(
+            diagnostic.message.contains("consumes the quantum owner"),
+            index != 0,
+        );
+        assert!(
+            diagnostic
+                .suggestion
+                .as_ref()
+                .unwrap()
+                .contains("its evaluation order")
+        );
+    }
 }
 
 #[test]
@@ -71,21 +340,13 @@ fn qualified_calls_and_unused_imports_give_compatible_advice() {
         Some("Remove the unused import.")
     );
 
-    let root = root(inputs);
-    let config = root.path().join("lint.json");
-    fs::write(
-        &config,
+    let report = lint_with_policy(
+        inputs,
         r#"{"version":1,"settings":[
         {"kind":"rule","id":"absolute_paths","level":"warn"},
         {"kind":"rule","id":"unused_import","level":"deny"}
     ]}"#,
-    )
-    .unwrap();
-    let report = qlinties::run(&[
-        root.path().as_os_str().to_owned(),
-        OsString::from("--lint-config"),
-        config.into_os_string(),
-    ]);
+    );
     assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
     let [unused, qualified] = report.envelope.diagnostics.as_slice() else {
         panic!(
@@ -108,6 +369,54 @@ fn qualified_calls_and_unused_imports_give_compatible_advice() {
     assert_eq!(
         qualified.suggestion.as_deref(),
         Some("Consider using the imported name at this call.")
+    );
+}
+
+#[test]
+fn absolute_paths_recognizes_the_imported_reexport_path() {
+    let client = "use facade::flip;\n\
+        unitary fn same(q:Q<Bit>)->Q<Bit>{facade::flip(q)}\n\
+        unitary fn different(q:Q<Bit>)->Q<Bit>{other::flip(q)}";
+    assert_denied_qualified_calls(
+        &[
+            ("client.qli", client),
+            ("gates.qli", "pub unitary fn flip(q:Q<Bit>)->Q<Bit>{h(q)}"),
+            ("facade.qli", "pub use gates::flip;"),
+            ("other.qli", "pub use gates::flip;"),
+        ],
+        &[(2, "facade::flip")],
+    );
+}
+
+#[test]
+fn absolute_paths_checks_static_natural_calls() {
+    assert_denied_qualified_calls(
+        &[
+            ("client.qli", "use sizes::size;\nstatic fn get()->Nat{sizes::size()}"),
+            ("sizes.qli", "pub static fn size()->Nat{1}"),
+        ],
+        &[(2, "sizes::size")],
+    );
+}
+
+#[test]
+fn absolute_paths_checks_shadowing_at_each_call_site() {
+    let client = "use gates::flip;\n\
+        fn call(b:Bit)->Bit{gates::flip(b)}\n\
+        fn shadow(flip:Bit)->Bit{gates::flip(flip)}\n\
+        fn scoped(b:Bit)->Bit{\n\
+            let result = if b {\n\
+                let flip = gates::flip(b);\n\
+                gates::flip(flip)\n\
+            } else { gates::flip(b) };\n\
+            gates::flip(result)\n\
+        }";
+    assert_denied_qualified_calls(
+        &[
+            ("client.qli", client),
+            ("gates.qli", "pub classical fn flip(b:Bit)->Bit{not b}"),
+        ],
+        &[(2, "gates::flip"), (6, "gates::flip"), (8, "gates::flip"), (9, "gates::flip")],
     );
 }
 
@@ -202,7 +511,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 2);
+    assert_eq!(result["catalog_version"], 3);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -221,15 +530,39 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(
         ids,
         [
-            "absolute_paths", "double_inverse", "double_negation",
-            "needless_bool", "redundant_repeat_one", "unused_import",
+            "absolute_paths",
+            "double_inverse",
+            "double_negation",
+            "eq_op",
+            "if_not_else",
+            "if_same_then_else",
+            "let_and_return",
+            "let_underscore_untyped",
+            "let_unit_value",
+            "needless_bool",
+            "redundant_locals",
+            "redundant_repeat_one",
+            "unit_arg",
+            "unused_import",
         ]
     );
     for rule in rules {
         assert!(groups.contains(&rule["group"].as_str().unwrap()));
         assert_eq!(rule["promotion"], "advisory");
-        let default = if ["absolute_paths", "double_negation", "needless_bool"]
-            .contains(&rule["id"].as_str().unwrap())
+        let default = if [
+            "absolute_paths",
+            "double_negation",
+            "eq_op",
+            "if_not_else",
+            "if_same_then_else",
+            "let_and_return",
+            "let_underscore_untyped",
+            "let_unit_value",
+            "needless_bool",
+            "redundant_locals",
+            "unit_arg",
+        ]
+        .contains(&rule["id"].as_str().unwrap())
         {
             "allow"
         } else {
@@ -276,7 +609,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 2);
+        assert_eq!(result["catalog_version"], 3);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

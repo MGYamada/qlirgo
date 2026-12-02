@@ -29,6 +29,18 @@ class DocumentationExamples(unittest.TestCase):
         example, = examples_from("example.md", text.encode("utf-8"))
         self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\r\n"),))
 
+    def test_longer_closing_fence_leaves_the_next_check_example_separate(self):
+        check = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
+            '"expect":"illustrative"', '"expect":"check"').replace(
+            "supplied_operation(q)", "not a module {{{")
+        for closing_fence in ("````", "  ``` \t"):
+            with self.subTest(closing_fence=closing_fence):
+                text = EXAMPLE.removesuffix("```\n") + closing_fence + "\n\n" + check
+                fragment, required = examples_from("example.md", text.encode("utf-8"))
+                self.assertEqual(fragment.files, (("sample.qli", b"supplied_operation(q)\n"),))
+                self.assertEqual((required.id, required.expectation), ("must-check", "check"))
+                self.assertEqual(required.files, (("sample.qli", b"not a module {{{\n"),))
+
     def test_unsupported_annotations_and_unsafe_paths_fail(self):
         for malformed in (EXAMPLE.replace("illustrative", "execute"), EXAMPLE.replace("sample.qli", "../sample.qli"),
                           EXAMPLE.replace('"edition":"2026",', ''), EXAMPLE.replace("```qli", "```sh"),

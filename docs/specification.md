@@ -263,7 +263,13 @@ Each rule begins at its catalog default. Global settings override defaults,
 module settings override global settings, and function settings override
 module settings. At each scope a rule setting overrides a group setting,
 independent of list order. `allow` suppresses a finding, `warn` emits a warning,
-and `deny` emits an error with category `lint` and fails the command. The final
+and `deny` and `forbid` emit errors with category `lint` and fail the command.
+An effective `forbid` at a broader scope retains its level for narrower
+selectors. A narrower `deny` or `forbid` preserves the prohibition. A narrower
+`allow` or `warn` conflicts with an inherited prohibition and fails policy
+validation with `invalid_lint_config`, even when the selector has no match.
+Validation compares each rule's effective settings after rule-over-group
+precedence and applies to the complete captured policy. The final
 `--deny-warnings` check fails on remaining warnings while retaining their
 warning severity. Neither setting changes ordinary compiler diagnostics. A
 compiler failure prevents lint evaluation.
@@ -289,23 +295,33 @@ The original three rules default to warning. Suggestions are prose.
 - double_inverse: static `adjoint(adjoint(op))`. Point to the complete outer operation constructor.
 - double_negation: two nested `not` expressions on `Bit`, in runtime or basis expressions. Point to the outer expression.
 - needless_bool: a runtime `if` whose two statement-free branches yield opposite literal `Bit` values. Point to the whole conditional.
-- absolute_paths: a module-qualified call where the checked import resolves to the same declaration and no local binder can shadow the short name. Point to the qualified callee. Equivalent paths through a differently spelled reexport are outside the rule's scope.
+- absolute_paths: a module-qualified runtime, basis, or static natural call where the checked import resolves to the same declaration and no binder at the call site shadows the short name. Point to the qualified callee. The original declaration path and the exact written import path, including a reexport, qualify.
+- eq_op: an `and` or `xor` Bit expression with the same name or literal Bit on both sides, in runtime or basis expressions. Point to the whole binary expression.
+- if_not_else: a runtime `if` with a leading `not` on its Bit condition. Point to the conditional and suggest reversing the branches and using the inner condition.
+- if_same_then_else: a runtime `if` whose two statement-free branches explicitly yield the same simple name, literal Bit, or unit value. Point to the conditional. The advisory asks to preserve evaluation of the condition.
+- let_and_return: a runtime block whose last statement is an ordinary `let` with a simple name pattern and whose result is that name. Point to the returned name. Tuple patterns, mutable bindings, and transformed results are outside this rule.
+- redundant_locals: an ordinary `let` that rebinds a visible runtime local to itself using a simple name pattern and a name initializer. Point to the whole statement.
+- let_underscore_untyped: an ordinary `let _ = ...` that ignores a literal Bit or Unit, the result of a supported local classical Unit call, or the result of the bare `measure_z` or `discard` primitive. Point to the whole statement. The diagnostic names the classical result and identifies any explicit consumption of a quantum owner by the primitive. The wildcard itself performs no quantum disposal.
+- let_unit_value: an ordinary named `let` whose initializer is a direct call to the bare `discard` primitive or to a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the whole statement. The diagnostic distinguishes binding a classical Unit value from explicitly consuming a quantum owner. It asks to preserve the quantum transition and its evaluation order.
+- unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 
-The three additional rules default to `allow` and can be enabled individually
-or by group. With no settings, lint diagnostics and exit behavior match v0.2.1.
+The eleven opt-in rules default to `allow` and can be enabled individually
+or by group. With no settings, lint diagnostics and exit behavior match v0.2.2.
 When both `unused_import` and `absolute_paths` are reported for the same
 import, both suggestions recommend using the import's short name in the
 reported calls. Their configured levels still apply independently.
 
 Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Syntax and all normal compiler checks apply before these advisory rules.
 
+The ownership-boundary lints use the captured module's declarations and resolved imports together with the lexical binding scope. A candidate bare primitive spelling must be unbound by both local and module names. Unsupported expression forms remain outside these rules. An attempt to ignore a live quantum owner, including `Q<Unit>`, is handled by ordinary compiler checking before any lint runs.
+
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (2), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (3), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
-The idiom group covers local conventions, import hygiene, and stdlib idioms; complexity covers unnecessary syntax; resource reserves a place for advisory resource-use observations and currently has no rules. A group never establishes Resource Safety. Promotion values are advisory (remains advisory, with no planned acceptance/theorem obligation), checker_candidate (may be retired when ordinary checking enforces the condition), and theorem_candidate (may be retired when a Qleisli theorem obligation covers it). Candidate status is a maintenance policy, not evidence or an acceptance condition. A future promotion must identify the covering checker diagnostic or theorem and its toolchain version in the catalog/release migration documentation before retiring a rule. This catalog has no such promotions yet.
+The idiom group covers local conventions, import hygiene, and stdlib idioms; complexity covers unnecessary syntax; resource covers advisory observations where ordinary values meet quantum ownership. A group never establishes Resource Safety. Promotion values are advisory (remains advisory, with no planned acceptance/theorem obligation), checker_candidate (may be retired when ordinary checking enforces the condition), and theorem_candidate (may be retired when a Qleisli theorem obligation covers it). Candidate status is a maintenance policy, not evidence or an acceptance condition. A future promotion must identify the covering checker diagnostic or theorem and its toolchain version in the catalog/release migration documentation before retiring a rule. This catalog has no such promotions yet.
 
 | Rule | Group | Promotion | Reason |
 | --- | --- | --- | --- |
@@ -314,7 +330,15 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | double_inverse | complexity | advisory | A shorter spelling is optional; nested inverses remain valid. |
 | absolute_paths | idiom | advisory | An existing import can provide a shorter local call. |
 | double_negation | complexity | advisory | Nested Bit negation can obscure the inner expression. |
+| eq_op | complexity | advisory | Equal Bit operands can indicate a repeated name or value. |
+| if_not_else | idiom | advisory | A positive Bit condition can make branch order easier to follow. |
+| if_same_then_else | complexity | advisory | Matching branch results can indicate a repeated branch. |
+| let_and_return | complexity | advisory | The initializer can appear directly as the block result. |
+| let_underscore_untyped | resource | advisory | A wildcard can ignore a classical result, while an explicit operation accounts for its quantum input. |
+| let_unit_value | resource | advisory | Binding a classical Unit and consuming a quantum owner are separate operations. |
 | needless_bool | complexity | advisory | Opposite literal branches can be expressed with the condition. |
+| redundant_locals | idiom | advisory | A local binding already supplies the same name. |
+| unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
 Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.
 

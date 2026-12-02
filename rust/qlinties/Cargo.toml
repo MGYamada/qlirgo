@@ -1,7 +1,7 @@
 # Developer-only Rust build configuration. Qlirgo never reads or executes this.
 [package]
 name = "qlinties-engine"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
