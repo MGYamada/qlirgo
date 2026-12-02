@@ -9,11 +9,11 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use serde_json::json;
-use support::report::{Diagnostic, Report, tool_info};
+use support::report::{Diagnostic, Report, ToolIdentity};
 use support::snapshot::digest_files;
 use support::source::{capture_source, syntax_step};
 
-pub use apply::{ApplyFailure, apply_captured, apply_files};
+pub use apply::{ApplyFailure, apply_captured, apply_captured_with_verifier, apply_files};
 pub use formatter::{changed_files, diff, format_files, validate_formatted};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -81,6 +81,13 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
 
 /// Run the CLI against one immutable capture, retaining its binding on failure.
 pub fn run(args: &[OsString]) -> Report {
+    run_with_verifier(args, ToolIdentity::verify)
+}
+
+fn run_with_verifier(
+    args: &[OsString],
+    verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
+) -> Report {
     let options = match options(args) {
         Ok(options) => options,
         Err(report) => return *report,
@@ -88,10 +95,11 @@ pub fn run(args: &[OsString]) -> Report {
     if options.help {
         return Report::ok(FORMAT, "help", json!({"help": HELP}));
     }
-    let tool = match tool_info("qlifmt", VERSION) {
-        Ok(tool) => tool,
+    let identity = match ToolIdentity::capture("qlifmt", VERSION) {
+        Ok(identity) => identity,
         Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
     };
+    let tool = identity.to_value();
     if options.version {
         return Report::ok(FORMAT, "version", json!({"tool": tool}));
     }
@@ -151,7 +159,12 @@ pub fn run(args: &[OsString]) -> Report {
                 Err(error) => return bound_failure(report, error),
             }
         }
-        match apply_captured(&input.original_root, sources.files(), &formatted) {
+        match apply_captured_with_verifier(
+            &input.original_root,
+            sources.files(),
+            &formatted,
+            || verify(&identity),
+        ) {
             Ok(updated) => result["updated_files"] = json!(updated),
             Err(failure) => {
                 result["updated_files"] = json!(failure.updated_files);
@@ -160,6 +173,30 @@ pub fn run(args: &[OsString]) -> Report {
         }
     }
     report
+}
+
+#[cfg(test)]
+#[test]
+fn rejected_effect_identity_leaves_standalone_sources_unchanged() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.qli");
+    let source = "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
+    std::fs::write(&path, source).unwrap();
+    let mut captured = None;
+    let report = run_with_verifier(&[path.clone().into_os_string()], |identity| {
+        captured = Some(identity.to_value());
+        Err(Diagnostic::error(
+            "tool_identity",
+            "tool",
+            "Rejected executable identity.",
+        ))
+    });
+    let result = report.envelope.result.unwrap();
+    assert_eq!(report.exit_code, 1);
+    assert_eq!(result["tool"], captured.unwrap());
+    assert_eq!(result["changed_files"], json!(["main.qli"]));
+    assert_eq!(result["updated_files"], json!([]));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 
 fn bound_failure(mut report: Report, diagnostic: Diagnostic) -> Report {

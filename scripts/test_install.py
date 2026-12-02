@@ -17,6 +17,8 @@ from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, QRATE_VERSION, TOOL
 
 
 ROOT = Path(__file__).resolve().parent.parent
+STABLE_PREDECESSOR = "0.2.1"
+BETA_VERSION = "0.2.0-beta"
 
 
 def host_target():
@@ -114,7 +116,7 @@ exec {real_mv} "$@"
                 duplicate=False, wrong_version=False, nonexecutable=False, absolute=False,
                 unsafe_mode=False, qleisli_version=None):
         if qleisli_version is None:
-            qleisli_version = QLEISLI_VERSION if version == PRODUCT_VERSION else "0.3.0-beta"
+            qleisli_version = "0.3.0-beta" if version == BETA_VERSION else QLEISLI_VERSION
         target = target or host_target()
         name = f"qlirgo-{version}-{target}"
         directory = self.downloads / ("v" + version)
@@ -200,14 +202,12 @@ class InstallerTests(unittest.TestCase):
 
     def test_explicit_beta_installs_without_changing_latest_selection(self):
         self.fixture.release()
-        for version in (QRATE_VERSION + "-beta", QRATE_VERSION + "-beta.1"):
-            with self.subTest(version=version):
-                self.fixture.release(version)
-                self.success(self.fixture.run("--version", version))
-                self.assertIn("qlirgo-" + version + "-", self.fixture.current())
-                self.success(self.fixture.run())
-                self.assertIn("qlirgo-" + QRATE_VERSION + "-", self.fixture.current())
-                self.assertNotIn("-beta", self.fixture.current())
+        self.fixture.release(BETA_VERSION)
+        self.success(self.fixture.run("--version", BETA_VERSION))
+        self.assertIn("qlirgo-" + BETA_VERSION + "-", self.fixture.current())
+        self.success(self.fixture.run())
+        self.assertIn("qlirgo-" + QRATE_VERSION + "-", self.fixture.current())
+        self.assertNotIn("-beta", self.fixture.current())
 
     def test_latest_never_selects_a_beta_tag(self):
         for version in (QRATE_VERSION + "-beta", QRATE_VERSION + "-beta.1"):
@@ -219,18 +219,39 @@ class InstallerTests(unittest.TestCase):
                 self.assertFalse(self.fixture.prefix.exists())
 
     def test_explicit_version_update_and_downgrade(self):
-        self.fixture.release("0.1.4")
+        self.fixture.release(STABLE_PREDECESSOR)
         self.fixture.release()
-        self.success(self.fixture.run("--version=0.1.4"))
+        self.success(self.fixture.run("--version=" + STABLE_PREDECESSOR))
         old = self.fixture.current()
         self.success(self.fixture.run())
         self.assertNotEqual(self.fixture.current(), old)
-        self.success(self.fixture.run("--version", "0.1.4"))
+        self.success(self.fixture.run("--version", STABLE_PREDECESSOR))
         self.assertEqual(self.fixture.current(), old)
 
+    def test_unknown_target_preserves_current_install_and_names_the_target_installer(self):
+        self.fixture.release()
+        self.success(self.fixture.run())
+        previous = self.fixture.current()
+        requests = self.fixture.requests.read_bytes()
+        for version in ("99.0.0", "99.0.0-beta.1"):
+            with self.subTest(version=version):
+                result = self.fixture.run("--version", version)
+                self.failure(result)
+                self.assertIn("Download install.sh from https://github.com/MGYamada/qlirgo/releases/tag/v" + version,
+                              result.stderr)
+                self.assertEqual(self.fixture.current(), previous)
+                self.assertEqual(self.fixture.requests.read_bytes(), requests)
+        result = self.fixture.run(environment={"QLIRGO_TEST_LATEST_TAG": "v99.0.0"})
+        self.failure(result)
+        self.assertIn("Download install.sh from https://github.com/MGYamada/qlirgo/releases/tag/v99.0.0",
+                      result.stderr)
+        self.assertEqual(self.fixture.current(), previous)
+        self.assertEqual(self.fixture.requests.read_bytes(),
+                         requests + b"https://github.com/MGYamada/qlirgo/releases/latest\n")
+
     def test_rejects_incorrect_qleisli_version(self):
-        cases = [(PRODUCT_VERSION, "0.2.1"), ("0.3.0", "0.2.1"),
-                 (PRODUCT_VERSION, "0.3.0-beta"), (QRATE_VERSION + "-beta", QLEISLI_VERSION)]
+        cases = [(PRODUCT_VERSION, "0.2.1"), (STABLE_PREDECESSOR, "0.2.1"),
+                 (PRODUCT_VERSION, "0.3.0-beta"), (BETA_VERSION, QLEISLI_VERSION)]
         for version, qleisli_version in cases:
             with self.subTest(version=version, qleisli_version=qleisli_version), InstallerFixture() as fixture:
                 fixture.release(version, qleisli_version=qleisli_version)
@@ -413,9 +434,9 @@ exec {real_mkdir} "$@"
         self.assertEqual(self.fixture.current(), current)
 
     def test_update_switch_failure_preserves_all_old_tools(self):
-        self.fixture.release("0.1.4")
+        self.fixture.release(STABLE_PREDECESSOR)
         self.fixture.release()
-        self.success(self.fixture.run("--version", "0.1.4"))
+        self.success(self.fixture.run("--version", STABLE_PREDECESSOR))
         current = self.fixture.current()
         before = {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in TOOLS}
         self.failure(self.fixture.run(environment={"QLIRGO_TEST_FAIL_SWITCH": "yes"}))

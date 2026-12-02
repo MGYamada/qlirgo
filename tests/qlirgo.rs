@@ -35,6 +35,42 @@ fn result(report: &Report) -> &Value {
     report.envelope.result.as_ref().unwrap()
 }
 
+#[test]
+fn empty_standalone_lint_ignores_the_staging_ancestors() {
+    let source = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .arg("lint")
+            .arg(source.path())
+            .arg("--format=json")
+            .env("TMPDIR", staging.path())
+            .env("QLEISLI_KERNEL", staging.path().join("absent-kernel"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(output.stderr.is_empty());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let baseline = run();
+    fs::write(
+        staging.path().join("Qlirgo.toml"),
+        "schema-version = 2\n[qrate]\nedition = \"2027\"\n",
+    )
+    .unwrap();
+    assert_eq!(run(), baseline);
+    assert_eq!(
+        baseline["result"]["qleisli_check"],
+        json!({
+            "status": "not_run", "reason": "no_sources",
+        })
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn reusing_a_wide_build_keeps_open_descriptors_bounded() {

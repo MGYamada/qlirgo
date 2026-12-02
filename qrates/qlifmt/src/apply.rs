@@ -56,12 +56,22 @@ pub fn apply_captured(
     original: &Files,
     formatted: &Files,
 ) -> Result<Vec<String>, ApplyFailure> {
+    apply_captured_with_verifier(root, original, formatted, || Ok(()))
+}
+
+/// Revalidate the effecting executable after preparation and before source replacement.
+pub fn apply_captured_with_verifier(
+    root: &InputDirectory,
+    original: &Files,
+    formatted: &Files,
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<Vec<String>, ApplyFailure> {
     root.verify().map_err(|error| failure(error, &[]))?;
     validate_formatted(original, formatted).map_err(|diagnostic| failure(diagnostic, &[]))?;
     if original.is_empty() {
         return Ok(Vec::new());
     }
-    apply(root, original, formatted)
+    apply(root, original, formatted, verify)
 }
 
 #[cfg(unix)]
@@ -122,8 +132,8 @@ impl Drop for StageDirectory {
 }
 
 #[cfg(unix)]
-struct Staged {
-    stage: std::rc::Rc<StageDirectory>,
+struct Staged<'a> {
+    stage: &'a StageDirectory,
     output: std::fs::File,
     temporary: String,
     name: String,
@@ -132,7 +142,7 @@ struct Staged {
 }
 
 #[cfg(unix)]
-impl Staged {
+impl Staged<'_> {
     fn still_named(&self) -> std::io::Result<bool> {
         crate::support::snapshot::still_named(
             &self.stage.directory,
@@ -166,7 +176,7 @@ impl Staged {
 }
 
 #[cfg(unix)]
-impl Drop for Staged {
+impl Drop for Staged<'_> {
     fn drop(&mut self) {
         if !self.installed && self.still_named().unwrap_or(false) {
             let _ = rustix::fs::unlinkat(
@@ -183,8 +193,9 @@ fn apply(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
-    apply_with_hook(root, original, formatted, |_, _| {})
+    apply_with_hook(root, original, formatted, |_, _| {}, verify)
 }
 
 #[cfg(unix)]
@@ -193,12 +204,10 @@ fn apply_with_hook(
     original: &Files,
     formatted: &Files,
     mut before_replace: impl FnMut(&str, usize),
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
-    use std::collections::BTreeMap;
-    use std::collections::btree_map::Entry;
     use std::fs::File;
     use std::io::{Read, Write};
-    use std::rc::Rc;
 
     use rustix::fs::{Mode, OFlags, fstat, openat};
 
@@ -251,11 +260,12 @@ fn apply_with_hook(
             return Err(failure(changed(label), &[]));
         }
     }
-    let mut directories = BTreeMap::new();
-    let mut staged = Vec::new();
+    // Keep only the directory and file descriptors for the next update.
+    let mut updated = Vec::new();
+    let mut verify = Some(verify);
     for label in changed_files(original, formatted) {
-        let (directory, name) =
-            parent(&root_file, &label, directory_flags).map_err(|error| failure(error, &[]))?;
+        let (directory, name) = parent(&root_file, &label, directory_flags)
+            .map_err(|error| failure(error, &updated))?;
         let input = File::from(
             openat(
                 &directory,
@@ -263,40 +273,30 @@ fn apply_with_hook(
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .map_err(|error| failure(io_error(&label, error), &[]))?,
+            .map_err(|error| failure(io_error(&label, error), &updated))?,
         );
         let metadata = input
             .metadata()
-            .map_err(|error| failure(io_error(&label, error), &[]))?;
+            .map_err(|error| failure(io_error(&label, error), &updated))?;
         if !metadata.is_file() {
             return Err(failure(
                 io_error(&label, "Source must be an ordinary file."),
-                &[],
+                &updated,
             ));
         }
         let permissions = metadata.permissions();
-        let parent_label = Path::new(&label)
-            .parent()
-            .expect("source filename")
-            .to_owned();
-        let stage = match directories.entry(parent_label) {
-            Entry::Vacant(entry) => {
-                let directory = StageDirectory::create(directory)
-                    .map_err(|error| failure(io_error(&label, error), &[]))?;
-                entry.insert(Rc::new(directory))
-            }
-            Entry::Occupied(entry) => entry.into_mut(),
-        };
-        let temporary = format!("{}.tmp", staged.len());
+        let stage = StageDirectory::create(directory)
+            .map_err(|error| failure(io_error(&label, error), &updated))?;
+        let temporary = "candidate.tmp".to_owned();
         let fd = openat(
             &stage.directory,
             temporary.as_str(),
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
         )
-        .map_err(|error| failure(io_error(&label, error), &[]))?;
+        .map_err(|error| failure(io_error(&label, error), &updated))?;
         let mut candidate = Staged {
-            stage: Rc::clone(stage),
+            stage: &stage,
             output: File::from(fd),
             temporary,
             installed: false,
@@ -308,11 +308,8 @@ fn apply_with_hook(
             .write_all(&formatted[&candidate.label])
             .and_then(|()| candidate.output.set_permissions(permissions))
             .and_then(|()| candidate.output.sync_all())
-            .map_err(|error| failure(io_error(&candidate.label, error), &[]))?;
-        staged.push(candidate);
-    }
-    let mut updated = Vec::new();
-    for mut candidate in staged {
+            .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
+
         before_replace(&candidate.label, updated.len());
         root.verify().map_err(|error| failure(error, &updated))?;
         let (fresh_parent, _) = parent(&root_file, &candidate.label, directory_flags)
@@ -329,6 +326,9 @@ fn apply_with_hook(
             != original[&candidate.label]
         {
             return Err(failure(changed(&candidate.label), &updated));
+        }
+        if let Some(verify) = verify.take() {
+            verify().map_err(|error| failure(error, &updated))?;
         }
         candidate
             .install()
@@ -350,7 +350,7 @@ mod tests {
 
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
-        let stage = std::rc::Rc::new(StageDirectory::create(File::open(root).unwrap()).unwrap());
+        let stage = StageDirectory::create(File::open(root).unwrap()).unwrap();
         let staging = root.join(&stage.name);
         fs::write(staging.join("held"), b"formatted").unwrap();
         fs::write(staging.join("other"), b"formatted").unwrap();
@@ -358,7 +358,7 @@ mod tests {
         for name in ["other", "link", "absent"] {
             fs::write(root.join(name), b"original").unwrap();
             let mut staged = Staged {
-                stage: stage.clone(),
+                stage: &stage,
                 output: File::open(staging.join("held")).unwrap(),
                 temporary: name.to_owned(),
                 name: name.to_owned(),
@@ -402,9 +402,13 @@ mod tests {
         let root = InputDirectory::open(home.path()).unwrap();
         let original = root.collect(Some("qli")).unwrap();
         let formatted = format_files(&original).unwrap();
-        let updated = apply_with_hook(&root, &original, &formatted, |_, _| {
-            assert_eq!(root.collect(Some("qli")).unwrap(), original);
-        })
+        let updated = apply_with_hook(
+            &root,
+            &original,
+            &formatted,
+            |_, _| assert_eq!(root.collect(Some("qli")).unwrap(), original),
+            || Ok(()),
+        )
         .unwrap();
         assert_eq!(updated, ["module.qli"]);
         assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 1);
@@ -460,6 +464,7 @@ mod tests {
                     std::fs::remove_file(directory.path().join(label)).unwrap();
                 }
             },
+            || Ok(()),
         )
         .unwrap_err();
         assert_eq!(failed.updated_files, ["a.qli"]);
@@ -483,6 +488,7 @@ fn apply(
     _root: &InputDirectory,
     _original: &Files,
     _formatted: &Files,
+    _verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
     Err(failure(
         io_error(

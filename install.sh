@@ -13,7 +13,7 @@ Install qlirgo, qlinties, qlifmt, and qlidoc without Rust or Cargo.
 Supports Linux x86_64 and macOS x86_64/ARM64. Linux ARM64 is unavailable.
 The default is the latest formal release under $HOME/.local.
 PATH must be absolute. No sudo or shell configuration changes are made.
-Run again to update, or use --version to select a particular release.
+To update, download the installer for the target release and use the existing prefix.
 Beta releases require an explicit --version; an optional N is a positive decimal integer.
 Nonempty check/build/lint require the matching Qleisli native checker; set QLEISLI_KERNEL.
 EOF
@@ -138,6 +138,11 @@ main() {
         valid_version "$version" || fail "Latest release has an unsupported tag."
         case "$version" in *-*) fail "Latest release must be formal; select a beta with --version." ;; esac
     fi
+    case "$version" in
+        0.2.0|0.2.1|0.2.2) qleisli_version=0.3.0 ;;
+        0.2.0-beta) qleisli_version=0.3.0-beta ;;
+        *) fail "Unsupported release v$version for this installer. Download install.sh from $repository/releases/tag/v$version and use the same --prefix to update." ;;
+    esac
     bundle=qlirgo-$version-$target
     archive=$bundle.tar.gz
     release=$repository/releases/download/v$version
@@ -185,11 +190,6 @@ main() {
     mkdir "$work/unpacked"
     tar -xzf "$work/$archive" --no-same-owner -C "$work/unpacked" || fail "Cannot extract archive."
     unpacked=$work/unpacked/$bundle
-    # The stable release and its beta use different native checker protocols.
-    case "$version" in
-        0.2.0|0.2.1|0.2.2) qleisli_version=0.3.0 ;;
-        *) qleisli_version=0.3.0-beta ;;
-    esac
     for tool in qlirgo qlinties qlifmt qlidoc; do
         [ -f "$unpacked/bin/$tool" ] && [ ! -L "$unpacked/bin/$tool" ] && [ -x "$unpacked/bin/$tool" ] || fail "Invalid executable: $tool"
         actual_version=$("$unpacked/bin/$tool" --version) || fail "Cannot execute $tool on this system."

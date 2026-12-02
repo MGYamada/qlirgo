@@ -128,7 +128,11 @@ pub(crate) fn prepare<'a>(
 }
 
 impl FormatPlan<'_> {
-    pub(crate) fn apply(mut self, original_root: &InputDirectory) -> Result<Report, Diagnostic> {
+    pub(crate) fn apply(
+        mut self,
+        original_root: &InputDirectory,
+        verify: impl FnOnce() -> Result<(), Diagnostic>,
+    ) -> Result<Report, Diagnostic> {
         let Some(formatted) = self.candidate else {
             return Ok(self.report);
         };
@@ -152,7 +156,12 @@ impl FormatPlan<'_> {
                 "Source inputs changed before formatting could be applied.",
             ));
         } else {
-            match qlifmt_engine::apply_captured(original_root, self.sources.files(), &formatted) {
+            match qlifmt_engine::apply_captured_with_verifier(
+                original_root,
+                self.sources.files(),
+                &formatted,
+                verify,
+            ) {
                 Ok(updated) => result["updated_files"] = json!(updated),
                 Err(failure) => {
                     result["updated_files"] = json!(failure.updated_files);
@@ -164,4 +173,33 @@ impl FormatPlan<'_> {
         self.report.exit_code = u8::from(envelope.outcome == "error");
         Ok(self.report)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rejected_effect_identity_leaves_managed_sources_unchanged() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("main.qli");
+    let source = "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
+    std::fs::write(&file, source).unwrap();
+    let root = InputDirectory::open(directory.path()).unwrap();
+    let sources = FrozenSources::capture(directory.path()).unwrap();
+    let candidate = qlifmt_engine::format_files(sources.files()).unwrap();
+    let response = FormatPlan {
+        sources: &sources,
+        candidate: Some(candidate),
+        report: Report::ok("qlifmt.result", "fmt", json!({"updated_files": []})),
+        check: false,
+    }
+    .apply(&root, || {
+        Err(Diagnostic::error(
+            "tool_identity",
+            "tool",
+            "Rejected executable identity.",
+        ))
+    })
+    .unwrap();
+    assert_eq!(response.exit_code, 1);
+    assert_eq!(response.envelope.diagnostics[0].id, "tool_identity");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), source);
 }

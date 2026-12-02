@@ -108,6 +108,20 @@ class ProjectBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Open trace resumed without its entry"):
             audit_linux_access('77 <... openat resumed>) = 0', [self.root])
 
+    def test_linux_trace_claim_is_limited_to_file_opens_and_launches(self):
+        observations = (
+            '10 newfstatat(AT_FDCWD, "/outside/file", {}, 0) = 0\n'
+            '10 access("/outside/file", F_OK) = 0\n'
+            '10 readlink("/outside/link", "/outside/file", 4096) = 13\n'
+            '10 getdents64(3</outside>, [], 32768) = 0\n'
+        )
+        audit_linux_access(observations, [self.root])
+        with self.assertRaisesRegex(RuntimeError, "Unrecorded native/project read: /outside/file"):
+            audit_linux_access(
+                observations + '10 openat(AT_FDCWD, "/outside/file", O_RDONLY) = 4</outside/file>\n',
+                [self.root],
+            )
+
     def test_relocation_and_excluded_build_cache_preserve_identity(self):
         before = self.identity()
         for label in ("target/old.rs", ".git/config", "rust/qlinties/target/binary", "__pycache__/noise.pyc"):

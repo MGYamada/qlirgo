@@ -131,6 +131,11 @@ All commands accept --format=json once, anywhere. All four executables support -
 
 For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlinties retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
 
+The standalone `qlinties --no-inherited-manifests` option limits manifest
+discovery to the selected source root and its descendants. `qlirgo lint` uses
+this option for its child so the staging directory's ancestors cannot supply
+configuration that was absent from the captured source inputs.
+
 ## Development verification of documentation examples
 
 Developers explicitly select Markdown files and already built tools with
@@ -352,6 +357,12 @@ remain bound to the retained object even across a later rename. These live
 capabilities are not serialized identities and do not affect relocation-stable
 source or input digests. Read-only checking and generated artifact contents
 continue to use frozen bytes even if the originals subsequently change.
+
+The formatter holds only one staged candidate's descriptors at a time, after
+validating all candidates and checking all captured source bytes. Standalone
+and managed formatting revalidate the recorded identity of the effecting
+executable before the first source replacement. Standalone and managed
+documentation revalidate that identity before artifact publication.
 
 `qlirgo.build-record` version 2 binds the actual std/configuration/native fields
 described above. Exact expected-artifact reuse compares them and refuses stale
