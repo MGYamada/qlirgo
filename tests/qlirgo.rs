@@ -487,7 +487,11 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         fn constant_bit()->Bit{not 1}\n\
         fn ann_bit(bit:Bit)->Bit{bit and 0}\n\
         classical fn toggle_bit(bit:Bit)->Bit{bit xor 1}\n\
-        fn static_branch(bit:Bit)->Bit{if static 1 < 2 {bit} else {not bit}}";
+        fn static_branch(bit:Bit)->Bit{if static 1 < 2 {bit} else {not bit}}\n\
+        enum Choice{First,Second}\n\
+        fn fixed_arm()->Bit{match Choice::First {Choice::First=>1, Choice::Second=>0}}\n\
+        classical fn same_arms(c:Choice)->Bit{match c {Choice::First=>1, Choice::Second=>1}}\n\
+        fn self_compare[const n:Nat](bit:Bit)->Bit{if static n < n {bit} else {not bit}}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -556,6 +560,9 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("bit_annihilator", "warning"),
             ("bit_xor_one", "warning"),
             ("literal_static_if_condition", "warning"),
+            ("literal_match_scrutinee", "warning"),
+            ("match_same_arms", "warning"),
+            ("redundant_static_comparison", "warning"),
             ("double_negation", "error"),
         ]
     );

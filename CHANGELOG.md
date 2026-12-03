@@ -7,6 +7,7 @@
 - Prefer the specific Bit literal diagnostic when overlapping lint levels agree.
 - Recover editor byte-edit previews for complete declarations before isolated trailing syntax errors.
 - Require a dated changelog entry for release candidates.
+- Add opt-in diagnostics for enum matches with a fixed selector or identical simple results and static conditionals that compare a natural name with itself.
 
 ## qlirgo 0.2.5 — 2026-12-03
 

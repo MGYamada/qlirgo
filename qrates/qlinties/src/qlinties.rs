@@ -1,14 +1,15 @@
 //! Advisory linting of the same frozen sources accepted by the ordinary checker.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use qleisli::frontend::ast::{
     AxisSelection, BasisExpr, BasisExprKind, Block, CoherentArm, Compare, Count, Decl, Expr,
-    ExprKind, FnBody, FnKind, Ident, Module, NatKind, Natural, Pattern, PatternKind, Predicate,
-    QuantumLabel, Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind, Type,
-    TypeDeclKind, TypeKind, UseDecl,
+    ExprKind, FnBody, FnKind, Ident, MatchArm, Module, NatKind, Natural, Pattern, PatternKind,
+    Predicate, QuantumLabel, Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind,
+    Type, TypeDeclKind, TypeKind, UseDecl, VariantValue,
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::project::{ImportKind, ModuleOrigin, Project, SourceModule};
@@ -19,9 +20,10 @@ use super::policy::{CapturedPolicy, Policy, ScopeReporting};
 use super::rules::{
     self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_IDENTITY, BIT_XOR_ONE, DOUBLE_INVERSE,
     DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED,
-    LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_STATIC_IF_CONDITION,
-    NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_STATIC_ARITHMETIC, Rule,
-    UNIT_ARG, UNUSED_IMPORT,
+    LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_MATCH_SCRUTINEE,
+    LITERAL_STATIC_IF_CONDITION, MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS,
+    REDUNDANT_REPEAT_ONE, REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, UNIT_ARG,
+    UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
@@ -563,13 +565,43 @@ enum ValueOrigin {
     Discard,
 }
 
-fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
-    match (left, right) {
-        (ExprKind::Name(left), ExprKind::Name(right)) => left.text == right.text,
-        (ExprKind::Bit(left), ExprKind::Bit(right)) => left == right,
-        (ExprKind::Unit, ExprKind::Unit) => true,
-        _ => false,
+#[derive(PartialEq, Eq)]
+enum SimpleResult<'a> {
+    Name(&'a str),
+    Bit(bool),
+    Unit,
+}
+
+impl<'a> SimpleResult<'a> {
+    fn runtime(kind: &'a ExprKind) -> Option<Self> {
+        match kind {
+            ExprKind::Name(name) => Some(Self::Name(&name.text)),
+            ExprKind::Bit(value) => Some(Self::Bit(*value)),
+            ExprKind::Unit => Some(Self::Unit),
+            _ => None,
+        }
     }
+
+    fn block(block: &'a Block) -> Option<Self> {
+        if block.statements.is_empty() && !block.implicit_result {
+            Self::runtime(&block.result.kind)
+        } else {
+            None
+        }
+    }
+
+    fn basis(expression: &'a BasisExpr) -> Option<Self> {
+        match &expression.kind {
+            BasisExprKind::Name(name) => Some(Self::Name(&name.text)),
+            BasisExprKind::Bit(value) => Some(Self::Bit(*value)),
+            BasisExprKind::Unit => Some(Self::Unit),
+            _ => None,
+        }
+    }
+}
+
+fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
+    SimpleResult::runtime(left).is_some_and(|left| Some(left) == SimpleResult::runtime(right))
 }
 
 fn has_commutative_identity<T: Eq>(operands: [Option<T>; 2], identity: T) -> bool {
@@ -886,6 +918,42 @@ impl<'a> Visitor<'a> {
         self.natural(&predicate.right);
     }
 
+    fn static_if_condition(&self, predicate: &Predicate) -> Option<Finding> {
+        let (order, rule, first, second) = match (&predicate.left.kind, &predicate.right.kind) {
+            (NatKind::Number(left), NatKind::Number(right)) => (
+                left.cmp(right),
+                &LITERAL_STATIC_IF_CONDITION,
+                "The literal comparison selects the first static branch.",
+                "The literal comparison selects the second static branch.",
+            ),
+            (NatKind::Name(left), NatKind::Name(right))
+                if left == right
+                    && self.active_binders.get(left.as_str()) == Some(&BindingKind::Static) =>
+            {
+                (
+                    Ordering::Equal,
+                    &REDUNDANT_STATIC_COMPARISON,
+                    "Comparing this static natural name with itself selects the first branch.",
+                    "Comparing this static natural name with itself selects the second branch.",
+                )
+            }
+            _ => return None,
+        };
+        let selects_first = match predicate.comparison {
+            Compare::Eq => order.is_eq(),
+            Compare::Ne => order.is_ne(),
+            Compare::Lt => order.is_lt(),
+            Compare::Le => order.is_le(),
+            Compare::Gt => order.is_gt(),
+            Compare::Ge => order.is_ge(),
+        };
+        Some(Finding::new(
+            rule,
+            predicate.left.span.cover(predicate.right.span),
+            if selects_first { first } else { second },
+        ))
+    }
+
     fn pattern(&mut self, pattern: &'a Pattern) {
         match &pattern.kind {
             PatternKind::Name(name) => self.binder(name, BindingKind::Value),
@@ -950,9 +1018,56 @@ impl<'a> Visitor<'a> {
         self.restore_binders(checkpoint);
     }
 
+    fn ordinary_match<A>(
+        &mut self,
+        span: Span,
+        selector_span: Span,
+        literal: Option<&VariantValue>,
+        arms: &'a [MatchArm<A>],
+        result: impl Fn(&'a A) -> Option<SimpleResult<'a>>,
+    ) {
+        if literal.is_some_and(|value| {
+            arms.iter().any(|arm| {
+                arm.label.type_name.text == value.type_name.text
+                    && arm.label.variant.text == value.variant.text
+            })
+        }) {
+            self.findings.push(Finding::new(
+                &LITERAL_MATCH_SCRUTINEE,
+                selector_span,
+                "This enum variant selects its matching arm directly.",
+            ));
+        }
+        if let [first, rest @ ..] = arms {
+            if !rest.is_empty()
+                && result(&first.body).is_some_and(|first| {
+                    rest.iter()
+                        .all(|arm| result(&arm.body).as_ref() == Some(&first))
+                })
+            {
+                self.findings.push(Finding::new(
+                    &MATCH_SAME_ARMS,
+                    span,
+                    "All arms of this match return the same simple result.",
+                ));
+            }
+        }
+    }
+
     fn basis(&mut self, expression: &'a BasisExpr) {
         match &expression.kind {
             BasisExprKind::Match(selection) => {
+                let literal = match &selection.scrutinee.kind {
+                    BasisExprKind::Variant(value) => Some(value.as_ref()),
+                    _ => None,
+                };
+                self.ordinary_match(
+                    expression.span,
+                    selection.scrutinee.span,
+                    literal,
+                    &selection.arms,
+                    SimpleResult::basis,
+                );
                 self.basis(&selection.scrutinee);
                 for arm in &selection.arms {
                     self.name(&arm.label.type_name);
@@ -1114,6 +1229,17 @@ impl<'a> Visitor<'a> {
     fn expr(&mut self, expression: &'a Expr) {
         match &expression.kind {
             ExprKind::Match(selection) => {
+                let literal = match &selection.scrutinee.kind {
+                    ExprKind::Variant(value) => Some(value.as_ref()),
+                    _ => None,
+                };
+                self.ordinary_match(
+                    expression.span,
+                    selection.scrutinee.span,
+                    literal,
+                    &selection.arms,
+                    SimpleResult::block,
+                );
                 self.expr(&selection.scrutinee);
                 for arm in &selection.arms {
                     self.name(&arm.label.type_name);
@@ -1218,27 +1344,8 @@ impl<'a> Visitor<'a> {
                 then_branch,
                 else_branch,
             } => {
-                if let (NatKind::Number(left), NatKind::Number(right)) =
-                    (&predicate.left.kind, &predicate.right.kind)
-                {
-                    let first_branch = match predicate.comparison {
-                        Compare::Eq => left == right,
-                        Compare::Ne => left != right,
-                        Compare::Lt => left < right,
-                        Compare::Le => left <= right,
-                        Compare::Gt => left > right,
-                        Compare::Ge => left >= right,
-                    };
-                    self.findings.push(Finding::new(
-                        &LITERAL_STATIC_IF_CONDITION,
-                        predicate.left.span.cover(predicate.right.span),
-                        if first_branch {
-                            "The literal comparison selects the first static branch."
-                        } else {
-                            "The literal comparison selects the second static branch."
-                        },
-                    ));
-                }
+                let finding = self.static_if_condition(predicate);
+                self.findings.extend(finding);
                 self.predicate(predicate);
                 self.block(then_branch);
                 self.block(else_branch);
@@ -1349,11 +1456,8 @@ impl<'a> Visitor<'a> {
                         "The conditional branches produce opposite literal Bits.",
                     ));
                 }
-                if then_branch.statements.is_empty()
-                    && else_branch.statements.is_empty()
-                    && !then_branch.implicit_result
-                    && !else_branch.implicit_result
-                    && same_simple_result(&then_branch.result.kind, &else_branch.result.kind)
+                if SimpleResult::block(then_branch)
+                    .is_some_and(|first| Some(first) == SimpleResult::block(else_branch))
                 {
                     self.findings.push(Finding::new(
                         &IF_SAME_THEN_ELSE,
