@@ -13,8 +13,8 @@ use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
 
 use super::editor::{LineRange, SourceLines};
-use super::settings::{NewlineStyle, ParamsLayout, Settings};
-use super::{error, source_text};
+use super::settings::{ParamsLayout, Settings};
+use super::{error, source_text, transforms};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -562,11 +562,13 @@ fn angle_comparisons(items: &[SpannedPiece<'_>]) -> Vec<bool> {
         .collect()
 }
 
-fn format_source(source: &SourcePieces<'_>, module: &Module, settings: Settings) -> String {
-    let mut writer = Writer::new(
-        settings.newline_style.select(source.layout_newline()),
-        settings,
-    );
+fn format_source(
+    source: &SourcePieces<'_>,
+    module: &Module,
+    settings: Settings,
+    newline: &str,
+) -> String {
+    let mut writer = Writer::new(newline, settings);
     let mut blocks = 0usize;
     let mut delimiters = 0usize;
     let mut module_header = false;
@@ -639,10 +641,8 @@ fn format_source(source: &SourcePieces<'_>, module: &Module, settings: Settings)
                     writer.newline();
                 } else if multiline
                     && previous == Some(&RBrace)
-                    && !matches!(
-                        kind,
-                        Else | Comma | Semicolon | RParen | RBracket | RAngle | Dot
-                    )
+                    && !matches!(kind, Else | Comma | Semicolon | RParen | RBracket | RAngle)
+                    && (*kind != Dot || settings.style == FormatStyle::Legacy)
                 {
                     writer.newline();
                 }
@@ -747,7 +747,7 @@ fn validate_file_set(files: &Files, side: FileSet) -> Result<(), Diagnostic> {
 
 /// Parse every input and produce candidates before permitting any source write.
 pub fn format_files(original: &Files) -> Result<Files, Diagnostic> {
-    format_files_with_settings(original, Settings::default())
+    format_files_with_style(original, FormatStyle::default())
 }
 
 pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<Files, Diagnostic> {
@@ -757,12 +757,14 @@ pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<F
             style,
             ..Settings::default()
         },
+        &mut Vec::new(),
     )
 }
 
 pub(super) fn format_files_with_settings(
     original: &Files,
     settings: Settings,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Files, Diagnostic> {
     validate_file_set(original, FileSet::Input)?;
     let mut formatted = Files::new();
@@ -771,15 +773,35 @@ pub(super) fn format_files_with_settings(
         let source = source_text(label, bytes)?;
         let parsed = parse_documented_module(source)
             .map_err(|failure| parse_diagnostic(label, source, &failure))?;
-        let candidate = if settings.disable_all_formatting {
-            bytes.clone()
+        if settings.disable_all_formatting {
+            formatted.insert(label.clone(), bytes.clone());
+            continue;
+        }
+
+        let original_pieces = pieces(source)?;
+        let newline = settings
+            .newline_style
+            .select(original_pieces.layout_newline());
+        let rewritten = settings
+            .transforms_tokens()
+            .then(|| transforms::rewrite(label, source, &parsed, settings, diagnostics));
+        let layout_source = rewritten.as_deref().unwrap_or(source);
+        let (layout_pieces, layout_ast) = if layout_source == source {
+            (original_pieces, parsed)
         } else {
-            format_source(&pieces(source)?, &parsed.syntax, settings).into_bytes()
+            let rewritten_ast = parse_documented_module(layout_source).map_err(|_| {
+                error(format!(
+                    "Formatter token rewrite produced invalid syntax: {label}"
+                ))
+            })?;
+            (pieces(layout_source)?, rewritten_ast)
         };
+
+        let candidate = format_source(&layout_pieces, &layout_ast.syntax, settings, newline);
         FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
-        formatted.insert(label.clone(), candidate);
+        validate_layout_candidate(label, &layout_ast, &layout_pieces, &candidate, newline)?;
+        formatted.insert(label.clone(), candidate.into_bytes());
     }
-    validate_layout(original, &formatted, settings.newline_style)?;
     Ok(formatted)
 }
 
@@ -871,7 +893,8 @@ fn format_parsed_selection(
     candidate.push_str(&source[..selected.start]);
 
     if first != end {
-        let complete = format_source(&original, &parsed.syntax, settings);
+        let newline = settings.newline_style.select(original.layout_newline());
+        let complete = format_source(&original, &parsed.syntax, settings, newline);
         let formatted = pieces(&complete)?;
         if !same_pieces(&original.items, &formatted.items) {
             return Err(error(format!(
@@ -897,7 +920,7 @@ fn format_parsed_selection(
             candidate.push_str(&complete[first_start..]);
         } else {
             candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end]);
-            candidate.push_str(settings.newline_style.select(original.layout_newline()));
+            candidate.push_str(newline);
         }
     }
     candidate.push_str(&source[selected.end..]);
@@ -1160,14 +1183,6 @@ pub(super) fn same_documentation(
 
 /// Validate the file set, syntax, preserved pieces, documentation attachment and layout line endings.
 pub fn validate_formatted(original: &Files, formatted: &Files) -> Result<(), Diagnostic> {
-    validate_layout(original, formatted, NewlineStyle::Preserve)
-}
-
-fn validate_layout(
-    original: &Files,
-    formatted: &Files,
-    newline_style: NewlineStyle,
-) -> Result<(), Diagnostic> {
     validate_file_set(original, FileSet::Input)?;
     validate_file_set(formatted, FileSet::Candidate)?;
     if !original.keys().eq(formatted.keys()) {
@@ -1182,17 +1197,34 @@ fn validate_layout(
             continue;
         }
         let original = pieces(before)?;
-        let candidate = validate_source_candidate(label, &original_ast, &original.items, after)?;
-        let wrong_line_endings = if newline_style.select(original.layout_newline()) == "\r\n" {
-            candidate.layout_has_lf
-        } else {
-            candidate.layout_has_crlf
-        };
-        if wrong_line_endings {
-            return Err(error(format!(
-                "Formatter output changed layout line endings: {label}"
-            )));
-        }
+        validate_layout_candidate(
+            label,
+            &original_ast,
+            &original,
+            after,
+            original.layout_newline(),
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_layout_candidate(
+    label: &str,
+    original_ast: &DocumentedModule,
+    original: &SourcePieces<'_>,
+    formatted: &str,
+    newline: &str,
+) -> Result<(), Diagnostic> {
+    let candidate = validate_source_candidate(label, original_ast, &original.items, formatted)?;
+    let wrong_line_endings = if newline == "\r\n" {
+        candidate.layout_has_lf
+    } else {
+        candidate.layout_has_crlf
+    };
+    if wrong_line_endings {
+        return Err(error(format!(
+            "Formatter output changed layout line endings: {label}"
+        )));
     }
     Ok(())
 }

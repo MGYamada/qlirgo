@@ -10,7 +10,6 @@ use qleisli::frontend::parser::parse_documented_module;
 use qleisli::frontend::project::bundled_std;
 
 use crate::support::report::Diagnostic;
-use crate::support::source::parse_diagnostic;
 
 use super::formatter::same_documentation;
 use super::settings::Settings;
@@ -25,11 +24,10 @@ pub(super) fn skipped(message: String) -> Diagnostic {
 pub(super) fn rewrite(
     label: &str,
     source: &str,
+    original: &DocumentedModule,
     settings: Settings,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<String, Diagnostic> {
-    let original = parse_documented_module(source)
-        .map_err(|failure| parse_diagnostic(label, source, &failure))?;
+) -> String {
     let mut output = source.to_owned();
     if settings.remove_nested_parens {
         let mut edits = Vec::new();
@@ -69,7 +67,7 @@ pub(super) fn rewrite(
                         atom(&reparsed.syntax.decls[index].body)
                             .is_some_and(|(_, candidate)| candidate == value)
                     })
-                    && same_documentation(&original, &reparsed)
+                    && same_documentation(original, &reparsed)
             });
         if valid {
             output = proposed;
@@ -101,7 +99,7 @@ pub(super) fn rewrite(
         }
         if proposed != output {
             if parse_documented_module(&proposed)
-                .is_ok_and(|candidate| same_documentation(&original, &candidate))
+                .is_ok_and(|candidate| same_documentation(original, &candidate))
             {
                 output = proposed;
             } else {
@@ -111,7 +109,7 @@ pub(super) fn rewrite(
             }
         }
     }
-    Ok(output)
+    output
 }
 
 // In the linked grammar only match, qmatch and qif accept an arrow

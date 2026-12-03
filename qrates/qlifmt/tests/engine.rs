@@ -86,6 +86,20 @@ fn standard_style_lays_out_members_arms_and_grouped_imports() {
 }
 
 #[test]
+fn legacy_style_keeps_the_line_break_before_record_projection() {
+    let source = files("struct R{field:Bit}\nfn f(b:Bit)->Bit{R{field:b}.field}\n");
+    let legacy = format_files_with_style(&source, FormatStyle::Legacy).unwrap();
+    let standard = format_files_with_style(&source, FormatStyle::Standard).unwrap();
+
+    assert_eq!(
+        legacy["library.qli"],
+        b"struct R {\n    field: Bit\n}\nfn f(b: Bit) -> Bit {\n    R {\n        field: b\n    }\n    . field\n}\n",
+    );
+    assert!(std::str::from_utf8(&standard["library.qli"]).unwrap().contains("    }.field\n"));
+    assert_eq!(format_files_with_style(&legacy, FormatStyle::Legacy).unwrap(), legacy);
+}
+
+#[test]
 fn static_comparisons_do_not_change_type_delimiter_indentation() {
     let source = concat!(
         "/// Check sizes.\n",
@@ -1339,6 +1353,48 @@ fn standard_places_ordinary_match_arms_and_preserves_typed_syntax() {
     assert!(text.contains("        Sign::Up => 1,\n        Sign::Down => 0\n"), "{text}");
     validate_formatted(&original, &formatted).unwrap();
     assert_eq!(format_files(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn token_rewrites_respect_the_original_and_explicit_newline_conventions() {
+    let root = root(&[]);
+    let source = b"fn f(b:Bit)->Bit{(\r\n(b))}\n";
+    let expected = "fn f(b: Bit) -> Bit {\n    (b)\n}\n";
+    for (setting, newline) in [(None, "\r\n"), (Some("--config-option=newline_style='lf'"), "\n")] {
+        let mut args = vec!["--config-option=remove_nested_parens=true"];
+        args.extend(setting);
+        let output = buffer(root.path(), source, &args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.replace('\n', newline).as_bytes());
+    }
+}
+
+#[test]
+fn token_rewrites_apply_size_limits_to_the_input_and_final_candidate() {
+    let root = root(&[]);
+    let source = b"enum E{A,B}\nfn f(e:E,b:Bit)->Bit{match e{E::A=>0,E::B=>{b}}}";
+    let args = ["--config-option=match_block_trailing_comma=true", "--format=json"];
+
+    let mut padded = source.to_vec();
+    padded.resize(FILE_BYTES as usize, b' ');
+    let output = buffer(root.path(), &padded, &args);
+    assert!(output.status.success(), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    let candidate = result["formatted"].as_str().unwrap();
+    assert!(candidate.contains("        },\n    }"));
+    assert!((candidate.len() as u64) < FILE_BYTES);
+
+    let mut long_comment = b"/*".to_vec();
+    long_comment.resize(FILE_BYTES as usize - 3 - source.len(), b'x');
+    long_comment.extend(b"*/\n");
+    long_comment.extend(source);
+    assert_eq!(long_comment.len() as u64, FILE_BYTES);
+    let output = buffer(root.path(), &long_comment, &args);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "format_candidate_limit");
+    assert!(envelope.result.unwrap()["formatted"].is_null());
 }
 
 #[test]

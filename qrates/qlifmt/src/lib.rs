@@ -596,7 +596,7 @@ impl FormatConfiguration {
         original: &Files,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Result<Files, Diagnostic> {
-        format_candidates(original, self.layout, diagnostics)
+        formatter::format_files_with_settings(original, self.layout, diagnostics)
     }
 }
 
@@ -702,23 +702,6 @@ fn prepare(
         );
     }
     Ok((report, formatted))
-}
-
-fn format_candidates(
-    original: &Files,
-    settings: Settings,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Result<Files, Diagnostic> {
-    if settings.disable_all_formatting || !settings.transforms_tokens() {
-        return formatter::format_files_with_settings(original, settings);
-    }
-    let mut rewritten = Files::new();
-    for (label, bytes) in original {
-        let source = source_text(label, bytes)?;
-        let candidate = transforms::rewrite(label, source, settings, diagnostics)?;
-        rewritten.insert(label.clone(), candidate.into_bytes());
-    }
-    formatter::format_files_with_settings(&rewritten, settings)
 }
 
 fn format_buffer(
