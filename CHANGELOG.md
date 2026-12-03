@@ -1,6 +1,6 @@
 # Changelog
 
-## qlirgo 0.2.6 — Unreleased
+## qlirgo 0.2.6 — 2026-12-03
 
 - Make the standard layout the default in qlifmt and qlirgo fmt. Select `--style=legacy` to retain the previous layout.
 - Add captured formatter configuration, explicit file lists, output controls and backups.
