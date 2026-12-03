@@ -222,6 +222,7 @@ impl FormatPlan<'_> {
                 original_root,
                 self.sources.files(),
                 &formatted,
+                None,
                 backup,
                 verify,
             ) {

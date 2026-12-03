@@ -42,6 +42,7 @@ Use - to format a buffer from stdin and write the formatted source to stdout.\n\
 The default style is standard. Use --style=legacy for the previous layout.\n\
 Use --config=PATH and --config-option=KEY=VALUE to select and override TOML settings.\n\
 Use --emit=files|stdout|diff, --files-with-diff, --backup, --quiet, --verbose or --color=auto|always|never to control output.\n\
+--emit=diff writes a complete unified patch. --color controls the human check diff.\n\
 --line-range selects inclusive, one-based lines and expands to complete source items.\n\
 --expect-source-id requires the captured sha256: source identity to match.\n\
 --edits reports UTF-8 byte replacements without writing source files.\n\
@@ -403,7 +404,11 @@ pub fn cli(args: &[OsString]) -> ExitCode {
             }
             return emit_preview(text.as_bytes(), &report);
         }
-        if !options.check && options.emit != Some(EmitMode::Diff) {
+        if options.emit == Some(EmitMode::Diff) && result["formatted_source_id"].is_string() {
+            let patch = result["diff"].as_str().expect("validated patch");
+            return emit_preview(patch.as_bytes(), &report);
+        }
+        if !options.check {
             if let Some(text) = result.get("formatted").and_then(|value| value.as_str()) {
                 return emit_preview(text.as_bytes(), &report);
             }
@@ -434,19 +439,11 @@ pub fn cli(args: &[OsString]) -> ExitCode {
             }
         }
     }
-    if options.emit == Some(EmitMode::Diff) && !options.check && report.exit_code == 0 {
-        let text = report
-            .envelope
-            .result
-            .as_ref()
-            .and_then(|result| result["diff"].as_str())
-            .unwrap_or_default();
-        return emit_preview(text.as_bytes(), &report);
-    }
-    if !options.check
-        && (report.envelope.command == BUFFER_COMMAND
-            || options.emit.is_some_and(|mode| mode != EmitMode::Files)
-            || options.files_with_diff)
+    if options.emit == Some(EmitMode::Diff)
+        || !options.check
+            && (report.envelope.command == BUFFER_COMMAND
+                || options.emit == Some(EmitMode::Stdout)
+                || options.files_with_diff)
     {
         report.envelope.result = None;
     }
@@ -530,13 +527,13 @@ fn execute(
         if selected.is_directory() && options.single_source_options() {
             return usage("Editor options and --emit=stdout require one .qli file or stdin.");
         }
-        selected.capture()
+        selected.capture().map(|input| (input, None))
     } else if options.single_source_options() {
         return usage("Editor options and --emit=stdout require one .qli file or stdin.");
     } else {
-        inputs::capture_files(paths)
+        inputs::capture_files(paths).map(|(input, parents)| (input, Some(parents)))
     };
-    let input = match input {
+    let (input, parents) = match input {
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
     };
@@ -578,6 +575,7 @@ fn execute(
         &input.original_root,
         sources.files(),
         &formatted,
+        parents.as_ref(),
         options.backup,
         || verify(&identity),
     ) {
@@ -648,11 +646,6 @@ fn prepare(
         }
     }
     let prepared = if let Some(requested) = options.line_range {
-        if settings.layout.transforms_tokens() {
-            report.envelope.diagnostics.push(transforms::skipped(
-                "Token-changing operations require a whole-file selection.".into(),
-            ));
-        }
         let (label, bytes) = sources.files().first_key_value().expect("single source");
         let allow_recovery = options.edits && !options.check;
         formatter::format_selected_lines(label, bytes, settings.layout, requested, allow_recovery)
@@ -784,37 +777,36 @@ fn preview(
             .expect("validated UTF-8 candidate");
         result["formatted"] = json!(text);
     }
-    if result["check"] == true {
-        return check(report, sources.files(), formatted);
+    let emit_patch = options.emit == Some(EmitMode::Diff);
+    if emit_patch {
+        result["diff"] = json!(formatter::patch(sources.files(), formatted));
     }
-    if options.emit == Some(EmitMode::Diff) {
-        result["diff"] = json!(diff(sources.files(), formatted));
+    if options.check && sources.files() != formatted {
+        if !emit_patch {
+            result["diff"] = json!(diff(sources.files(), formatted));
+        }
+        return formatting_required(report);
     }
     report
 }
 
-fn check(mut report: Report, original: &Files, formatted: &Files) -> Report {
-    if original != formatted {
-        report.envelope.result.as_mut().expect("bound result")["diff"] =
-            json!(diff(original, formatted));
-        let message = if report
-            .envelope
-            .result
-            .as_ref()
-            .is_some_and(|result| result.get("edits").is_some())
-        {
-            "The captured source requires formatting. The result includes the proposed byte edits."
-        } else if report.envelope.command == BUFFER_COMMAND {
-            "Standard input requires formatting; rerun without --check to obtain the formatted source."
-        } else {
-            "Source formatting is required; rerun without --check to apply changes."
-        };
-        return bound_failure(
-            report,
-            Diagnostic::error("formatting_required", "qlirgo", message),
-        );
-    }
-    report
+fn formatting_required(report: Report) -> Report {
+    let message = if report
+        .envelope
+        .result
+        .as_ref()
+        .is_some_and(|result| result.get("edits").is_some())
+    {
+        "The captured source requires formatting. The result includes the proposed byte edits."
+    } else if report.envelope.command == BUFFER_COMMAND {
+        "Standard input requires formatting; rerun without --check to obtain the formatted source."
+    } else {
+        "Source formatting is required; rerun without --check to apply changes."
+    };
+    bound_failure(
+        report,
+        Diagnostic::error("formatting_required", "qlirgo", message),
+    )
 }
 
 #[cfg(test)]

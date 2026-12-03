@@ -8,7 +8,9 @@ use std::path::Path;
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{Files, InputDirectory};
 
-use super::{changed_files, validate_formatted};
+#[cfg(unix)]
+use super::inputs::DirectoryIdentity;
+use super::{changed_files, inputs::ParentIdentities, validate_formatted};
 
 #[derive(Debug)]
 pub struct ApplyFailure {
@@ -68,7 +70,7 @@ pub fn apply_captured_with_verifier(
 ) -> Result<Vec<String>, ApplyFailure> {
     root.verify().map_err(|error| failure(error, &[]))?;
     validate_formatted(original, formatted).map_err(|diagnostic| failure(diagnostic, &[]))?;
-    apply_prepared(root, original, formatted, false, verify)
+    apply_prepared(root, original, formatted, None, false, verify)
 }
 
 /// Apply a candidate validated by this formatter invocation.
@@ -76,6 +78,7 @@ pub(crate) fn apply_prepared(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    parents: Option<&ParentIdentities>,
     backup: bool,
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
@@ -83,7 +86,7 @@ pub(crate) fn apply_prepared(
     if original.is_empty() {
         return Ok(Vec::new());
     }
-    apply(root, original, formatted, backup, verify)
+    apply(root, original, formatted, parents, backup, verify)
 }
 
 #[cfg(unix)]
@@ -205,10 +208,19 @@ fn apply(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    parents: Option<&ParentIdentities>,
     backup: bool,
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
-    apply_inner(root, original, formatted, backup, |_, _| {}, verify)
+    apply_inner(
+        root,
+        original,
+        formatted,
+        parents,
+        backup,
+        |_, _| {},
+        verify,
+    )
 }
 
 #[cfg(all(unix, test))]
@@ -219,7 +231,15 @@ fn apply_with_hook(
     before_replace: impl FnMut(&str, usize),
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
-    apply_inner(root, original, formatted, false, before_replace, verify)
+    apply_inner(
+        root,
+        original,
+        formatted,
+        None,
+        false,
+        before_replace,
+        verify,
+    )
 }
 
 #[cfg(unix)]
@@ -227,6 +247,7 @@ fn apply_inner(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    parents: Option<&ParentIdentities>,
     backup: bool,
     mut before_replace: impl FnMut(&str, usize),
     verify: impl FnOnce() -> Result<(), Diagnostic>,
@@ -239,10 +260,15 @@ fn apply_inner(
     let directory_flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let root_file = root.held_file().map_err(|error| failure(error, &[]))?;
 
-    fn parent(root: &File, label: &str, flags: OFlags) -> Result<(File, String), Diagnostic> {
+    fn parent(
+        root: &File,
+        label: &str,
+        flags: OFlags,
+        ancestry: Option<&[DirectoryIdentity]>,
+    ) -> Result<(File, String), Diagnostic> {
         let mut directory = root.try_clone().map_err(|error| io_error(label, error))?;
-        let mut components = label.split('/').peekable();
-        while let Some(component) = components.next() {
+        let mut components = label.split('/').enumerate().peekable();
+        while let Some((index, component)) = components.next() {
             if components.peek().is_none() {
                 return Ok((directory, component.to_owned()));
             }
@@ -250,9 +276,25 @@ fn apply_inner(
                 openat(&directory, component, flags, Mode::empty())
                     .map_err(|error| io_error(label, error))?,
             );
+            if let Some(ancestry) = ancestry {
+                let actual =
+                    DirectoryIdentity::read(&directory).map_err(|error| io_error(label, error))?;
+                if ancestry.get(index) != Some(&actual) {
+                    return Err(changed(label));
+                }
+            }
         }
         Err(io_error(label, "Invalid empty source path."))
     }
+
+    let open_parent = |label: &str| {
+        parent(
+            &root_file,
+            label,
+            directory_flags,
+            parents.map(|parents| parents[label].as_slice()),
+        )
+    };
 
     fn current(directory: &File, name: &str, label: &str) -> Result<Vec<u8>, Diagnostic> {
         let fd = openat(
@@ -279,8 +321,7 @@ fn apply_inner(
 
     // All selected source paths are checked, including files with no changes.
     for (label, expected) in original {
-        let (directory, name) =
-            parent(&root_file, label, directory_flags).map_err(|error| failure(error, &[]))?;
+        let (directory, name) = open_parent(label).map_err(|error| failure(error, &[]))?;
         if current(&directory, &name, label).map_err(|error| failure(error, &[]))? != *expected {
             return Err(failure(changed(label), &[]));
         }
@@ -302,8 +343,7 @@ fn apply_inner(
     let mut updated = Vec::new();
     let mut verify = Some(verify);
     for label in changed_files(original, formatted) {
-        let (directory, name) = parent(&root_file, &label, directory_flags)
-            .map_err(|error| failure(error, &updated))?;
+        let (directory, name) = open_parent(&label).map_err(|error| failure(error, &updated))?;
         let input = File::from(
             openat(
                 &directory,
@@ -350,8 +390,8 @@ fn apply_inner(
 
         before_replace(&candidate.label, updated.len());
         root.verify().map_err(|error| failure(error, &updated))?;
-        let (fresh_parent, _) = parent(&root_file, &candidate.label, directory_flags)
-            .map_err(|error| failure(error, &updated))?;
+        let (fresh_parent, _) =
+            open_parent(&candidate.label).map_err(|error| failure(error, &updated))?;
         let old_parent = fstat(&candidate.stage.parent)
             .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
         let new_parent = fstat(&fresh_parent)
@@ -433,6 +473,71 @@ fn backup_original(
 mod tests {
     use super::super::format_files;
     use super::*;
+
+    #[test]
+    fn explicit_file_updates_reject_replaced_directory_ancestry() {
+        use std::fs;
+
+        for during_staging in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let first = root.path().join("a.qli");
+            let ancestor = root.path().join("nested");
+            let moved = root.path().join("moved");
+            let second = ancestor.join("child/z.qli");
+            fs::create_dir_all(second.parent().unwrap()).unwrap();
+            let original = "fn f(b:Bit)->Bit{b}\n";
+            let first_source = if during_staging {
+                "fn f(b: Bit) -> Bit {\n    b\n}\n"
+            } else {
+                original
+            };
+            fs::write(&first, first_source).unwrap();
+            fs::write(&second, original).unwrap();
+            let (input, parents) =
+                super::super::inputs::capture_files(&[first.clone(), second.clone()]).unwrap();
+            let formatted = format_files(input.sources.files()).unwrap();
+            let replace = || {
+                fs::rename(&ancestor, &moved).unwrap();
+                fs::create_dir(&ancestor).unwrap();
+                if during_staging {
+                    // Reattach the original immediate parent under a different ancestor.
+                    fs::rename(moved.join("child"), ancestor.join("child")).unwrap();
+                } else {
+                    fs::create_dir(ancestor.join("child")).unwrap();
+                    fs::write(&second, original).unwrap();
+                }
+            };
+            if !during_staging {
+                replace();
+            }
+            let failure = apply_inner(
+                &input.original_root,
+                input.sources.files(),
+                &formatted,
+                Some(&parents),
+                true,
+                |_, _| {
+                    if during_staging {
+                        replace();
+                    }
+                },
+                || Ok(()),
+            )
+            .unwrap_err();
+            assert_eq!(failure.diagnostic.id, "source_changed");
+            assert!(failure.updated_files.is_empty());
+            assert_eq!(fs::read_to_string(&first).unwrap(), first_source);
+            assert_eq!(fs::read_to_string(&second).unwrap(), original);
+            assert!(!root.path().join("a.qli.bk").exists());
+            assert!(!ancestor.join("child/z.qli.bk").exists());
+            if !during_staging {
+                assert_eq!(
+                    fs::read_to_string(moved.join("child/z.qli")).unwrap(),
+                    original
+                );
+            }
+        }
+    }
 
     #[test]
     fn mismatched_staging_entries_are_neither_installed_nor_cleaned_up() {
@@ -579,6 +684,7 @@ fn apply(
     _root: &InputDirectory,
     _original: &Files,
     _formatted: &Files,
+    _parents: Option<&ParentIdentities>,
     _backup: bool,
     _verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {

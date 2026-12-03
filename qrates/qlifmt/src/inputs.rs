@@ -1,13 +1,52 @@
 //! Capture an explicit file list under one descriptor-anchored directory.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{
     Files, FrozenSources, InputDirectory, TOTAL_BYTES, portable_relative,
 };
 use crate::support::source::{SourceInput, SourcePath, source_parent};
+
+pub(crate) type ParentIdentities = BTreeMap<String, Vec<DirectoryIdentity>>;
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct DirectoryIdentity {
+    device: u64,
+    inode: u64,
+    created: Option<SystemTime>,
+}
+
+impl DirectoryIdentity {
+    #[cfg(unix)]
+    pub(super) fn read(directory: &std::fs::File) -> std::io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+
+        let metadata = directory.metadata()?;
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            created: metadata.created().ok(),
+        })
+    }
+
+    fn capture(directory: &InputDirectory) -> Result<Self, Diagnostic> {
+        #[cfg(unix)]
+        {
+            Self::read(&directory.held_file()?).map_err(|error| invalid(error.to_string()))
+        }
+        #[cfg(not(unix))]
+        {
+            directory.identity().map(|(device, inode)| Self {
+                device,
+                inode,
+                created: None,
+            })
+        }
+    }
+}
 
 fn invalid(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("input", "qlifmt", message)
@@ -54,9 +93,12 @@ pub(super) fn select_files(
     Ok((original_root, relative))
 }
 
-pub(super) fn capture_files(paths: &[PathBuf]) -> Result<SourceInput, Diagnostic> {
+pub(super) fn capture_files(
+    paths: &[PathBuf],
+) -> Result<(SourceInput, ParentIdentities), Diagnostic> {
     let (original_root, relative_paths) = select_files(paths)?;
     let mut files = Files::new();
+    let mut parents = ParentIdentities::new();
     let mut total = 0;
     let mut identities = BTreeSet::new();
     for relative in &relative_paths {
@@ -65,12 +107,14 @@ pub(super) fn capture_files(paths: &[PathBuf]) -> Result<SourceInput, Diagnostic
             return Err(invalid(format!("Repeated source file: {label:?}.")));
         }
         let mut directory = original_root.clone();
+        let mut ancestry = Vec::new();
         for component in relative
             .parent()
             .expect("relative file parent")
             .components()
         {
             directory = directory.child(component.as_os_str())?;
+            ancestry.push(DirectoryIdentity::capture(&directory)?);
         }
         let name = relative.file_name().expect("relative filename");
         let (bytes, identity) = directory.read_regular_with_identity(name)?;
@@ -87,12 +131,16 @@ pub(super) fn capture_files(paths: &[PathBuf]) -> Result<SourceInput, Diagnostic
                 "Explicit sources exceed the 16 MiB aggregate limit.",
             ));
         }
+        parents.insert(label.clone(), ancestry);
         files.insert(label, bytes);
     }
     original_root.verify()?;
-    Ok(SourceInput {
-        sources: FrozenSources::from_files(files)?,
-        original_root,
-        directory_input: false,
-    })
+    Ok((
+        SourceInput {
+            sources: FrozenSources::from_files(files)?,
+            original_root,
+            directory_input: false,
+        },
+        parents,
+    ))
 }

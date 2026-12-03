@@ -31,51 +31,59 @@ pub(super) fn rewrite(
     let mut output = source.to_owned();
     if settings.remove_nested_parens {
         let mut edits = Vec::new();
+        let mut blocked = false;
         for (index, declaration) in original.syntax.decls.iter().enumerate() {
-            let Some((span, value)) = atom(&declaration.body) else {
+            let Some((span, value)) = atomic_result(&declaration.body) else {
                 continue;
             };
             let text = &source[span.start..span.end];
+            if !nested_grouping(text) {
+                continue;
+            }
+
             let mut inner = text.trim();
-            let mut pairs = 0;
             while let Some(group) = inner
                 .strip_prefix('(')
                 .and_then(|group| group.strip_suffix(')'))
             {
                 inner = group.trim();
-                pairs += 1;
             }
-            if pairs < 2 || inner != value {
-                continue;
+            if let Some(value) = value.filter(|&value| inner == value) {
+                edits.push((index, span, value));
+            } else {
+                blocked = true;
             }
-            edits.push((index, span, value));
         }
-        let mut proposed = String::with_capacity(source.len());
-        let mut cursor = 0;
-        for &(_, span, value) in &edits {
-            proposed.push_str(&source[cursor..span.start]);
-            proposed.push('(');
-            proposed.push_str(value);
-            proposed.push(')');
-            cursor = span.end;
-        }
-        proposed.push_str(&source[cursor..]);
-        let valid = !edits.is_empty()
-            && parse_documented_module(&proposed).is_ok_and(|reparsed| {
+        if !edits.is_empty() {
+            let mut proposed = String::with_capacity(source.len());
+            let mut cursor = 0;
+            for &(_, span, value) in &edits {
+                proposed.push_str(&source[cursor..span.start]);
+                proposed.push('(');
+                proposed.push_str(value);
+                proposed.push(')');
+                cursor = span.end;
+            }
+            proposed.push_str(&source[cursor..]);
+            if parse_documented_module(&proposed).is_ok_and(|reparsed| {
                 original.syntax.decls.len() == reparsed.syntax.decls.len()
                     && edits.iter().all(|&(index, _, value)| {
-                        atom(&reparsed.syntax.decls[index].body)
-                            .is_some_and(|(_, candidate)| candidate == value)
+                        atomic_result(&reparsed.syntax.decls[index].body)
+                            .and_then(|(_, candidate)| candidate)
+                            == Some(value)
                     })
                     && same_documentation(original, &reparsed)
-            });
-        if valid {
-            output = proposed;
-        } else {
+            }) {
+                output = proposed;
+            } else {
+                blocked = true;
+            }
+        }
+        if blocked {
             diagnostics.push(skipped(format!("{label}: nested parentheses are eligible only around an uncommented atomic function result.")));
         }
     }
-    if settings.reorder_imports {
+    if settings.reorder_imports && has_unordered_group(original) {
         // Reparse after parenthesis edits so every span is relative to these bytes.
         let parsed = parse_documented_module(&output).expect("validated rewrite");
         if let Some((range, replacement)) = private_gate_group(&output, &parsed) {
@@ -134,10 +142,9 @@ fn block_trailing_commas(source: &str) -> (String, bool) {
             RBrace => {
                 let leaf_block = braces.pop().is_some_and(|(after_arrow, _)| after_arrow);
                 let terminal = tokens.get(index + 1).filter(|next| next.kind == RBrace);
-                if let Some(next) = terminal.filter(|_| leaf_block) {
-                    if braces.last().is_some_and(|(_, qif)| *qif)
-                        || !source[item.span.end..next.span.start].trim().is_empty()
-                    {
+                let eligible = leaf_block && braces.last().is_some_and(|(_, qif)| !qif);
+                if let Some(next) = terminal.filter(|_| eligible) {
+                    if !source[item.span.end..next.span.start].trim().is_empty() {
                         skipped = true;
                     } else {
                         result.push_str(&source[cursor..item.span.end]);
@@ -154,28 +161,77 @@ fn block_trailing_commas(source: &str) -> (String, bool) {
     (result, skipped)
 }
 
-fn atom(body: &FnBody) -> Option<(Span, &str)> {
+// Both outer pairs must surround the whole expression. A tuple such as
+// ((a), (b)) has adjacent opening parentheses but no second enclosing pair.
+fn nested_grouping(text: &str) -> bool {
+    use TokenKind::{LParen, RParen};
+    if !text.trim_start().starts_with('(') {
+        return false;
+    }
+    let Ok(tokens) = lex(text) else {
+        return false;
+    };
+    let [first, second, .., penultimate, last, _eof] = tokens.as_slice() else {
+        return false;
+    };
+    if first.kind != LParen
+        || second.kind != LParen
+        || penultimate.kind != RParen
+        || last.kind != RParen
+    {
+        return false;
+    }
+    let trailing = tokens.len() - 3;
+    let mut depth = 0;
+    for token in &tokens[..trailing] {
+        match token.kind {
+            LParen => depth += 1,
+            RParen => {
+                if depth <= 2 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    depth == 2
+}
+
+fn atomic_result(body: &FnBody) -> Option<(Span, Option<&str>)> {
     let bit = |value| if value { "1" } else { "0" };
     match body {
         FnBody::Quantum(block) => {
             let result = &block.result;
             let value = match &result.kind {
-                ExprKind::Name(name) => name.text.as_str(),
-                ExprKind::Bit(value) => bit(*value),
-                _ => return None,
+                ExprKind::Name(name) => Some(name.text.as_str()),
+                ExprKind::Bit(value) => Some(bit(*value)),
+                _ => None,
             };
             Some((result.span, value))
         }
         FnBody::Basis(result) => {
             let value = match &result.kind {
-                BasisExprKind::Name(name) => name.text.as_str(),
-                BasisExprKind::Bit(value) => bit(*value),
-                _ => return None,
+                BasisExprKind::Name(name) => Some(name.text.as_str()),
+                BasisExprKind::Bit(value) => Some(bit(*value)),
+                _ => None,
             };
             Some((result.span, value))
         }
         _ => None,
     }
+}
+
+fn has_unordered_group(module: &DocumentedModule) -> bool {
+    module.syntax.uses.windows(2).any(|pair| {
+        pair[0].span == pair[1].span
+            && pair[0]
+                .path
+                .iter()
+                .map(|part| &part.text)
+                .cmp(pair[1].path.iter().map(|part| &part.text))
+                .is_gt()
+    })
 }
 
 fn imports(module: &DocumentedModule) -> BTreeSet<Vec<&str>> {

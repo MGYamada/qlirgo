@@ -475,14 +475,20 @@ be formatted independently of type or ownership checking.
 - `--emit=stdout` prints the validated bytes for one file or buffer. Stdin
   uses raw stdout by default. The synthetic label `stdin.qli` names the
   buffer in diagnostics and identities. Stdin performs no source discovery.
-- `--emit=diff` prints a unified diff and succeeds when there are differences.
-  `--check` reports differences with exit 1 and `formatting_required`.
-  Invalid syntax uses the compiler diagnostic `parse`. Invalid settings use
-  `invalid_format_config`. Diffs preserve line-ending annotations and
-  truncate explicitly at 64 KiB.
+- `--emit=diff` emits a complete unified patch against the captured source
+  bytes. Its lines preserve LF and CRLF and use the unified patch marker for
+  a missing final newline. An unchanged candidate emits an empty patch.
+  JSON returns the patch in `diff`. Both candidates exit 0 in patch mode.
+  Combining with `--check` uses its exit-status rules.
+- `--check` reports differences with exit 1 and `formatting_required`. The
+  default check diff annotates line endings and marks truncation at 64 KiB.
+  Combine `--check` with `--emit=diff` to get the complete patch with check
+  exit status. Invalid syntax uses the compiler diagnostic `parse`.
+  Invalid settings use `invalid_format_config`.
 - `--files-with-diff` (or `-l`) previews changed paths in sorted order.
   Combining it with `--check` keeps the check exit status. `--color=auto`
-  colors a human diff only on a terminal. `always` and `never` override it.
+  colors a human check diff only on a terminal. `always` and `never`
+  override it. Unified patches contain no terminal color codes.
   `--verbose` (or `-v`) reports the source count on stderr. `--quiet`
   (or `-q`) suppresses the ordinary success summary.
 
@@ -537,9 +543,11 @@ in their written order.
 atomic name or bit literal that is the result of a supported function
 body. It preserves one grouping pair and checks the reparsed atom and
 documentation. Tuples, unit and compound expressions retain their
-parentheses. Ineligible requests can produce `format_transform_skipped`
-warnings. Use `--emit=diff` or `--check` to inspect the changes. Editor
-line ranges skip token transformations.
+parentheses. A rewrite candidate that fails an eligibility or preservation
+check can produce `format_transform_skipped`. Already compliant sources
+and sources without a rewrite candidate are quiet. Use `--emit=diff` or
+`--check` to inspect the changes. Editor line ranges use layout formatting
+only.
 
 `match_block_trailing_comma` adds the optional comma after the last explicit
 block arm of `match` and `qmatch`. Commas between arms are already required.
@@ -634,8 +642,11 @@ Checks, linting and artifacts must consume the captured bytes, not a later read 
 
 Retain captured source/qrate directory descriptors until effects finish.
 Formatting revalidates the captured source root and its retained ancestors, then
-uses that capability for source replacement. Build and qrate documentation
-publish relative to the captured qrate directory. Replacing a directory with a
+uses that capability for source replacement. For an explicit list of files,
+capture the identity of each selected file's directory ancestry below the
+common root. Verify that ancestry before any write and again when opening and
+revalidating the directory used for each replacement. Build and qrate
+documentation publish relative to the captured qrate directory. Replacing a directory with a
 byte-identical one cannot redirect effects. Directory/name revalidation remains
 best-effort race detection, not a filesystem lock; descriptor-relative writes
 remain bound to the retained object even across a later rename. These live
