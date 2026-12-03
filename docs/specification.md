@@ -205,7 +205,7 @@ Qlirgo treats child-tool output as untrusted transport: validate the closed enve
 
 Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. Candidates must pass syntax, comment preservation, and doc-comment attachment validation. See the opt-in transformations and editor recovery rules below for their additional validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
-File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. A file setting or any non-style command-line setting adds `format_config` with
+File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. A captured file, a non-style command-line setting, or an editor request adds `format_config` with
 `settings`, `origins` and `config_id`. The origins map contains one entry per
 setting with value `default`, `file` or `command_line`. The file identity is a
 framed `qlifmt.configuration.v1` digest of the exact captured bytes under the
@@ -458,7 +458,8 @@ is independent of the Qleisli edition.
 
 Standalone `qlifmt` accepts one directory, one or more regular `.qli`
 files, or one input `-` for stdin. Explicit file lists accept up to 4096
-distinct paths, with labels relative to their common parent. Each source
+distinct files, with labels relative to their common parent. Multiple paths
+to the same file are rejected. Each source
 and candidate has a 1 MiB limit. The combined limit is 16 MiB. Exceeding
 the input limit produces `limit` and exceeding the candidate limit
 produces `format_candidate_limit`. The formatter parses every file and
@@ -511,15 +512,15 @@ settings, and `minimal` for values differing from the defaults.
 | `max_width`, `tab_spaces`, `hard_tabs` | `100`, `4`, `false`. Width accepts 20 to 400. Indentation accepts 1 to 16 columns per level. |
 | `newline_style` | `preserve` uses the first newline in layout whitespace, or LF if none exists. `lf` and `crlf` select layout line endings. Content inside block comments is always preserved. |
 | `use_small_heuristics` | `true`. Set to `false` to disable compact imports and the optional width heuristics in standard style. |
-| `fn_call_width`, `fn_params_layout` | `0` and `auto`. A positive call threshold places arguments on separate lines when a recognized named call's argument list exceeds it. `vertical` puts each parameter of a nonempty signature on a separate line. |
+| `fn_call_width`, `fn_params_layout` | `0` and `auto`. A positive call threshold places arguments on separate lines when a recognized named call's argument list exceeds it. `vertical` puts each parameter of a nonempty signature on a separate line. `tall` does this when the list exceeds `max_width`. `compressed` is an alias for `auto`. |
 | `struct_lit_width`, `chain_width` | `0` and `0`. Positive thresholds enable compact record literals with simple field values and break long runs of named field accesses. |
 | `single_line_if_else_max_width` | `0`. A positive threshold allows a simple runtime condition with atomic branches on one line. |
 | `disable_all_formatting` | `false`. When enabled, the formatter still checks syntax and returns the captured bytes. |
-| `reorder_imports`, `remove_nested_parens` | `false` and `false`. Enable each transform independently. |
+| `reorder_imports`, `remove_nested_parens`, `match_block_trailing_comma` | Each defaults to `false`. Enable each transform independently. |
+| `print_misformatted_file_names` | `false`. List changed paths instead of the ordinary human summary during file writes or checks. |
 
 An optional width accepts zero through `max_width`. The four optional
-widths and explicit parameter layout apply to standard style. With both
-transforms disabled, syntax tokens, comment bytes and order, and
+widths and explicit parameter layout apply to standard style. With token transforms disabled, syntax tokens, comment bytes and order, and
 doc-comment attachment are preserved.
 
 ### Opt-in token transformations
@@ -538,7 +539,13 @@ body. It preserves one grouping pair and checks the reparsed atom and
 documentation. Tuples, unit and compound expressions retain their
 parentheses. Ineligible requests can produce `format_transform_skipped`
 warnings. Use `--emit=diff` or `--check` to inspect the changes. Editor
-line ranges skip both token transforms.
+line ranges skip token transformations.
+
+`match_block_trailing_comma` adds the optional comma after the last explicit
+block arm of `match` and `qmatch`. Commas between arms are already required.
+The `qif` grammar requires the closing brace directly after the final arm
+and retains that form. An intervening comment prevents insertion and yields a
+diagnostic. The candidate must reparse with the same attached documentation.
 
 ### Editor selections and byte edits
 

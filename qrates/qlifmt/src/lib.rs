@@ -297,6 +297,9 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             "--print-config cannot be combined with formatting modes.",
         )));
     }
+    if options.emit == Some(EmitMode::Files) && matches!(options.input, Some(Input::Stdin)) {
+        return Err(Box::new(usage("--emit=files requires filesystem input.")));
+    }
     if options.emit == Some(EmitMode::Stdout) && (options.check || options.files_with_diff) {
         return Err(Box::new(usage(
             "--emit=stdout cannot be combined with --check or --files-with-diff.",
@@ -381,7 +384,10 @@ pub fn cli(args: &[OsString]) -> ExitCode {
                 result["source_count"].as_u64().unwrap_or(0)
             );
         }
-        if options.files_with_diff
+        let configured_file_list = report.envelope.command == "fmt"
+            && options.emit.unwrap_or_default() == EmitMode::Files
+            && result["format_config"]["settings"]["print_misformatted_file_names"] == true;
+        if (options.files_with_diff || configured_file_list)
             && (report.exit_code == 0
                 || report
                     .envelope
@@ -390,10 +396,11 @@ pub fn cli(args: &[OsString]) -> ExitCode {
                     .all(|item| item.severity != "error" || item.id == "formatting_required"))
         {
             let files = result["changed_files"].as_array().expect("changed paths");
-            let text: String = files
-                .iter()
-                .map(|file| format!("{}\n", file.as_str().expect("changed path")))
-                .collect();
+            let mut text = String::new();
+            for file in files {
+                text.push_str(file.as_str().expect("changed path"));
+                text.push('\n');
+            }
             return emit_preview(text.as_bytes(), &report);
         }
         if !options.check && options.emit != Some(EmitMode::Diff) {
@@ -408,18 +415,21 @@ pub fn cli(args: &[OsString]) -> ExitCode {
         };
         if color {
             if let Some(diff) = result["diff"].as_str().filter(|diff| !diff.is_empty()) {
-                let colored: String = diff
-                    .split_inclusive('\n')
-                    .map(|line| {
-                        let code = match line.as_bytes().first() {
-                            Some(b'+') => "32",
-                            Some(b'-') => "31",
-                            Some(b'@') => "36",
-                            _ => return line.to_owned(),
-                        };
-                        format!("\x1b[{code}m{}\x1b[0m\n", line.trim_end_matches('\n'))
-                    })
-                    .collect();
+                let mut colored = String::with_capacity(diff.len());
+                for line in diff.split_inclusive('\n') {
+                    let prefix = match line.as_bytes().first() {
+                        Some(b'+') => "\x1b[32m",
+                        Some(b'-') => "\x1b[31m",
+                        Some(b'@') => "\x1b[36m",
+                        _ => {
+                            colored.push_str(line);
+                            continue;
+                        }
+                    };
+                    colored.push_str(prefix);
+                    colored.push_str(line.trim_end_matches('\n'));
+                    colored.push_str("\x1b[0m\n");
+                }
                 report.envelope.result.as_mut().expect("formatted result")["diff"] = json!(colored);
             }
         }
@@ -615,7 +625,7 @@ fn prepare(
     if command == BUFFER_COMMAND || options.emit == Some(EmitMode::Stdout) {
         result["formatted"] = serde_json::Value::Null;
     }
-    if settings.changed() {
+    if settings.changed() || options.edits || options.line_range.is_some() {
         result["format_config"] = settings.metadata();
     }
     if let Some(requested) = options.line_range {
@@ -638,7 +648,7 @@ fn prepare(
         }
     }
     let prepared = if let Some(requested) = options.line_range {
-        if settings.layout.reorder_imports || settings.layout.remove_nested_parens {
+        if settings.layout.transforms_tokens() {
             report.envelope.diagnostics.push(transforms::skipped(
                 "Token-changing operations require a whole-file selection.".into(),
             ));
@@ -699,9 +709,7 @@ fn format_candidates(
     settings: Settings,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Files, Diagnostic> {
-    if settings.disable_all_formatting
-        || (!settings.reorder_imports && !settings.remove_nested_parens)
-    {
+    if settings.disable_all_formatting || !settings.transforms_tokens() {
         return formatter::format_files_with_settings(original, settings);
     }
     let mut rewritten = Files::new();

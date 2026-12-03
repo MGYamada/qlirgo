@@ -128,6 +128,22 @@ def verify_buffer_format(binary, environment, tool):
             and result["updated_files"] == [], "Formatter buffer metadata does not match the candidate")
 
 
+def editor_position(source, offset):
+    """Convert a captured UTF-8 byte offset to a zero-based editor position."""
+    previous, _, column = source[:offset].rpartition(b"\n")
+    line = previous.count(b"\n") + 1 if b"\n" in source[:offset] else 0
+    return line, len(column.decode("utf-8").encode("utf-16-le")) // 2
+
+
+def editor_offset(source, position):
+    """Translate an editor position on the same LF/CRLF snapshot back to bytes."""
+    line, column = position
+    lines = source.split(b"\n")
+    units = lines[line].decode("utf-8").encode("utf-16-le")
+    prefix = units[:column * 2].decode("utf-16-le").encode("utf-8")
+    return sum(len(previous) + 1 for previous in lines[:line]) + len(prefix)
+
+
 def verify_editor_format(binary, environment, tool):
     prefix = b"fn before(b:Bit)->Bit{b}\r\n"
     suffix = b"fn after(b:Bit)->Bit{b}\n"
@@ -154,8 +170,15 @@ def verify_editor_format(binary, environment, tool):
             and source[start - 1:start + 1] != b"\r\n" and source[end - 1:end + 1] != b"\r\n"
             and source[:start] + edit["replacement"].encode("utf-8") + source[end:] == expected,
             "Formatter byte edit changed bytes outside the selection or did not replay")
-    for boundary in (start, end):
-        source[:boundary].decode("utf-8")
+    positions = [editor_position(source, boundary) for boundary in (start, end)]
+    editor_start, editor_end = (editor_offset(source, position) for position in positions)
+    require(editor_start == start and editor_end == end
+            and source[:editor_start] + edit["replacement"].encode() + source[editor_end:] == expected,
+            "UTF-16 editor coordinates did not replay the formatter result")
+    after_emoji = len(prefix + docs.rstrip(b"\r\n"))
+    require(editor_position(source, after_emoji) == (1, 7)
+            and editor_offset(source, (1, 7)) == after_emoji,
+            "UTF-16 editor conversion did not account for a CRLF line and a surrogate pair")
 
     stale = invoke(binary, arguments, environment, "qlifmt", expected_exit=1, source=expected)
     require([item["id"] for item in stale["diagnostics"]] == ["source_changed"]
@@ -163,7 +186,60 @@ def verify_editor_format(binary, environment, tool):
             and all(stale["result"][field] is None for field in ("edits", "formatted", "formatted_source_id")),
             "Formatter offered edits for a stale buffer")
     return {"source_id": before_id, "formatted_source_id": after_id,
-            "line_range": result["line_range"], "edits": edits, "stale_diagnostic": "source_changed"}
+            "line_range": result["line_range"], "edits": edits, "editor_positions": positions,
+            "stale_diagnostic": "source_changed"}
+
+
+def verify_formatter_config(binary, environment, tool):
+    """Require the same candidate for a configured file, check and editor buffer."""
+    source = "/// \u96ea\U0001f600\r\nfn f(b:Bit)->Bit{b}\r\n".encode()
+    expected = "/// \u96ea\U0001f600\nfn f(b: Bit) -> Bit {\n  b\n}\n".encode()
+    settings = b"tab_spaces = 2\nnewline_style = 'lf'\n"
+    with tempfile.TemporaryDirectory(prefix="qlifmt-config-") as directory:
+        base = Path(directory)
+        config = base / "qlifmt.toml"
+        path = base / "stdin.qli"
+        config.write_bytes(settings)
+        path.write_bytes(source)
+        overrides = ["--config-option=max_width=80"]
+        preview = invoke(binary, [str(path), *overrides, "--emit=stdout"], environment, "qlifmt")
+        editor = invoke(binary, ["-", f"--config={config}", *overrides, "--edits"],
+                        environment, "qlifmt", source=source)
+        check = invoke(binary, [str(path), *overrides, "--check"], environment, "qlifmt", 1)
+        results = [report["result"] for report in (preview, editor, check)]
+        config_id = input_id("qlifmt.configuration.v1", {"qlifmt.toml": settings})
+        source_id = input_id("qleisli.source.v1", {"stdin.qli": source})
+        formatted_id = input_id("qleisli.source.v1", {"stdin.qli": expected})
+        for result in results:
+            require(result["source_id"] == source_id and result["formatted_source_id"] == formatted_id
+                    and result["tool"] == tool and result["updated_files"] == []
+                    and result["format_config"]["config_id"] == config_id
+                    and result["format_config"]["origins"]["tab_spaces"] == "file"
+                    and result["format_config"]["origins"]["max_width"] == "command_line",
+                    "Configured editor, file preview and check disagree")
+        require(results[0]["formatted"].encode() == results[1]["formatted"].encode() == expected
+                and [item["id"] for item in check["diagnostics"]] == ["formatting_required"],
+                "Formatter check or preview did not report the configured candidate")
+        [edit] = results[1]["edits"]
+        start, end = (editor_offset(source, editor_position(source, edit[key])) for key in ("start", "end"))
+        require(source[:start] + edit["replacement"].encode() + source[end:] == expected,
+                "Configured editor preview did not replay to the checked candidate")
+
+        config.write_text("unknown_setting = true\n", encoding="utf-8")
+        invalid = invoke(binary, [str(path), "--check"], environment, "qlifmt", 1)
+        require(invalid["result"] is None
+                and [item["id"] for item in invalid["diagnostics"]] == ["invalid_format_config"],
+                "Check did not report invalid formatter configuration separately")
+        config.write_bytes(settings)
+        path.write_bytes(b"fn incomplete(")
+        syntax = invoke(binary, [str(path), "--check"], environment, "qlifmt", 1)
+        require(syntax["result"]["formatted_source_id"] is None
+                and [item["id"] for item in syntax["diagnostics"]] == ["parse"]
+                and path.read_bytes() == b"fn incomplete(",
+                "Check did not report a syntax failure without changing the file")
+    return {"configuration_id": config_id, "source_id": source_id, "formatted_source_id": formatted_id,
+            "check_diagnostic": "formatting_required", "config_diagnostic": "invalid_format_config",
+            "syntax_diagnostic": "parse"}
 
 
 def expected_std(source_root):
@@ -526,6 +602,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             require(not any(marker.exists() for marker in markers.values()), "Runtime invoked developer Cargo or Rustdoc")
         verify_buffer_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_editor_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
+        verify_formatter_config(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         require(not any(marker.exists() for marker in markers.values()), "Buffer formatting invoked Cargo or Rustdoc")
 
         with tempfile.TemporaryDirectory(prefix="qlirgo-release-empty-") as directory:

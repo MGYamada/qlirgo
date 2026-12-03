@@ -26,7 +26,7 @@ actual executable digests for the host under test.
 | Maximum width, tabs, newline conventions and small heuristics | All are configurable. Width counts Unicode scalars and uses the configured tab width for indentation. |
 | Call, record literal and access chain widths | Optional widths apply to recognized named calls, simple record literals and named field accesses. Qleisli has no direct counterparts for Rust array expressions, payload variants or function-like attribute arguments. |
 | Parameter layout and short conditions | A vertical parameter layout and atomic runtime conditions are supported. Qleisli has no Rust let-else expression. |
-| Arm pipes, trailing commas and field initialization shorthand | Layout preserves all written tokens, including optional commas. Rust arm pipes and field shorthand have no counterpart in the linked grammar. |
+| Arm pipes, trailing commas and field initialization shorthand | Layout preserves written tokens by default. An opt-in transform adds the optional comma after a terminal block arm in `match` and `qmatch`. Rust arm pipes and field shorthand have no counterpart in the linked grammar. |
 | Import ordering and nested parentheses | Independently enabled, with scope and validation defined below. |
 | Hex case, module reordering, derive merging, try shorthand and ABI | The corresponding literal, declaration, derive, macro and ABI constructs are absent from the linked grammar. |
 | Skip formatting | `disable_all_formatting` retains all captured bytes after syntax validation. There is no per-item skip attribute. |
@@ -79,6 +79,9 @@ reference verifies its explicit standard mode on the shared fixtures. The
 comparison runs both qlifmt and qlirgo fmt and checks exit status,
 diagnostics, diffs, snapshot identity and the resulting file bytes. Tool
 identities are validated against their respective executables before comparison.
+The editor probe replays edits using UTF-16 positions and compares the configured
+candidate across editor, file preview and check modes. The CI probe distinguishes
+formatting changes, syntax failures and configuration failures by diagnostic ID.
 It also records input size, output size and five timings for the new editor
 buffer path on a small input and on a 1 MiB input. Timing and peak resident size
 from a host profiler are machine-specific. Use the same host, builds and inputs

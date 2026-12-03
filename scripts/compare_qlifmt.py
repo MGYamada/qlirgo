@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, require, sha256, verify_editor_format
+from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, require, sha256, verify_editor_format, verify_formatter_config
 
 
 BASELINE_VERSION = "0.2.3"
@@ -198,6 +198,7 @@ def compare(baseline, candidate, rustfmt, nightly=None, reference_standard=None)
         evidence["rustfmt"] = rustfmt_observations(rustfmt, root, environment)
         evidence["candidate_buffers"] = candidate_buffer_observations(candidate / "qlifmt", root, environment)
         evidence["candidate_editor"] = verify_editor_format(candidate / "qlifmt", environment, candidate_tools["qlifmt"])
+        evidence["candidate_configuration"] = verify_formatter_config(candidate / "qlifmt", environment, candidate_tools["qlifmt"])
         if nightly is not None:
             evidence["nightly_ranges"] = nightly_range_observations(nightly, root, environment)
     return evidence

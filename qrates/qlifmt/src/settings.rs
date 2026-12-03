@@ -36,7 +36,9 @@ impl NewlineStyle {
 #[serde(rename_all = "snake_case")]
 pub(super) enum ParamsLayout {
     #[default]
+    #[serde(alias = "compressed")]
     Auto,
+    Tall,
     Vertical,
 }
 
@@ -57,6 +59,8 @@ pub(super) struct Settings {
     pub disable_all_formatting: bool,
     pub reorder_imports: bool,
     pub remove_nested_parens: bool,
+    pub match_block_trailing_comma: bool,
+    pub print_misformatted_file_names: bool,
 }
 
 impl Default for Settings {
@@ -76,7 +80,15 @@ impl Default for Settings {
             disable_all_formatting: false,
             reorder_imports: false,
             remove_nested_parens: false,
+            match_block_trailing_comma: false,
+            print_misformatted_file_names: false,
         }
+    }
+}
+
+impl Settings {
+    pub fn transforms_tokens(self) -> bool {
+        self.reorder_imports || self.remove_nested_parens || self.match_block_trailing_comma
     }
 }
 

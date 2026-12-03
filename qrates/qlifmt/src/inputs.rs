@@ -1,5 +1,6 @@
 //! Capture an explicit file list under one descriptor-anchored directory.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::support::report::Diagnostic;
@@ -57,6 +58,7 @@ pub(super) fn capture_files(paths: &[PathBuf]) -> Result<SourceInput, Diagnostic
     let (original_root, relative_paths) = select_files(paths)?;
     let mut files = Files::new();
     let mut total = 0;
+    let mut identities = BTreeSet::new();
     for relative in &relative_paths {
         let label = portable_relative(relative)?;
         if files.contains_key(&label) {
@@ -70,7 +72,13 @@ pub(super) fn capture_files(paths: &[PathBuf]) -> Result<SourceInput, Diagnostic
         {
             directory = directory.child(component.as_os_str())?;
         }
-        let bytes = directory.read_regular(relative.file_name().expect("relative filename"))?;
+        let name = relative.file_name().expect("relative filename");
+        let (bytes, identity) = directory.read_regular_with_identity(name)?;
+        if !identities.insert(identity) {
+            return Err(invalid(format!(
+                "Source file selected through multiple paths: {label:?}."
+            )));
+        }
         total += bytes.len();
         if total > TOTAL_BYTES {
             return Err(Diagnostic::error(

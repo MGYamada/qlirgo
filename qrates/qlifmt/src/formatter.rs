@@ -347,12 +347,17 @@ fn mark_argument_layout(
             }
             RParen => {
                 if let Some((start, before, parameters, call)) = open.pop() {
-                    let vertical =
-                        parameters && settings.fn_params_layout == ParamsLayout::Vertical;
+                    let list_width = width - before + 1;
+                    let vertical = parameters
+                        && match settings.fn_params_layout {
+                            ParamsLayout::Auto => false,
+                            ParamsLayout::Tall => list_width > settings.max_width,
+                            ParamsLayout::Vertical => true,
+                        };
                     let over_width = settings.use_small_heuristics
                         && call
                         && settings.fn_call_width > 0
-                        && width - before + 1 > settings.fn_call_width;
+                        && list_width > settings.fn_call_width;
                     layout[start].vertical_arguments =
                         (vertical || over_width) && index > start + 1;
                     layout[start].after = layout[start].vertical_arguments;

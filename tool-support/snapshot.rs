@@ -147,6 +147,14 @@ impl InputDirectory {
             "Descriptor-anchored input capture is unavailable on this platform.",
         ))
     }
+    pub fn read_regular_with_identity(
+        &self,
+        _: &std::ffi::OsStr,
+    ) -> Result<(Vec<u8>, (u64, u64)), Diagnostic> {
+        Err(input_error(
+            "Descriptor-anchored input capture is unavailable on this platform.",
+        ))
+    }
     pub fn read_regular_if_exists(
         &self,
         name: &std::ffi::OsStr,
@@ -463,11 +471,22 @@ mod anchored {
         }
 
         pub fn read_regular(&self, name: &OsStr) -> Result<Vec<u8>, Diagnostic> {
+            self.read_regular_with_identity(name)
+                .map(|(bytes, _)| bytes)
+        }
+
+        #[allow(clippy::unnecessary_cast)] // Device identifiers differ in type across Unix targets.
+        pub fn read_regular_with_identity(
+            &self,
+            name: &OsStr,
+        ) -> Result<(Vec<u8>, (u64, u64)), Diagnostic> {
             let label = portable_relative(Path::new(name))?;
             if Path::new(name).components().count() != 1 {
                 return Err(input_error("Expected one portable file component."));
             }
-            self.read_checked(name, &label, &self.stat(name)?, None)
+            let stat = self.stat(name)?;
+            let bytes = self.read_checked(name, &label, &stat, None)?;
+            Ok((bytes, (stat.st_dev as u64, stat.st_ino as u64)))
         }
 
         pub fn read_regular_if_exists(&self, name: &OsStr) -> Result<Option<Vec<u8>>, Diagnostic> {

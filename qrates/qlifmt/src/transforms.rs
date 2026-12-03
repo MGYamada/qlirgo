@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use qleisli::frontend::ast::{BasisExprKind, ExprKind, FnBody, Span};
 use qleisli::frontend::documentation::DocumentedModule;
+use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
 use qleisli::frontend::project::bundled_std;
 
@@ -82,16 +83,77 @@ pub(super) fn rewrite(
         if let Some((range, replacement)) = private_gate_group(&output, &parsed) {
             let mut proposed = output.clone();
             proposed.replace_range(range, &replacement);
-            let Ok(candidate) = parse_documented_module(&proposed) else {
-                return Ok(output);
-            };
-            if same_documentation(&parsed, &candidate) && imports(&parsed) == imports(&candidate) {
-                return Ok(proposed);
+            if parse_documented_module(&proposed).is_ok_and(|candidate| {
+                same_documentation(&parsed, &candidate) && imports(&parsed) == imports(&candidate)
+            }) {
+                output = proposed;
+            } else {
+                diagnostics.push(skipped(format!("{label}: the reordered import group did not preserve the imported paths and documentation.")));
+            }
+        } else {
+            diagnostics.push(skipped(format!("{label}: import ordering requires one uncommented private std::gate group, no implicit prelude, and distinct bundled names.")));
+        }
+    }
+    if settings.match_block_trailing_comma {
+        let (proposed, skipped_block) = block_trailing_commas(&output);
+        if skipped_block {
+            diagnostics.push(skipped(format!("{label}: terminal block-arm commas require match or qmatch with no intervening comment.")));
+        }
+        if proposed != output {
+            if parse_documented_module(&proposed)
+                .is_ok_and(|candidate| same_documentation(&original, &candidate))
+            {
+                output = proposed;
+            } else {
+                diagnostics.push(skipped(format!(
+                    "{label}: terminal block-arm commas did not preserve parsed documentation."
+                )));
             }
         }
-        diagnostics.push(skipped(format!("{label}: import ordering requires one uncommented private std::gate group, no implicit prelude, and distinct bundled names.")));
     }
     Ok(output)
+}
+
+// In the linked grammar only match, qmatch and qif accept an arrow
+// followed by an explicit block. A terminal separator is valid in the
+// first two forms, with a required separator between nonterminal arms.
+fn block_trailing_commas(source: &str) -> (String, bool) {
+    use TokenKind::*;
+    let tokens = lex(source).expect("parsed transform input");
+    let mut braces = Vec::new();
+    let mut parentheses = Vec::new();
+    let mut previous = None;
+    let mut qif_head = false;
+    let mut skipped = false;
+    let mut cursor = 0;
+    let mut result = String::with_capacity(source.len());
+    for (index, item) in tokens.iter().enumerate() {
+        let closes_qif_head = std::mem::take(&mut qif_head);
+        match item.kind {
+            LParen => parentheses.push(previous == Some(&Qif)),
+            RParen => qif_head = parentheses.pop().unwrap_or(false),
+            LBrace => braces.push((previous == Some(&FatArrow), closes_qif_head)),
+            RBrace => {
+                let leaf_block = braces.pop().is_some_and(|(after_arrow, _)| after_arrow);
+                let terminal = tokens.get(index + 1).filter(|next| next.kind == RBrace);
+                if let Some(next) = terminal.filter(|_| leaf_block) {
+                    if braces.last().is_some_and(|(_, qif)| *qif)
+                        || !source[item.span.end..next.span.start].trim().is_empty()
+                    {
+                        skipped = true;
+                    } else {
+                        result.push_str(&source[cursor..item.span.end]);
+                        result.push(',');
+                        cursor = item.span.end;
+                    }
+                }
+            }
+            _ => {}
+        }
+        previous = Some(&item.kind);
+    }
+    result.push_str(&source[cursor..]);
+    (result, skipped)
 }
 
 fn atom(body: &FnBody) -> Option<(Span, &str)> {

@@ -1340,3 +1340,75 @@ fn standard_places_ordinary_match_arms_and_preserves_typed_syntax() {
     validate_formatted(&original, &formatted).unwrap();
     assert_eq!(format_files(&formatted).unwrap(), formatted);
 }
+
+#[test]
+fn block_arm_commas_are_opt_in_and_keep_qif_and_comments_untouched() {
+    let root = root(&[]);
+    let source = concat!(
+        "enum E{A,B}\n",
+        "fn choose(e:E,b:Bit)->Bit{match e{E::A=>0,E::B=>{b}}}\n",
+        "fn with_comment(e:E,b:Bit)->Bit{match e{E::A=>0,E::B=>{b}/*keep*/}}\n",
+        "unitary fn coherent(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{qmatch(s,q){0=>x,1=>{q}}}\n",
+        "unitary fn fixed(s:Q<Bit>,q:Q<Bit>)->Q<Bit>{qif(s,q){0=>x,1=>{q}}}\n",
+    );
+    let args = ["--config-option=match_block_trailing_comma=true"];
+    let plain = buffer(root.path(), source.as_bytes(), &[]);
+    let output = buffer(root.path(), source.as_bytes(), &args);
+    assert!(plain.status.success(), "{plain:?}");
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert_eq!(text.matches("        },\n").count(), 2, "{text}");
+    assert!(text.contains("        }\n        /*keep*/\n"), "{text}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("format_transform_skipped"));
+    let again = buffer(root.path(), &output.stdout, &args);
+    assert_eq!(again.stdout, output.stdout);
+}
+
+#[test]
+fn a_configuration_can_list_misformatted_files_during_apply() {
+    let root = root(&[("one.qli", SOURCE), ("two.qli", FORMATTED)]);
+    fs::write(root.path().join("qlifmt.toml"), "print_misformatted_file_names=true\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+        .current_dir(root.path())
+        .arg(".")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"one.qli\n");
+    assert_eq!(fs::read(root.path().join("one.qli")).unwrap(), FORMATTED.as_bytes());
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_file_lists_reject_aliases_before_any_updates() {
+    let root = root(&[("one.qli", SOURCE)]);
+    fs::hard_link(root.path().join("one.qli"), root.path().join("alias.qli")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+        .current_dir(root.path())
+        .args(["one.qli", "alias.qli", "--format=json", "--backup"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "input");
+    assert_eq!(fs::read(root.path().join("one.qli")).unwrap(), SOURCE.as_bytes());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn disabled_formatting_keeps_layout_and_tokens_while_still_parsing() {
+    let root = root(&[]);
+    let options = [
+        "--config-option=disable_all_formatting=true",
+        "--config-option=newline_style=\"lf\"",
+        "--config-option=remove_nested_parens=true",
+    ];
+    let source = b"fn f(b:Bit)->Bit{((b))}\r\n";
+    let formatted = buffer(root.path(), source, &options);
+    assert!(formatted.status.success(), "{formatted:?}");
+    assert_eq!(formatted.stdout, source);
+    assert!(formatted.stderr.is_empty());
+    let invalid = buffer(root.path(), b"fn f(", &options);
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    assert!(invalid.stdout.is_empty());
+}

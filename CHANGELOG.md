@@ -5,7 +5,7 @@
 - Make the standard layout the default in qlifmt and qlirgo fmt. Select `--style=legacy` to retain the previous layout.
 - Add captured formatter configuration, explicit file lists, output controls and backups.
 - Format editor selections at statement scope when physical lines isolate the selected statement.
-- Add independently opt-in import ordering and redundant parenthesis removal.
+- Add independently opt-in import ordering, redundant parenthesis removal and terminal block-arm commas.
 - Keep distant formatting changes visible when an insertion shifts repeated lines.
 - Preserve Markdown fence boundaries when documentation contains Unicode line separators.
 - Prefer the specific Bit literal diagnostic when overlapping lint levels agree.
