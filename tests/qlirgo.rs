@@ -496,11 +496,15 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         enum Only{Item}\n\
         fn single(selector:Only)->Bit{match selector{Only::Item=>1}}\n\
         fn repeated(flag:Bit,b:Bit)->Bit{if flag{if flag{b}else{1}}else{0}}\n\
-        fn spare(extra:Bit)->Bit{1}";
+        fn spare(extra:Bit)->Bit{1}\n\
+        fn complement(bit:Bit)->Bit{bit and not bit}\n\
+        fn empty_fold(bit:Bit)->Bit{for static k in 0..0 carry value=bit {yield not value;}}\n\
+        unitary fn zero_power(q:Q<Bit>)->Q<Bit>{power(flip, 0)(q)}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
-        classical fn negate(bit:Bit)->Bit{not not bit}";
+        classical fn negate(bit:Bit)->Bit{not not bit}\n\
+        classical fn complement(bit:Bit)->Bit{not bit xor bit}";
     fs::write(source.join("other.qli"), other).unwrap();
     let policy = qrate.path().join("lint policy.json");
     let settings = json!({
@@ -573,7 +577,11 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("single_arm_match", "warning"),
             ("if_repeated_condition", "warning"),
             ("unused_classical_parameter", "warning"),
+            ("bit_complement", "warning"),
+            ("empty_static_fold", "warning"),
+            ("redundant_repeat_zero", "warning"),
             ("double_negation", "error"),
+            ("bit_complement", "error"),
         ]
     );
     let absolute = direct.diagnostics[0].primary.as_ref().unwrap();

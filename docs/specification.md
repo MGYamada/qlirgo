@@ -369,14 +369,17 @@ The original three rules default to warning. Suggestions are prose.
 
 - unused_import: flag an ordinary private import only when there is no possible use in declaration bodies, meaning references, static parameters/arguments or capability requirements. Public reexports can be used externally and are never suggested for local unused-import removal. Conservative name matching intentionally retains imports under ambiguous shadowing.
 - redundant_repeat_one: literal `power(op, 1)` in applied or static-argument form. Point to the complete operation constructor; the applied input is a separate AST child. Do not evaluate arithmetic or exponent counts.
+- redundant_repeat_zero: literal `power(op, 0)` in applied or static-argument form. Point to the complete operation constructor. Arithmetic and exponent counts are outside this rule. Review whether zero is intentional and preserve evaluation of any applied input and the applicable operation checks.
 - double_inverse: static `adjoint(adjoint(op))`. Point to the complete outer operation constructor.
 - double_negation: two nested `not` expressions on `Bit`, in runtime or basis expressions. Point to the outer expression.
 - needless_bool: a runtime `if` whose two statement-free branches yield opposite literal `Bit` values. Point to the whole conditional.
 - absolute_paths: a module-qualified runtime, basis, or static natural call where the checked import resolves to the same declaration and no binder at the call site shadows the short name. Point to the qualified callee. The original declaration path and the exact written import path, including a reexport, qualify.
 - eq_op: an `and` or `xor` Bit expression with the same name or literal Bit on both sides, in runtime or basis expressions. Point to the whole binary expression.
 - bit_annihilator: a runtime or basis `and` with literal `0` on either side and a nonliteral operand on the other side. Point to the whole operation. The result is fixed and evaluation of the other operand must be preserved, including explicit quantum operations.
+- bit_complement: a runtime or basis `and` or `xor` combining a bare local Bit name with the direct negation of that same name in either order. Point to the whole operation and report its fixed Bit result. Calls and other computed operands are outside this rule.
 - bit_identity: a runtime or basis `and` with literal `1` or `xor` with literal `0` on either side and a nonliteral operand on the other side. Point to the whole operation. Keep the remaining operand's evaluation and any required parentheses.
 - bit_xor_one: a runtime or basis `xor` with literal `1` on either side and a nonliteral operand on the other side. Point to the whole operation and suggest negating the other operand while evaluating it once.
+- empty_static_fold: a `for static` or `qfor static` whose half-open range has equal literal natural bounds within the concrete unsigned 32-bit range. Point to the range. The result is the initial carry, whose evaluation and ownership transitions must be preserved. Symbolic bounds and arithmetic are outside this rule.
 - if_not_else: a runtime `if` with a leading `not` on its Bit condition. Point to the conditional and suggest reversing the branches and using the inner condition.
 - if_repeated_condition: a runtime `if` repeats the same local Bit name as the enclosing `if`. The inner `if` must be the direct result of one enclosing branch with no statements. Point to the inner condition and report the Bit value established by the enclosing branch. Preserve the selected inner block's statements and bindings.
 - if_same_then_else: a runtime `if` whose two statement-free branches explicitly yield the same simple name, literal Bit, or unit value. Point to the conditional. The advisory asks to preserve evaluation of the condition.
@@ -396,7 +399,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Twenty-five rules default
+The human rule catalog shows each rule's default level. Twenty-eight rules default
 to `allow` and can be enabled individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -413,7 +416,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (7), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (8), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -424,13 +427,16 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | unused_classical_parameter | idiom | advisory | An unused classical parameter can indicate an overlooked input. |
 | unused_import | idiom | advisory | Unused imports remain valid; removal is import hygiene. |
 | redundant_repeat_one | complexity | advisory | A shorter spelling is optional; count-one repeat remains valid. |
+| redundant_repeat_zero | complexity | advisory | Literal zero can indicate an unintended repetition count. |
 | double_inverse | complexity | advisory | A shorter spelling is optional; nested inverses remain valid. |
 | absolute_paths | idiom | advisory | An existing import can provide a shorter local call. |
 | double_negation | complexity | advisory | Nested Bit negation can obscure the inner expression. |
 | eq_op | complexity | advisory | Equal Bit operands can indicate a repeated name or value. |
 | bit_annihilator | complexity | advisory | A fixed result can obscure evaluation of the other operand. |
+| bit_complement | complexity | advisory | Combining a Bit with its complement gives a fixed result. |
 | bit_identity | complexity | advisory | The remaining operand supplies the Bit and retains its evaluation. |
 | bit_xor_one | complexity | advisory | A negation spells out the operation on the remaining Bit. |
+| empty_static_fold | complexity | advisory | An empty range leaves the initial carry as the result. |
 | if_not_else | idiom | advisory | A positive Bit condition can make branch order easier to follow. |
 | if_repeated_condition | complexity | advisory | The enclosing branch already determines the repeated Bit condition. |
 | if_same_then_else | complexity | advisory | Matching branch results can indicate a repeated branch. |

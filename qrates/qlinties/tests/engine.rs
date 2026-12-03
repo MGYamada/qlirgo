@@ -88,6 +88,89 @@ fn warnings(report: &Report) -> &[Diagnostic] {
 }
 
 #[test]
+fn opt_in_complexity_rules_cover_bit_complements_empty_folds_and_literal_zero_powers() {
+    let source = r#"
+unitary fn apply[const U:Op<Bit>](q:Q<Bit>)->Q<Bit> requires Applicable(U){U(q)}
+fn fixed_and(b:Bit)->Bit{b and (not b)}
+fn fixed_xor(b:Bit)->Bit{(not b) xor b}
+classical fn basis_fixed(b:Bit)->Bit{b xor (not b)}
+classical fn flip_bit(b:Bit)->Bit{not b}
+classical fn calls(b:Bit)->Bit{flip_bit(b) xor not flip_bit(b)}
+fn unrelated(a:Bit,b:Bit)->Bit{a and not b}
+fn literal()->Bit{1 xor not 1}
+fn ordinary_empty(b:Bit)->Bit{for static k in 3..3 carry v=b {yield not v;}}
+unitary fn quantum_empty(q:Q<Bit>)->Q<Bit>{qfor static k in 0..0 carry r=x(q) {yield z(r);}}
+fn one_iteration(b:Bit)->Bit{for static k in 0..1 carry v=b {yield not v;}}
+fn symbolic[const n:Nat](b:Bit)->Bit{for static k in 0..n carry v=b {yield not v;}}
+unitary fn direct_zero(q:Q<Bit>)->Q<Bit>{power(x, 0)(z(q))}
+unitary fn static_zero(q:Q<Bit>)->Q<Bit>{apply[power(z, 0)](q)}
+unitary fn exponent_zero(q:Q<Bit>)->Q<Bit>{power(x, 2^0)(q)}
+unitary fn computed_zero(q:Q<Bit>)->Q<Bit>{power(x, 1 - 1)(q)}
+"#;
+    let files = [("main.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"bit_complement","level":"warn"},
+        {"kind":"rule","id":"empty_static_fold","level":"warn"},
+        {"kind":"rule","id":"redundant_repeat_zero","level":"warn"}
+    ]}"#;
+    let report = lint_with_policy(&files, policy);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let diagnostics = &report.envelope.diagnostics;
+    let reported = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "warning");
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "main.qli");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reported,
+        [
+            ("bit_complement", "b and (not b)"),
+            ("bit_complement", "(not b) xor b"),
+            ("bit_complement", "b xor (not b)"),
+            ("empty_static_fold", "3..3"),
+            ("empty_static_fold", "0..0"),
+            ("redundant_repeat_zero", "power(x, 0)"),
+            ("redundant_repeat_zero", "power(z, 0)"),
+        ]
+    );
+    assert!(diagnostics[0].message.ends_with("literal 0."));
+    assert!(diagnostics[1].message.ends_with("literal 1."));
+    assert!(
+        diagnostics[4]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("preserve evaluation of the initial carry")
+    );
+    assert!(
+        diagnostics[5]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("Preserve evaluation of any applied input")
+    );
+
+    let invalid = "unitary fn bad(q:Q<Bit>)->Q<Bit>{power(missing, 0)(q)}";
+    let rejected = lint_with_policy(&[("main.qli", invalid)], policy);
+    assert_eq!(rejected.exit_code, 1, "{:?}", rejected.envelope);
+    assert_eq!(
+        rejected.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "failed"
+    );
+    assert!(!rejected.envelope.diagnostics.is_empty());
+    assert!(rejected.envelope.diagnostics.iter().all(|item| item.category == "compiler"));
+}
+
+#[test]
 fn targeted_advisories_use_checked_source_and_preserve_conservative_controls() {
     let source = r#"enum Only { Item }
 enum Two { First, Second }
@@ -953,7 +1036,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 7);
+    assert_eq!(result["catalog_version"], 8);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -974,10 +1057,12 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         [
             "absolute_paths",
             "bit_annihilator",
+            "bit_complement",
             "bit_identity",
             "bit_xor_one",
             "double_inverse",
             "double_negation",
+            "empty_static_fold",
             "eq_op",
             "if_not_else",
             "if_repeated_condition",
@@ -994,6 +1079,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "needless_bool",
             "redundant_locals",
             "redundant_repeat_one",
+            "redundant_repeat_zero",
             "redundant_static_arithmetic",
             "redundant_static_comparison",
             "single_arm_match",
@@ -1066,7 +1152,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 7);
+        assert_eq!(result["catalog_version"], 8);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,
