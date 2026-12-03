@@ -88,6 +88,93 @@ fn warnings(report: &Report) -> &[Diagnostic] {
 }
 
 #[test]
+fn targeted_advisories_use_checked_source_and_preserve_conservative_controls() {
+    let source = r#"enum Only { Item }
+enum Two { First, Second }
+fn single(selector:Only,b:Bit)->Bit{match selector {Only::Item=>{let v=b;not v}}}
+classical fn single_basis(selector:Only,b:Bit)->Bit{match selector {Only::Item=>b}}
+observe fn select(q:Q<Bit>)->Only{let _=measure_z(q);Only::Item}
+observe fn measured(q:Q<Bit>)->Bit{match select(q) {Only::Item=>1}}
+fn literal()->Bit{match Only::Item {Only::Item=>1}}
+fn two(selector:Two)->Bit{match selector {Two::First=>0,Two::Second=>1}}
+fn repeated(flag:Bit,b:Bit)->Bit{if flag{if flag{b}else{1}}else{if flag{0}else{b}}}
+fn changed(flag:Bit,b:Bit)->Bit{if flag{if b{b}else{1}}else{0}}
+fn shadow(flag:Bit,b:Bit)->Bit{if flag{let flag=b;if flag{b}else{1}}else{0}}
+static fn arithmetic()->Nat{(2 + 3) * (10 - 4)}
+static fn multiply()->Nat{6 * 7}
+static fn symbolic[const n:Nat]()->Nat{n + 1}
+fn spare(bit:Bit,_kept:Bit,unused_bits:Bits<2>,unused_unit:Unit)->Bit{bit}
+classical fn spare_basis(ignored:Bit)->Bit{1}
+fn tuple((first,second):(Bit,Bit))->Bit{first}
+fn shadowed(ambiguous:Bit,b:Bit)->Bit{let ambiguous=b;ambiguous}
+fn nominal(e:Only)->Bit{1}
+"#;
+    assert!(warnings(&lint(&[("main.qli", source)], false)).is_empty());
+
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"if_repeated_condition","level":"warn"},
+        {"kind":"rule","id":"literal_static_arithmetic","level":"warn"},
+        {"kind":"rule","id":"single_arm_match","level":"warn"},
+        {"kind":"rule","id":"unused_classical_parameter","level":"warn"}
+    ]}"#;
+    let report = lint_with_policy(&[("main.qli", source)], policy);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed",
+    );
+    let diagnostics = &report.envelope.diagnostics;
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "warning");
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "main.qli");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [
+            ("single_arm_match", "match selector {Only::Item=>{let v=b;not v}}"),
+            ("single_arm_match", "match selector {Only::Item=>b}"),
+            ("single_arm_match", "match select(q) {Only::Item=>1}"),
+            ("if_repeated_condition", "flag"),
+            ("if_repeated_condition", "flag"),
+            ("literal_static_arithmetic", "(2 + 3)"),
+            ("literal_static_arithmetic", "(10 - 4)"),
+            ("literal_static_arithmetic", "6 * 7"),
+            ("unused_classical_parameter", "unused_bits"),
+            ("unused_classical_parameter", "unused_unit"),
+            ("unused_classical_parameter", "ignored"),
+        ],
+    );
+    let measured = &diagnostics[2];
+    assert!(
+        measured
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("preserve evaluation of the selector")
+    );
+    for (diagnostic, expected) in diagnostics[3..8].iter().zip(["as 1.", "as 0.", "to 5.", "to 6.", "to 42."]) {
+        assert!(diagnostic.message.ends_with(expected), "{diagnostic:?}");
+    }
+
+    let invalid = format!(
+        "{source}fn incomplete(selector:Two)->Bit{{match selector {{Two::First=>0}}}}",
+    );
+    let rejected = lint_with_policy(&[("main.qli", &invalid)], policy);
+    assert_eq!(rejected.exit_code, 1, "{:?}", rejected.envelope);
+    assert_eq!(
+        rejected.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "failed",
+    );
+    assert!(!rejected.envelope.diagnostics.is_empty());
+    assert!(rejected.envelope.diagnostics.iter().all(|item| item.category == "compiler"));
+}
+
+#[test]
 fn representative_clippy_rules_bind_supported_shapes_and_spans() {
     let source = r#"fn same(b:Bit,x:Bit)->Bit{if b {x} else {x}}
 fn different(b:Bit,x:Bit)->Bit{if b {x} else {0}}
@@ -866,7 +953,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 6);
+    assert_eq!(result["catalog_version"], 7);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -893,6 +980,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "double_negation",
             "eq_op",
             "if_not_else",
+            "if_repeated_condition",
             "if_same_then_else",
             "let_and_return",
             "let_underscore_untyped",
@@ -900,6 +988,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "literal_bit_expression",
             "literal_if_condition",
             "literal_match_scrutinee",
+            "literal_static_arithmetic",
             "literal_static_if_condition",
             "match_same_arms",
             "needless_bool",
@@ -907,7 +996,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_repeat_one",
             "redundant_static_arithmetic",
             "redundant_static_comparison",
+            "single_arm_match",
             "unit_arg",
+            "unused_classical_parameter",
             "unused_import",
         ]
     );
@@ -975,7 +1066,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 6);
+        assert_eq!(result["catalog_version"], 7);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

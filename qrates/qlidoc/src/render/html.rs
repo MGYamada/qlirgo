@@ -1,0 +1,430 @@
+use std::fmt::Write;
+
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
+use qleisli::frontend::lexer::{TokenKind, lex};
+
+use crate::support::snapshot::Files;
+
+use super::model::{Declaration, Document, Module};
+use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
+
+const STYLESHEET: &str = "assets/qlidoc.css";
+const STYLES: &str = include_str!("style.css");
+
+pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&StdIdentity>) {
+    let brand = if std.is_some() {
+        "Qleisli std"
+    } else {
+        "Qleisli API"
+    };
+    let heading = if std.is_some() {
+        "Standard library"
+    } else {
+        "Documentation"
+    };
+    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{DISCLAIMER}</p>"#);
+    if let Some(std) = std {
+        write!(
+            index,
+            r#"<p class="metadata">Qleisli {} · Edition {}</p>"#,
+            std.version, std.edition
+        )
+        .unwrap();
+    }
+    // Keep the full module sidebar for the fixed-size bundled library.
+    let sidebar = if std.is_some() {
+        &document.modules[..]
+    } else {
+        &[]
+    };
+    if document.modules.is_empty() {
+        index.push_str("<p>No source modules.</p>");
+    } else {
+        index.push_str(r#"<h2>Modules</h2><ul class="module-grid">"#);
+        for module in &document.modules {
+            let module_url = url_path(&module.path("html"));
+            write!(
+                index,
+                r#"<li><a href="{module_url}"><code>{}</code></a>"#,
+                escaped(&module.name),
+            )
+            .unwrap();
+            if let Some(summary) = module.docs.lines().find(|line| !line.trim().is_empty()) {
+                render_prose(&mut index, summary, Some(&module_url));
+            }
+            index.push_str("</li>");
+        }
+        index.push_str("</ul>");
+    }
+    output.insert(
+        "index.html".into(),
+        layout("index.html", brand, heading, &[], &index).into_bytes(),
+    );
+    output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec());
+    for module in &document.modules {
+        let path = module.path("html");
+        let content = module_page(document, module, std.is_some());
+        output.insert(
+            path.clone(),
+            layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
+        );
+        if std.is_some() {
+            let source_path = module.source_path("html");
+            let heading = format!("Source for {}", module.name);
+            let listing = format!(
+                r#"<h1>{}</h1><p><a href="{}">Module reference</a></p>{}"#,
+                escaped(&heading),
+                relative_link(&source_path, &path, None),
+                source_listing(module.source, true),
+            );
+            output.insert(
+                source_path.clone(),
+                layout(&source_path, brand, &heading, sidebar, &listing).into_bytes(),
+            );
+        }
+    }
+}
+
+fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content: &str) -> String {
+    let css = relative_link(path, STYLESHEET, None);
+    let index = relative_link(path, "index.html", None);
+    let title = escaped(title);
+    let layout_class = if sidebar.is_empty() {
+        "layout single"
+    } else {
+        "layout"
+    };
+    let mut page = format!(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>{title} · {brand}</title>
+<link rel="stylesheet" href="{css}">
+</head>
+<body>
+<a class="skip" href="#content">Skip to main content</a>
+<header><a href="{index}">{brand}</a></header>
+<div class="{layout_class}">
+"##
+    );
+    if !sidebar.is_empty() {
+        page.push_str(r#"<nav aria-label="Modules"><h2>Modules</h2><ul>"#);
+    }
+    for module in sidebar {
+        let module_path = module.path("html");
+        write!(
+            page,
+            r#"<li><a href="{}"{}><code>{}</code></a></li>"#,
+            relative_link(path, &module_path, None),
+            if path == module_path {
+                r#" aria-current="page""#
+            } else {
+                ""
+            },
+            escaped(&module.name),
+        )
+        .unwrap();
+    }
+    if !sidebar.is_empty() {
+        page.push_str("</ul></nav>");
+    }
+    write!(
+        page,
+        r#"<main id="content" tabindex="-1">{content}</main></div>
+</body>
+</html>
+"#
+    )
+    .unwrap();
+    page
+}
+
+fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) -> String {
+    let path = module.path("html");
+    let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
+    render_prose(&mut page, &module.docs, None);
+    if module.no_implicit_prelude {
+        page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
+    }
+    if show_source {
+        let link = relative_link(&path, &module.source_path("html"), None);
+        write!(page, r#"<p><a href="{link}">Module source</a></p>"#).unwrap();
+    }
+    if module.items.is_empty() {
+        page.push_str("<p>No visible declarations.</p>");
+        return page;
+    }
+    page.push_str(r#"<nav class="items" aria-label="On this page"><h2>On this page</h2><ul>"#);
+    for item in &module.items {
+        write!(
+            page,
+            r##"<li><a href="#{}"><code>{}</code></a></li>"##,
+            url_path(&item.anchor),
+            escaped(&item.name)
+        )
+        .unwrap();
+    }
+    page.push_str("</ul></nav>");
+    for item in &module.items {
+        write!(
+            page,
+            r##"<section class="item" id="{}"><div class="item-heading"><h2><a class="item-name" href="#{}"><code>{}</code></a></h2><span class="metadata">{}</span>"##,
+            escaped(&item.anchor), url_path(&item.anchor), escaped(&item.name), item.label(),
+        ).unwrap();
+        if show_source {
+            let location = format!("L{}", item.line);
+            let link = relative_link(&path, &module.source_path("html"), Some(&location));
+            write!(
+                page,
+                r#"<a class="source-link" href="{link}">Source · line {}</a>"#,
+                item.line
+            )
+            .unwrap();
+        }
+        page.push_str("</div>");
+        if let Declaration::Reexport(target) = &item.declaration {
+            if let Some((module, declaration)) = document.resolve(target) {
+                let link = relative_link(&path, &module.path("html"), Some(&declaration.anchor));
+                write!(
+                    page,
+                    r#"<p>Declaration <a href="{link}"><code>{}</code></a></p>"#,
+                    escaped(&format!("{}::{}", module.name, declaration.name))
+                )
+                .unwrap();
+            }
+        }
+        page.push_str(&code_block(item.signature.trim_end()));
+        render_prose(&mut page, &item.docs, None);
+        if let Declaration::Type {
+            members,
+            omitted_fields,
+        } = &item.declaration
+        {
+            for member in members {
+                write!(
+                    page,
+                    "<h3><code>{}</code> <span class=\"metadata\">{}</span></h3>",
+                    escaped(&member.name),
+                    member.kind
+                )
+                .unwrap();
+                page.push_str(&code_block(member.signature));
+                render_prose(&mut page, &member.docs, None);
+            }
+            if *omitted_fields {
+                page.push_str(r#"<p class="metadata">Private fields are omitted.</p>"#);
+            }
+        }
+        page.push_str("</section>");
+    }
+    page
+}
+
+fn render_prose(output: &mut String, source: &str, summary_module_url: Option<&str>) {
+    let parser = Parser::new_ext(
+        source,
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+    );
+    let mut events = Vec::new();
+    let mut code: Option<String> = None;
+    for event in parser {
+        if let Some(source) = &mut code {
+            match event {
+                Event::End(TagEnd::CodeBlock) => {
+                    events.push(Event::Html(code_block(source).into()));
+                    code = None;
+                }
+                Event::Text(text) => source.push_str(&text),
+                _ => {}
+            }
+            continue;
+        }
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref language)))
+                if language.split_whitespace().next() == Some("qli") =>
+            {
+                code = Some(String::new());
+            }
+            Event::Html(text) | Event::InlineHtml(text) => events.push(Event::Text(text)),
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                let dest_url = match summary_module_url {
+                    _ if !allowed_link(&dest_url) => "#".into(),
+                    Some(module_url) if !web_link(&dest_url) => {
+                        if dest_url.is_empty() || dest_url.starts_with(['#', '?']) {
+                            format!("{module_url}{dest_url}").into()
+                        } else {
+                            let (directory, _) = module_url.rsplit_once('/').expect("module URL");
+                            format!("{directory}/{dest_url}").into()
+                        }
+                    }
+                    _ => dest_url,
+                };
+                events.push(Event::Start(Tag::Link {
+                    link_type,
+                    dest_url,
+                    title,
+                    id,
+                }));
+            }
+            // Keep image descriptions as text without loading author-controlled resources.
+            Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => {}
+            event => events.push(event),
+        }
+    }
+    html::push_html(output, events.into_iter());
+}
+
+fn allowed_link(url: &str) -> bool {
+    if url.starts_with('/')
+        || url.contains('\\')
+        || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return false;
+    }
+    let first = url.split(['/', '?', '#']).next().unwrap_or_default();
+    !first.contains(':') || web_link(url)
+}
+
+fn web_link(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+fn code_block(source: &str) -> String {
+    format!(
+        r#"<pre tabindex="0"><code class="language-qli">{}</code></pre>"#,
+        highlight(source, false)
+    )
+}
+
+pub(super) fn source_listing(source: &str, color: bool) -> String {
+    let content = if color {
+        highlight(source, true)
+    } else {
+        escaped_lines(source)
+    };
+    format!(
+        r#"<pre class="source-code" tabindex="0"><code class="language-qli">{content}</code></pre>"#
+    )
+}
+
+fn escaped_lines(source: &str) -> String {
+    let mut output = String::new();
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        line_start(&mut output, index + 1);
+        escape_into(&mut output, line.strip_suffix('\n').unwrap_or(line));
+        output.push_str("</span>");
+        if line.ends_with('\n') {
+            output.push('\n');
+        }
+    }
+    output
+}
+
+fn line_start(output: &mut String, line: usize) {
+    write!(
+        output,
+        r#"<span class="line" id="L{line}" data-line="{line}">"#
+    )
+    .unwrap();
+}
+
+fn highlight(source: &str, numbered: bool) -> String {
+    let Ok(tokens) = lex(source) else {
+        return if numbered {
+            escaped_lines(source)
+        } else {
+            escaped(source)
+        };
+    };
+    let mut colors = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(index, token)| {
+            let class = match &token.kind {
+                TokenKind::Qif | TokenKind::Qfor | TokenKind::Qmatch => "kw-quantum",
+                TokenKind::If | TokenKind::Else | TokenKind::Match => "kw-control",
+                TokenKind::Ident(word)
+                    if word == "for"
+                        && tokens
+                            .get(index + 1)
+                            .is_some_and(|next| next.kind == TokenKind::Static) =>
+                {
+                    "kw-control"
+                }
+                TokenKind::Fn
+                | TokenKind::Pub
+                | TokenKind::Let
+                | TokenKind::Static
+                | TokenKind::Unitary
+                | TokenKind::Isometry
+                | TokenKind::Observe
+                | TokenKind::Classical
+                | TokenKind::Requires
+                | TokenKind::Use
+                | TokenKind::Struct
+                | TokenKind::Enum
+                | TokenKind::Meaning => "kw-declaration",
+                _ => return None,
+            };
+            Some((token.span, class))
+        })
+        .peekable();
+
+    let mut output = String::new();
+    let mut offset = 0;
+    for (number, line) in source.split_inclusive('\n').enumerate() {
+        let end = offset + line.strip_suffix('\n').unwrap_or(line).len();
+        if numbered {
+            line_start(&mut output, number + 1);
+        }
+        let mut cursor = offset;
+        while colors.peek().is_some_and(|(span, _)| span.start < end) {
+            let (span, class) = colors.next().expect("peeked highlight");
+            escape_into(&mut output, &source[cursor..span.start]);
+            write!(
+                output,
+                r#"<span class="{class}">{}</span>"#,
+                escaped(&source[span.start..span.end])
+            )
+            .unwrap();
+            cursor = span.end;
+        }
+        escape_into(&mut output, &source[cursor..end]);
+        if numbered {
+            output.push_str("</span>");
+        }
+        if line.ends_with('\n') {
+            output.push('\n');
+        }
+        offset += line.len();
+    }
+    output
+}
+
+pub(super) fn escaped(text: &str) -> String {
+    let mut output = String::new();
+    escape_into(&mut output, text);
+    output
+}
+
+fn escape_into(output: &mut String, text: &str) {
+    for ch in text.chars() {
+        match ch {
+            '&' => output.push_str("&amp;"),
+            '<' => output.push_str("&lt;"),
+            '>' => output.push_str("&gt;"),
+            '"' => output.push_str("&quot;"),
+            '\'' => output.push_str("&#39;"),
+            _ => output.push(ch),
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Whitespace layout over compiler tokens; comments remain byte-exact pieces.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::ops::Range;
 use std::path::Path;
 
@@ -482,8 +483,8 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settin
             }),
             LBracket => delimiters.push(Delimiter::Bracket),
             LBrace => {
-                // In a parsed module a brace with an identifier and colon starts
-                // a record literal. Declaration members use their AST spans above.
+                // Record literals and struct declarations can start with the same
+                // field tokens. The declaration spans distinguish their layout.
                 let mut tokens = items[index + 1..]
                     .iter()
                     .filter_map(|item| match &item.piece {
@@ -502,7 +503,19 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settin
                     && path_end == Some(&FatArrow);
                 let inline =
                     (record && settings.use_small_heuristics && settings.struct_lit_width > 0)
-                        .then(|| compact_record(&items[index..], settings.struct_lit_width))
+                        .then(|| {
+                            let next_decl = module
+                                .type_decls
+                                .partition_point(|decl| decl.span.end <= item.start);
+                            if module
+                                .type_decls
+                                .get(next_decl)
+                                .is_some_and(|decl| decl.span.start <= item.start)
+                            {
+                                return None;
+                            }
+                            compact_record(&items[index..], settings.struct_lit_width)
+                        })
                         .flatten();
                 if let Some(count) = inline {
                     for mark in &mut layout[index..index + count] {
@@ -1386,4 +1399,92 @@ pub fn diff(original: &Files, formatted: &Files) -> String {
         }
     }
     output
+}
+
+/// Render a complete unified patch for validated sources, preserving line endings.
+pub(super) fn patch(original: &Files, formatted: &Files) -> String {
+    const CONTEXT: usize = 3;
+    fn lines(bytes: &[u8]) -> Vec<&str> {
+        std::str::from_utf8(bytes)
+            .expect("validated patch source")
+            .split_inclusive('\n')
+            .collect()
+    }
+
+    let mut output = String::new();
+    for label in changed_files(original, formatted) {
+        let before = lines(&original[&label]);
+        let after = lines(&formatted[&label]);
+        patch_path(&mut output, "--- ", "a/", &label);
+        patch_path(&mut output, "+++ ", "b/", &label);
+
+        let changes = changed_hunks(&before, &after);
+        for group in changes.chunk_by(|(left, _), (right, _)| right.start - left.end <= 2 * CONTEXT)
+        {
+            let (first_before, first_after) = &group[0];
+            let (last_before, last_after) = group.last().expect("nonempty hunk group");
+            let leading = CONTEXT.min(first_before.start).min(first_after.start);
+            let trailing = CONTEXT
+                .min(before.len() - last_before.end)
+                .min(after.len() - last_after.end);
+            let before_range = first_before.start - leading..last_before.end + trailing;
+            let after_range = first_after.start - leading..last_after.end + trailing;
+            writeln!(
+                output,
+                "@@ -{},{} +{},{} @@",
+                before_range.start + usize::from(!before_range.is_empty()),
+                before_range.len(),
+                after_range.start + usize::from(!after_range.is_empty()),
+                after_range.len(),
+            )
+            .expect("write to string");
+
+            let mut cursor = before_range.start;
+            for (removed, added) in group {
+                patch_lines(&mut output, ' ', &before[cursor..removed.start]);
+                patch_lines(&mut output, '-', &before[removed.clone()]);
+                patch_lines(&mut output, '+', &after[added.clone()]);
+                cursor = removed.end;
+            }
+            patch_lines(&mut output, ' ', &before[cursor..before_range.end]);
+        }
+    }
+    output
+}
+
+fn patch_lines(output: &mut String, marker: char, lines: &[&str]) {
+    for line in lines {
+        output.push(marker);
+        output.push_str(line);
+        if !line.ends_with('\n') {
+            output.push_str("\n\\ No newline at end of file\n");
+        }
+    }
+}
+
+fn patch_path(output: &mut String, marker: &str, prefix: &str, label: &str) {
+    output.push_str(marker);
+    let quote = label
+        .chars()
+        .any(|character| character.is_ascii_control() || matches!(character, ' ' | '"' | '\\'));
+    if quote {
+        output.push('"');
+    }
+    output.push_str(prefix);
+    for character in label.chars() {
+        match character {
+            '"' | '\\' => {
+                output.push('\\');
+                output.push(character);
+            }
+            control if control.is_ascii_control() => {
+                write!(output, "\\{:03o}", control as u8).expect("write to string");
+            }
+            character => output.push(character),
+        }
+    }
+    if quote {
+        output.push('"');
+    }
+    output.push('\n');
 }

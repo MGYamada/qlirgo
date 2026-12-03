@@ -329,6 +329,73 @@ fn documentation_is_syntax_only_private_opt_in_and_conflicts_are_preserved() {
 }
 
 #[test]
+fn managed_documentation_validates_and_publishes_the_selected_formats() {
+    let root = qrate();
+    let markdown = run(root.path(), "doc", &[]);
+    assert_eq!(markdown.exit_code, 0, "{:?}", markdown.envelope);
+    assert!(result(&markdown).get("output_format").is_none());
+    let input_id = &result(&markdown)["input_id"];
+    for (format, has_markdown) in [("html", false), ("both", true)] {
+        let args = ["--output-format".into(), format.into()];
+        let report = run(root.path(), "doc", &args);
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+        assert_eq!(result(&report)["output_format"], format);
+        assert_eq!(&result(&report)["input_id"], input_id);
+        let path = result(&report)["artifact_path"].as_str().unwrap();
+        assert!(path.ends_with(&format!("/public-{format}")));
+        let output = root.path().join(path);
+        assert!(output.join("index.html").is_file());
+        assert!(output.join("modules/module.html").is_file());
+        assert_eq!(output.join("index.md").is_file(), has_markdown);
+        assert_eq!(run(root.path(), "doc", &args).envelope, report.envelope);
+        fs::write(output.join("assets/qlidoc.css"), "conflicting stylesheet").unwrap();
+        let conflict = run(root.path(), "doc", &args);
+        assert_eq!(conflict.envelope.diagnostics[0].id, "artifact_mismatch");
+        assert!(result(&conflict)["artifact_path"].is_null());
+        assert_eq!(
+            fs::read_to_string(output.join("assets/qlidoc.css")).unwrap(),
+            "conflicting stylesheet"
+        );
+    }
+}
+
+#[test]
+fn managed_documentation_publishes_both_formats_for_a_large_qrate() {
+    let root = qrate();
+    let nested = ["a", "b", "c", "d"]
+        .map(|component| component.repeat(180))
+        .join("/");
+    let directory = root.path().join("src").join(&nested);
+    fs::create_dir_all(&directory).unwrap();
+    for index in 0..2_650 {
+        fs::write(
+            directory.join(format!("module{index:04}.qli")),
+            "//! Module documentation.\n",
+        )
+        .unwrap();
+    }
+
+    let report = run(root.path(), "doc", &["--output-format=both".into()]);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let result = result(&report);
+    assert_eq!(result["source_count"], 2_651);
+    assert_eq!(result["output_format"], "both");
+    let files = result["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2 * 2_651 + 3);
+    assert!(serde_json::to_vec(files).unwrap().len() > 4 * 1024 * 1024);
+    let output = root.path().join(result["artifact_path"].as_str().unwrap());
+    for extension in ["md", "html"] {
+        assert!(output.join(format!("index.{extension}")).is_file());
+        let label = format!("modules/{nested}/module2649.{extension}");
+        let published = files.iter().find(|file| file["path"] == label).unwrap();
+        assert_eq!(
+            digest_path(&output.join(label)).unwrap(),
+            published["sha256"]
+        );
+    }
+}
+
+#[test]
 fn failed_document_output_creation_has_no_artifact_path() {
     let root = qrate();
     // An ordinary file cannot serve as the publication parent.
@@ -350,6 +417,10 @@ fn source_tool_options_are_closed_and_command_specific() {
         vec!["lint", "--qlifmt=x"],
         vec!["fmt", "--qlidoc=x"],
         vec!["doc", "--check"],
+        vec!["doc", "--output-format"],
+        vec!["doc", "--output-format=md"],
+        vec!["doc", "--output-format=html", "--output-format=both"],
+        vec!["fmt", "--output-format=html"],
         vec!["fmt", "--document-private-items"],
         vec![
             "doc",

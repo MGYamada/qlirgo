@@ -97,7 +97,7 @@ pub(crate) fn prepare<'a>(
         "qlifmt",
         explicit,
         sources,
-        &args,
+        super::Invocation::new(&args),
         orchestrator,
         |bytes, status, digest, stage| {
             let mut envelope = syntax_response::<FormatResult>(
@@ -222,6 +222,7 @@ impl FormatPlan<'_> {
                 original_root,
                 self.sources.files(),
                 &formatted,
+                None,
                 backup,
                 verify,
             ) {

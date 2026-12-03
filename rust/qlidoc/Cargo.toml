@@ -1,12 +1,12 @@
 # Developer-only Rust build configuration. Qlirgo never reads or executes this.
 [package]
 name = "qlidoc-engine"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 publish = false
-description = "Syntax-only Qleisli Markdown documentation engine"
+description = "Syntax-only Qleisli Markdown and HTML documentation engine"
 
 [lib]
 path = "lib.rs"
@@ -17,6 +17,7 @@ serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.145"
 sha2 = "=0.10.9"
 tempfile = "=3.23.0"
+pulldown-cmark = { version = "=0.13.4", default-features = false, features = ["html"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.177"

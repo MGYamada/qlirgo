@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use qlidoc_engine::support::snapshot::{Files, digest_path};
-use qlidoc_engine::{publish, render_files, run};
+use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
+use qlidoc_engine::{OutputFormat, publish, render_files, render_files_with_format, run};
 use serde_json::Value;
 
 fn sources(label: &str, source: &str) -> Files {
@@ -28,6 +28,230 @@ fn command_args(input: &Path, output: &Path) -> Vec<OsString> {
         input.as_os_str().to_owned(),
         format!("--output={}", output.display()).into(),
     ]
+}
+
+#[test]
+fn default_markdown_matches_v026_bytes() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir_all(input.join("nested")).unwrap();
+    fs::write(
+        input.join("facade.qli"),
+        r#"//! Facade.
+#![no_implicit_prelude]
+/// An alias for the gate.
+pub use nested::core::id;
+/// Public label.
+pub enum Label {
+    /// First variant.
+    First,
+}
+pub struct Pair {
+    /// Public field.
+    pub exposed: Bit,
+    /// Private field.
+    hidden: Bit,
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        input.join("nested/core.qli"),
+        "//! Definitions.\npub unitary fn id(q: Q<Bit>) -> Q<Bit> { q }\nunitary fn hidden(q: Q<Bit>) -> Q<Bit> { q }\n",
+    )
+    .unwrap();
+    // File digests captured from the v0.2.6 executable for these same inputs.
+    for (visibility, facade, core) in [
+        (
+            "public",
+            "cac4d487c0c89d395ef1ea33e153220bdb2914322ca38cee87b01d5417cff2bf",
+            "09afe172c273bcd9b35f92c36761b9f15147476139c759c0014f55ac4a086726",
+        ),
+        (
+            "all",
+            "358931d8fa715b2438df4510090cfc0eedd0d947a8d009ab8414efecb6ccad33",
+            "6a910219971fd97cd978bcb08f4c33340bd54b42ba4372422c4fa0611b123ad7",
+        ),
+    ] {
+        let output = root.join(visibility);
+        let mut args = command_args(&input, &output);
+        if visibility == "all" {
+            args.push("--document-private-items".into());
+        }
+        let report = run(&args);
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+        let result = report.envelope.result.unwrap();
+        assert!(result.get("output_format").is_none());
+        assert_eq!(result["files"].as_array().unwrap().len(), 3);
+        for (path, sha256) in [
+            (
+                "index.md",
+                "b87f354b6004dc51ef1696b758911628cc518c3e337b72fef857fca2b63b907c",
+            ),
+            ("modules/facade.md", facade),
+            ("modules/nested/core.md", core),
+        ] {
+            assert_eq!(digest_path(&output.join(path)).unwrap(), format!("sha256:{sha256}"), "{path}");
+        }
+        args.push("--output-format=markdown".into());
+        assert_eq!(run(&args).exit_code, 0);
+    }
+}
+
+#[test]
+fn linked_stdlib_produces_matching_markdown_and_html_references() {
+    let (_temp, root) = canonical_temp();
+    let output = root.join("api");
+    let args = [
+        "--stdlib".into(),
+        "--output-format=both".into(),
+        format!("--output={}", output.display()).into(),
+    ];
+    let report = run(&args);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let result = report.envelope.result.as_ref().unwrap();
+    assert_eq!(result["bundled_std"]["version"], "0.3.0");
+    assert_eq!(result["bundled_std"]["edition"], "2026");
+    assert_eq!(result["qleisli_check"]["reason"], "syntax_only");
+    assert_eq!(result["output_format"], "both");
+
+    let stdlib = qleisli::frontend::project::bundled_std().unwrap();
+    let files: Files = stdlib
+        .modules()
+        .map(|(name, source)| {
+            (
+                format!("{}.qli", name.replace("::", "/")),
+                source.as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
+    assert_eq!(result["source_count"], 8);
+    assert_eq!(result["files"].as_array().unwrap().len(), 35);
+    for file in result["files"].as_array().unwrap() {
+        let path = output.join(file["path"].as_str().unwrap());
+        assert_eq!(file["sha256"], digest_path(&path).unwrap());
+    }
+    for extension in ["md", "html"] {
+        let mut declarations = 0;
+        let mut reexports = 0;
+        for label in files.keys() {
+            let stem = label.strip_suffix(".qli").unwrap();
+            let module = fs::read_to_string(output.join(format!("modules/{stem}.{extension}")))
+                .unwrap();
+            declarations += module.matches("id=\"decl-").count();
+            reexports += module.matches("id=\"reexport-").count();
+            let source = fs::read_to_string(output.join(format!("source/{stem}.{extension}")))
+                .unwrap();
+            assert!(source.contains("id=\"L1\""));
+            assert!(module.contains(&format!("source/{stem}.{extension}#L")));
+        }
+        assert_eq!((declarations, reexports), (26, 6));
+        let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
+            .unwrap();
+        assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));
+    }
+    let transform = fs::read_to_string(output.join("source/std/transform.html")).unwrap();
+    assert!(transform.contains(r#"<span class="kw-quantum">qif</span>"#));
+    assert_eq!(run(&args).envelope, report.envelope);
+
+    let copied = root.join("copied");
+    for (label, source) in &files {
+        let path = copied.join(label);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
+    let cli = |input| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlidoc"))
+            .args([input, "--format=json", "--output-format=html"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{report}");
+        report
+    };
+    let std_report = cli("--stdlib");
+    let copied_report = cli("copied");
+    assert_eq!(
+        std_report["result"]["source_id"],
+        copied_report["result"]["source_id"]
+    );
+    for (report, leaf) in [(&std_report, "stdlib-public-html"), (&copied_report, "public-html")] {
+        let path = Path::new(report["result"]["artifact_path"].as_str().unwrap());
+        assert_eq!(path.file_name().unwrap(), leaf);
+        assert!(root.join(path).join("index.html").is_file());
+        assert!(!root.join(path).join("index.md").exists());
+    }
+
+    let invalid = ["--stdlib".into(), "src".into()];
+    assert_eq!(run(&invalid).exit_code, 2);
+}
+
+#[test]
+fn html_uses_lexer_highlights_and_escapes_author_html() {
+    let input = sources(
+        "example.qli",
+        r#"//! [Guide](guide.html) [unsafe](javascript:alert%281%29)
+//!
+//! <script>alert(1)</script>
+//!
+//! ```qli
+//! qif qmatch qfor
+//! if match for static i
+//! for(0)
+//! qif_extra // qif qfor qmatch if for match
+//! ```
+pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
+"#,
+    );
+    let rendered = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    assert_eq!(rendered.len(), 3);
+    let html = page(&rendered, "modules/example.html");
+    for (class, keywords) in [
+        ("kw-quantum", ["qif", "qfor", "qmatch"]),
+        ("kw-control", ["if", "for", "match"]),
+    ] {
+        for keyword in keywords {
+            assert_eq!(
+                html.matches(&format!(r#"<span class="{class}">{keyword}</span>"#))
+                    .count(),
+                1,
+                "{keyword}"
+            );
+        }
+    }
+    assert!(html.contains("for(0)"));
+    assert!(html.contains("qif_extra // qif qfor qmatch if for match"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!html.contains("<script>") && !html.contains("javascript:"));
+    assert!(html.contains("href=\"guide.html\""));
+}
+
+#[test]
+fn html_index_preserves_relative_links_from_module_summaries() {
+    let input = sources(
+        "nested path/雪.qli",
+        r#"//! See [identity](#decl-identity), [peer](peer.html#decl-other), [parent](../parent.html), [query](?view=api#decl-identity), [this page](), and [reference](https://example.com/).
+pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
+"#,
+    );
+    let rendered = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    let index = page(&rendered, "index.html");
+    let module = page(&rendered, "modules/nested path/雪.html");
+    for (original, rebased) in [
+        ("#decl-identity", "modules/nested%20path/%E9%9B%AA.html#decl-identity"),
+        ("peer.html#decl-other", "modules/nested%20path/peer.html#decl-other"),
+        ("../parent.html", "modules/nested%20path/../parent.html"),
+        ("?view=api#decl-identity", "modules/nested%20path/%E9%9B%AA.html?view=api#decl-identity"),
+        ("", "modules/nested%20path/%E9%9B%AA.html"),
+        ("https://example.com/", "https://example.com/"),
+    ] {
+        assert!(index.contains(&format!(r#"href="{rebased}""#)), "{rebased}");
+        assert!(module.contains(&format!(r#"href="{original}""#)), "{original}");
+    }
+    assert!(module.contains(r#"id="decl-identity""#));
+    assert!(!index.contains(r##"href="#decl-identity""##));
 }
 
 #[test]

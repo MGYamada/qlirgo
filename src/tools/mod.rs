@@ -18,24 +18,46 @@ mod selection;
 pub(crate) use document::prepare as prepare_document;
 pub(crate) use format::{FormatterInvocation, prepare as prepare_format};
 
+struct Invocation<'a> {
+    args: &'a [String],
+    stdout_limit: usize,
+}
+
+impl<'a> Invocation<'a> {
+    fn new(args: &'a [String]) -> Self {
+        Self {
+            args,
+            stdout_limit: process::DEFAULT_STDOUT_LIMIT,
+        }
+    }
+}
+
 /// The callback must validate response identity, semantics, and all output bytes.
 /// It returns an accepted report or effect plan while cleanup remains armed.
 fn execute<T>(
     name: &str,
     explicit: Option<&Path>,
     sources: &FrozenSources,
-    extra: &[String],
+    invocation: Invocation<'_>,
     orchestrator: &ToolIdentity,
     validate: impl FnOnce(&[u8], i32, &str, &Path) -> Result<T, Diagnostic>,
 ) -> Result<T, Diagnostic> {
-    execute_with_configuration(name, explicit, sources, extra, orchestrator, None, validate)
+    execute_with_configuration(
+        name,
+        explicit,
+        sources,
+        invocation,
+        orchestrator,
+        None,
+        validate,
+    )
 }
 
 fn execute_with_configuration<T>(
     name: &str,
     explicit: Option<&Path>,
     sources: &FrozenSources,
-    extra: &[String],
+    invocation: Invocation<'_>,
     orchestrator: &ToolIdentity,
     configuration: Option<&Files>,
     validate: impl FnOnce(&[u8], i32, &str, &Path) -> Result<T, Diagnostic>,
@@ -48,8 +70,11 @@ fn execute_with_configuration<T>(
         sources.stage()?
     };
     let mut command = tool.command()?;
-    command.arg(stage.root()).arg("--format=json").args(extra);
-    let output = process::bounded_output(&mut command)?;
+    command
+        .arg(stage.root())
+        .arg("--format=json")
+        .args(invocation.args);
+    let output = process::bounded_output(&mut command, invocation.stdout_limit)?;
     tool.verify()?;
     let accepted = validate(&output.stdout, output.status, tool.digest(), stage.root())?;
     tool.verify()?;
@@ -98,7 +123,7 @@ pub(crate) fn lint(
         "qlinties",
         explicit,
         sources,
-        &args,
+        Invocation::new(&args),
         orchestrator,
         Some(configuration),
         |bytes, status, digest, _stage| {

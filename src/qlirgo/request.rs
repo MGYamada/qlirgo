@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::qlidoc_engine::OutputFormat;
 use crate::qlifmt_engine::FormatStyle;
 
 pub(super) enum SourceSelection {
@@ -53,6 +54,7 @@ pub(super) enum Request {
         manifest: Option<PathBuf>,
         executable: Option<PathBuf>,
         include_private: bool,
+        output_format: Option<OutputFormat>,
     },
 }
 

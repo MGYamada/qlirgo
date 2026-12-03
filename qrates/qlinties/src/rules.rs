@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 6;
+pub const CATALOG_VERSION: u32 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,6 +31,16 @@ pub struct Rule {
     #[serde(skip_serializing)]
     pub suggestion: &'static str,
 }
+
+pub const UNUSED_CLASSICAL_PARAMETER: Rule = Rule {
+    id: "unused_classical_parameter",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A named Bit, Bits, or Unit parameter has no possible use in its function body.",
+    rationale: "An unused parameter can indicate an overlooked input or an intentionally fixed signature.",
+    suggestion: "Review whether the parameter should be used. Prefix its name with an underscore if it is intentionally unused.",
+};
 
 pub const UNUSED_IMPORT: Rule = Rule {
     id: "unused_import",
@@ -142,6 +152,16 @@ pub const IF_NOT_ELSE: Rule = Rule {
     suggestion: "Use the inner condition and swap the two branch blocks.",
 };
 
+pub const IF_REPEATED_CONDITION: Rule = Rule {
+    id: "if_repeated_condition",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime if repeats the outer branch's Bit condition by name.",
+    rationale: "The enclosing branch already establishes the value of the same local Bit.",
+    suggestion: "Use the selected inner block if it is clearer, preserving its statements and bindings.",
+};
+
 pub const IF_SAME_THEN_ELSE: Rule = Rule {
     id: "if_same_then_else",
     group: Group::Complexity,
@@ -190,6 +210,16 @@ pub const LITERAL_MATCH_SCRUTINEE: Rule = Rule {
     description: "An ordinary match selects on an explicit enum variant.",
     rationale: "The written variant selects its matching arm directly.",
     suggestion: "Use the matching arm if it is clearer, preserving its statements and bindings.",
+};
+
+pub const LITERAL_STATIC_ARITHMETIC: Rule = Rule {
+    id: "literal_static_arithmetic",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static natural operation combines two literal operands with a representable result.",
+    rationale: "A single natural literal can spell out the result without evaluating a helper or binding.",
+    suggestion: "Use the computed natural literal if it makes the expression clearer.",
 };
 
 pub const LITERAL_STATIC_IF_CONDITION: Rule = Rule {
@@ -262,6 +292,16 @@ pub const REDUNDANT_STATIC_COMPARISON: Rule = Rule {
     suggestion: "Review the operands and preserve the selected branch's statements and bindings if simplifying.",
 };
 
+pub const SINGLE_ARM_MATCH: Rule = Rule {
+    id: "single_arm_match",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An ordinary match with a nonliteral selector has just one arm.",
+    rationale: "Ordinary checking establishes exhaustiveness. Evaluating the selector can perform an explicit quantum operation.",
+    suggestion: "Review whether the match is needed and preserve evaluation of the selector and the arm's statements and bindings.",
+};
+
 pub const UNIT_ARG: Rule = Rule {
     id: "unit_arg",
     group: Group::Resource,
@@ -273,7 +313,7 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 24] = [
+pub const RULES: [Rule; 28] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_IDENTITY,
@@ -282,6 +322,7 @@ pub const RULES: [Rule; 24] = [
     DOUBLE_NEGATION,
     EQ_OP,
     IF_NOT_ELSE,
+    IF_REPEATED_CONDITION,
     IF_SAME_THEN_ELSE,
     LET_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
@@ -289,6 +330,7 @@ pub const RULES: [Rule; 24] = [
     LITERAL_BIT_EXPRESSION,
     LITERAL_IF_CONDITION,
     LITERAL_MATCH_SCRUTINEE,
+    LITERAL_STATIC_ARITHMETIC,
     LITERAL_STATIC_IF_CONDITION,
     MATCH_SAME_ARMS,
     NEEDLESS_BOOL,
@@ -296,7 +338,9 @@ pub const RULES: [Rule; 24] = [
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
+    SINGLE_ARM_MATCH,
     UNIT_ARG,
+    UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,
 ];
 
