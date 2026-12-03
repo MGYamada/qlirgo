@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
-use qlidoc_engine::{OutputFormat, publish, render_files, render_files_with_format, run};
+use qlidoc_engine::{
+    HtmlInputs, OutputFormat, publish, render_files, render_files_with_format, render_reference, run,
+};
 use serde_json::Value;
 
 fn sources(label: &str, source: &str) -> Files {
@@ -1010,6 +1012,68 @@ end Quantum
     let lean = fs::read_to_string(expanded.join("proofs/Quantum.lean.html")).unwrap();
     assert!(!lean.contains("LeanCommentOnly") && !lean.contains("LeanProofOnly"));
     assert!(lean.contains("theorem identity (n : Nat) : n = n"));
+}
+
+#[test]
+fn lean_raw_strings_cannot_contribute_declarations_from_proof_bodies() {
+    let proofs = sources(
+        "Example.lean",
+        r###"namespace Example
+theorem real : True := by
+  let hidden := r##"embedded "#
+theorem fake : True := trivial
+" more content"##
+  trivial
+def quote : Char := '"'
+theorem afterLiteral : True := trivial
+theorem inHeader : r##"embedded " := inside_signature"## = r##"embedded " := inside_signature"## := by rfl
+end Example
+"###,
+    );
+    let rendered = render_reference(
+        &Files::new(),
+        false,
+        OutputFormat::Html,
+        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+    )
+    .unwrap();
+    for path in ["search.html", "proofs/Example.lean.html"] {
+        let html = page(&rendered, path);
+        assert!(!html.contains("fake"), "proof body appeared in {path}");
+        assert!(html.contains("Example.real"), "missing original theorem in {path}");
+        assert!(html.contains("Example.afterLiteral"), "missing subsequent theorem in {path}");
+        assert!(html.contains("inside_signature"), "truncated written signature in {path}");
+    }
+}
+
+#[test]
+fn lean_quoted_namespaces_preserve_qualified_paths_inside_and_after_the_scope() {
+    let proofs = sources(
+        "Example.lean",
+        r#"namespace Outer
+namespace «with space»
+section
+theorem inside : True := trivial
+end
+end «with space»
+theorem afterInner : True := trivial
+end Outer
+theorem outside : True := trivial
+"#,
+    );
+    let rendered = render_reference(
+        &Files::new(),
+        false,
+        OutputFormat::Html,
+        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+    )
+    .unwrap();
+    let search = page(&rendered, "search.html");
+    let reference = page(&rendered, "proofs/Example.lean.html");
+    for qualified in ["Outer.«with space».inside", "Outer.afterInner", "outside"] {
+        assert!(search.contains(&format!("<code>{qualified}</code>")));
+        assert!(reference.contains(&format!("data-item-path=\"{qualified}\"")));
+    }
 }
 
 #[test]

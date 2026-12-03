@@ -46,7 +46,7 @@
         searchLink.setAttribute('aria-keyshortcuts', '/');
         document.addEventListener('keydown', (event) => {
             if (event.key !== '/' || event.defaultPrevented || event.repeat || event.isComposing ||
-                event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey ||
                 event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) {
                 return;
             }

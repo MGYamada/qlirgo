@@ -201,35 +201,36 @@ fn lean(source: &str) -> (Vec<Header>, Vec<usize>) {
         if !top_level {
             continue;
         }
-        let Some((keyword, rest)) = text.split_once(char::is_whitespace) else {
-            if text.trim_end() == "end" {
-                scopes.pop();
-            } else if text.trim_end() == "section" {
-                scopes.push(None);
-            }
-            continue;
-        };
+        let (keyword, rest) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
         let rest = rest.trim();
         match keyword {
-            "namespace" if qualified_identifier(rest) => scopes.push(Some(rest.to_owned())),
-            "section" => scopes.push(None),
+            "namespace" => {
+                if let Some(components) = lean_scope_components(rest) {
+                    scopes.extend(
+                        components
+                            .into_iter()
+                            .map(|name| LeanScope::Namespace(name.into())),
+                    );
+                } else {
+                    scopes.push(LeanScope::UnknownNamespace);
+                }
+            }
+            "section" => {
+                let depth = lean_scope_components(rest).map_or(1, |components| components.len());
+                scopes.extend((0..depth).map(|_| LeanScope::Section));
+            }
             "end" => {
-                scopes.pop();
+                let depth = lean_scope_components(rest).map_or(1, |components| components.len());
+                scopes.truncate(scopes.len().saturating_sub(depth));
             }
             "theorem" | "lemma" | "def" => {
                 let Some((signature, name)) = lean_header(&text, rest) else {
                     omitted.push(index + 1);
                     continue;
                 };
-                let qualified = if let Some(root) = name.strip_prefix("_root_.") {
-                    root.to_owned()
-                } else {
-                    scopes
-                        .iter()
-                        .filter_map(Option::as_deref)
-                        .chain([name])
-                        .collect::<Vec<_>>()
-                        .join(".")
+                let Some(qualified) = lean_qualified_name(&scopes, name) else {
+                    omitted.push(index + 1);
+                    continue;
                 };
                 headers.push(Header {
                     name: name.into(),
@@ -245,50 +246,174 @@ fn lean(source: &str) -> (Vec<Header>, Vec<usize>) {
     (headers, omitted)
 }
 
+enum LeanScope {
+    Namespace(String),
+    Section,
+    UnknownNamespace,
+}
+
+fn lean_scope_components(mut header: &str) -> Option<Vec<&str>> {
+    let mut components = Vec::new();
+    loop {
+        let length = if let Some(quoted) = header.strip_prefix('«') {
+            '«'.len_utf8() + quoted.find('»')? + '»'.len_utf8()
+        } else {
+            let length = header.find('.').unwrap_or(header.len());
+            if !identifier(header[..length].trim_end_matches(['!', '?'])) {
+                return None;
+            }
+            length
+        };
+        let (component, rest) = header.split_at(length);
+        components.push(component);
+        if rest.is_empty() {
+            return Some(components);
+        }
+        header = rest.strip_prefix('.')?;
+    }
+}
+
+fn lean_qualified_name(scopes: &[LeanScope], name: &str) -> Option<String> {
+    if let Some(root) = name.strip_prefix("_root_.") {
+        return Some(root.to_owned());
+    }
+    let mut path = Vec::new();
+    for scope in scopes {
+        match scope {
+            LeanScope::Namespace(name) => path.push(name.as_str()),
+            LeanScope::Section => {}
+            LeanScope::UnknownNamespace => return None,
+        }
+    }
+    path.push(name);
+    Some(path.join("."))
+}
+
 fn lean_header<'a>(text: &'a str, rest: &'a str) -> Option<(&'a str, &'a str)> {
     let mut binders = Vec::new();
-    let mut quoted = false;
-    let mut escape = false;
     let name = rest
         .split(|ch: char| ch.is_whitespace() || ":([{".contains(ch))
         .next()?;
     if !qualified_identifier(name) {
         return None;
     }
-    for (offset, ch) in text.char_indices() {
-        if escape {
-            escape = false;
-        } else if quoted && ch == '\\' {
-            escape = true;
-        } else if ch == '"' {
-            quoted = !quoted;
-        } else if !quoted {
-            match ch {
-                '(' => binders.push(')'),
-                '[' => binders.push(']'),
-                '{' => binders.push('}'),
-                '⦃' => binders.push('⦄'),
-                ')' | ']' | '}' | '⦄' if binders.pop() != Some(ch) => return None,
-                ':' if binders.is_empty() && text[offset..].starts_with(":=") => {
-                    return Some((text[..offset].trim_end(), name));
+    let mut tail = text;
+    while let Some(ch) = tail.chars().next() {
+        if let Some((literal, opening)) = Literal::opening(text, tail, Language::Lean) {
+            let closing = literal.closing_end(&tail[opening..])?;
+            tail = &tail[opening + closing..];
+            continue;
+        }
+        match ch {
+            '(' => binders.push(')'),
+            '[' => binders.push(']'),
+            '{' => binders.push('}'),
+            '⦃' => binders.push('⦄'),
+            ')' | ']' | '}' | '⦄' if binders.pop() != Some(ch) => return None,
+            ':' if binders.is_empty() && tail.starts_with(":=") => {
+                return Some((text[..text.len() - tail.len()].trim_end(), name));
+            }
+            _ => {}
+        }
+        tail = &tail[ch.len_utf8()..];
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+enum Literal {
+    String,
+    RawString(usize),
+    QuotedIdentifier,
+    Character,
+}
+
+impl Literal {
+    fn opening(line: &str, tail: &str, language: Language) -> Option<(Self, usize)> {
+        let ch = tail.chars().next()?;
+        if ch == '"' {
+            return Some((Self::String, 1));
+        }
+        if language != Language::Lean {
+            return None;
+        }
+        if ch == '«' {
+            return Some((Self::QuotedIdentifier, ch.len_utf8()));
+        }
+        if !matches!(ch, 'r' | '\'') {
+            return None;
+        }
+        let previous = line[..line.len() - tail.len()].chars().next_back();
+        if previous.is_some_and(|ch| ch.is_alphanumeric() || "_'.!?»".contains(ch)) {
+            return None;
+        }
+        match ch {
+            'r' => {
+                let hashes = tail[1..].bytes().take_while(|&byte| byte == b'#').count();
+                tail[1 + hashes..]
+                    .starts_with('"')
+                    .then_some((Self::RawString(hashes), 2 + hashes))
+            }
+            '\'' if Self::Character.closing_end(&tail[1..]).is_some() => Some((Self::Character, 1)),
+            _ => None,
+        }
+    }
+
+    /// Count through the closing delimiter from a position inside the literal.
+    fn closing_end(self, text: &str) -> Option<usize> {
+        match self {
+            Self::String => {
+                let mut chars = text.char_indices();
+                while let Some((offset, ch)) = chars.next() {
+                    match ch {
+                        '"' => return Some(offset + 1),
+                        '\\' => {
+                            chars.next();
+                        }
+                        _ => {}
+                    }
                 }
-                _ => {}
+                None
+            }
+            Self::RawString(hashes) => text.match_indices('"').find_map(|(offset, _)| {
+                let end = offset + 1 + hashes;
+                text.as_bytes()
+                    .get(offset + 1..end)
+                    .filter(|suffix| suffix.iter().all(|&byte| byte == b'#'))
+                    .map(|_| end)
+            }),
+            Self::QuotedIdentifier => text.find('»').map(|offset| offset + '»'.len_utf8()),
+            Self::Character => {
+                let mut chars = text.chars();
+                if chars.next()? == '\\' {
+                    let digits = match chars.next()? {
+                        'x' => 2,
+                        'u' => 4,
+                        '\\' | '"' | '\'' | 'r' | 'n' | 't' => 0,
+                        _ => return None,
+                    };
+                    for _ in 0..digits {
+                        if !chars.next()?.is_ascii_hexdigit() {
+                            return None;
+                        }
+                    }
+                }
+                (chars.next()? == '\'').then(|| text.len() - chars.as_str().len())
             }
         }
     }
-    None
 }
 
 #[derive(Default)]
 struct LexicalState {
     block_comments: usize,
     braces: usize,
-    in_string: bool,
+    literal: Option<Literal>,
 }
 
 impl LexicalState {
     fn at_top_level(&self) -> bool {
-        self.block_comments == 0 && self.braces == 0 && !self.in_string
+        self.block_comments == 0 && self.braces == 0 && self.literal.is_none()
     }
 
     fn uncomment(&mut self, raw: &str, language: Language) -> String {
@@ -298,9 +423,18 @@ impl LexicalState {
         };
         let mut text = String::new();
         let mut tail = raw;
-        let mut escaped = false;
         while let Some(ch) = tail.chars().next() {
-            if !self.in_string && tail.starts_with(open) {
+            if let Some(literal) = self.literal {
+                let Some(end) = literal.closing_end(tail) else {
+                    text.push_str(tail);
+                    break;
+                };
+                text.push_str(&tail[..end]);
+                tail = &tail[end..];
+                self.literal = None;
+                continue;
+            }
+            if tail.starts_with(open) {
                 self.block_comments += 1;
                 tail = &tail[open.len()..];
                 if self.block_comments == 1 {
@@ -308,30 +442,32 @@ impl LexicalState {
                 }
                 continue;
             }
-            if self.block_comments != 0 && tail.starts_with(close) {
-                self.block_comments -= 1;
-                tail = &tail[close.len()..];
+            if self.block_comments != 0 {
+                if tail.starts_with(close) {
+                    self.block_comments -= 1;
+                    tail = &tail[close.len()..];
+                } else {
+                    tail = &tail[ch.len_utf8()..];
+                }
                 continue;
             }
-            if self.block_comments == 0 {
-                if !self.in_string && tail.starts_with(line_comment) {
-                    break;
-                }
-                if escaped {
-                    escaped = false;
-                } else if self.in_string && ch == '\\' {
-                    escaped = true;
-                } else if ch == '"' {
-                    self.in_string = !self.in_string;
-                } else if !self.in_string && language == Language::Qlt {
-                    match ch {
-                        '{' => self.braces += 1,
-                        '}' => self.braces = self.braces.saturating_sub(1),
-                        _ => {}
-                    }
-                }
-                text.push(ch);
+            if tail.starts_with(line_comment) {
+                break;
             }
+            if let Some((literal, opening)) = Literal::opening(raw, tail, language) {
+                self.literal = Some(literal);
+                text.push_str(&tail[..opening]);
+                tail = &tail[opening..];
+                continue;
+            }
+            if language == Language::Qlt {
+                match ch {
+                    '{' => self.braces += 1,
+                    '}' => self.braces = self.braces.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            text.push(ch);
             tail = &tail[ch.len_utf8()..];
         }
         text
