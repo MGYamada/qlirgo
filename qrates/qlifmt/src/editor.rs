@@ -64,12 +64,11 @@ impl SourceLines {
         mut requested: LineRange,
         units: impl IntoIterator<Item = Span>,
     ) -> LineRange {
-        let line_at = |offset| self.starts.partition_point(|&start| start <= offset);
         let mut ranges: Vec<_> = units
             .into_iter()
             .map(|span| LineRange {
-                start: line_at(span.start),
-                end: line_at(span.end - 1),
+                start: self.line_at(span.start),
+                end: self.line_at(span.end - 1),
             })
             .collect();
         ranges.sort_unstable_by_key(|range| (range.start, range.end));
@@ -93,7 +92,15 @@ impl SourceLines {
     }
 
     pub fn bytes(&self, range: LineRange) -> Range<usize> {
-        self.starts[range.start - 1]..self.starts.get(range.end).copied().unwrap_or(self.end)
+        self.start(range.start)..self.starts.get(range.end).copied().unwrap_or(self.end)
+    }
+
+    pub fn line_at(&self, offset: usize) -> usize {
+        self.starts.partition_point(|&start| start <= offset)
+    }
+
+    pub fn start(&self, line: usize) -> usize {
+        self.starts[line - 1]
     }
 }
 

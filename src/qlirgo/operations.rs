@@ -134,19 +134,32 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             input,
             executable,
             style,
+            config,
+            overrides,
             check,
+            backup,
         } => {
             let subject = CapturedSubject::capture(input)?;
             let original_root = subject.original_root();
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+            let settings = crate::qlifmt_engine::FormatConfiguration::capture(
+                config.as_deref(),
+                Some(original_root),
+                overrides,
+                *style,
+            )?;
             let plan = tools::prepare_format(
                 subject.sources(),
                 executable.as_deref(),
-                *style,
+                tools::FormatterInvocation {
+                    style: *style,
+                    settings: &settings,
+                    overrides,
+                },
                 *check,
                 &orchestrator,
             )?;
-            let report = plan.apply(original_root, || orchestrator.verify())?;
+            let report = plan.apply(original_root, *backup, || orchestrator.verify())?;
             Ok(subject.bind_report(report, orchestrator.to_value()))
         }
         Request::Document {

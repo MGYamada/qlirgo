@@ -3,19 +3,27 @@
 mod apply;
 mod editor;
 mod formatter;
+mod inputs;
+mod settings;
+mod transforms;
 
 pub use crate::support;
 
 use std::ffi::OsString;
-use std::io::{self, Read};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use editor::{LineRange, SourceLines, byte_edit};
 use serde_json::json;
+use settings::Resolved;
+use settings::Settings;
+pub use settings::{FormatMetadata, Resolved as FormatConfiguration};
 use support::report::{Diagnostic, Report, ToolIdentity};
 use support::snapshot::{FILE_BYTES, Files, FrozenSources, digest_files};
 use support::source::{SourcePath, syntax_step};
 
+pub(crate) use apply::apply_prepared;
 pub use apply::{ApplyFailure, apply_captured, apply_captured_with_verifier, apply_files};
 pub use formatter::{
     FormatStyle, changed_files, diff, format_files, format_files_with_style, validate_formatted,
@@ -25,12 +33,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlifmt.result";
 const BUFFER_COMMAND: &str = "fmt-buffer";
 const HELP: &str = "\
-qlifmt <file-or-source-root|-> [--style=legacy|standard] [--check] [--format=json]\n\
+qlifmt <file...|source-root|-> [--style=standard|legacy] [--check] [--format=json]\n\
 qlifmt <file|-> [--line-range=START:END] [--expect-source-id=SHA256] [--edits --format=json]\n\
+qlifmt [file-or-source-root] --print-config=default|minimal|current [--format=json]\n\
 qlifmt --version [--format=json]\n\
 qlifmt --help [--format=json]\n\n\
 Use - to format a buffer from stdin and write the formatted source to stdout.\n\
-The default style is legacy. Use --style=standard for the newer layout.\n\
+The default style is standard. Use --style=legacy for the previous layout.\n\
+Use --config=PATH and --config-option=KEY=VALUE to select and override TOML settings.\n\
+Use --emit=files|stdout|diff, --files-with-diff, --backup, --quiet, --verbose or --color=auto|always|never to control output.\n\
 --line-range selects inclusive, one-based lines and expands to complete source items.\n\
 --expect-source-id requires the captured sha256: source identity to match.\n\
 --edits reports UTF-8 byte replacements without writing source files.\n\
@@ -38,10 +49,26 @@ The default style is legacy. Use --style=standard for the newer layout.\n\
 const BUFFER_LABEL: &str = "stdin.qli";
 
 enum Input {
-    Path(PathBuf),
+    Paths(Vec<PathBuf>),
     Stdin,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum EmitMode {
+    #[default]
+    Files,
+    Stdout,
+    Diff,
+}
+
+#[derive(Clone, Copy)]
+enum ConfigPrint {
+    Default,
+    Minimal,
+    Current,
+}
+
+#[derive(Default)]
 struct Options {
     input: Option<Input>,
     style: Option<FormatStyle>,
@@ -51,11 +78,31 @@ struct Options {
     check: bool,
     help: bool,
     version: bool,
+    config: Option<PathBuf>,
+    overrides: Vec<String>,
+    print_config: Option<ConfigPrint>,
+    emit: Option<EmitMode>,
+    files_with_diff: bool,
+    backup: bool,
+    quiet: bool,
+    verbose: bool,
+    color: Option<String>,
+    json: bool,
 }
 
 impl Options {
     fn single_source_options(&self) -> bool {
-        self.line_range.is_some() || self.expected_source_id.is_some() || self.edits
+        self.line_range.is_some()
+            || self.expected_source_id.is_some()
+            || self.edits
+            || self.emit == Some(EmitMode::Stdout)
+    }
+
+    fn preview_mode(&self) -> bool {
+        self.check
+            || self.edits
+            || self.files_with_diff
+            || self.emit.unwrap_or_default() != EmitMode::Files
     }
 }
 
@@ -99,28 +146,72 @@ fn is_source_id(value: &str) -> bool {
 }
 
 fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
-    let mut options = Options {
-        input: None,
-        style: None,
-        line_range: None,
-        expected_source_id: None,
-        edits: false,
-        check: false,
-        help: false,
-        version: false,
-    };
-    let mut json_seen = false;
+    let mut options = Options::default();
     let mut remaining = args.iter();
+    let mut literal_paths = false;
     while let Some(arg) = remaining.next() {
         let arg = arg
             .to_str()
             .ok_or_else(|| Box::new(usage("Arguments must be UTF-8.")))?;
         match arg {
-            "--format=json" if !json_seen => json_seen = true,
+            "--" if !literal_paths => literal_paths = true,
+            _ if literal_paths => add_path(&mut options.input, arg)?,
+            "--format=json" if !options.json => options.json = true,
             "--edits" if !options.edits => options.edits = true,
             "--check" if !options.check => options.check = true,
             "--help" if !options.help => options.help = true,
             "--version" if !options.version => options.version = true,
+            "--backup" if !options.backup => options.backup = true,
+            "--files-with-diff" | "-l" if !options.files_with_diff => {
+                options.files_with_diff = true
+            }
+            "--quiet" | "-q" if !options.quiet => options.quiet = true,
+            "--verbose" | "-v" if !options.verbose => options.verbose = true,
+            _ if options.config.is_none()
+                && (arg == "--config" || arg.starts_with("--config=")) =>
+            {
+                options.config = Some(
+                    support::report::path_argument("--config", arg, &mut remaining)
+                        .map_err(|message| Box::new(usage(&message)))?,
+                );
+            }
+            _ if arg == "--config-option" || arg.starts_with("--config-option=") => {
+                options.overrides.push(
+                    option_value("--config-option", arg, &mut remaining)
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| Box::new(usage("--config-option requires KEY=VALUE.")))?
+                        .to_owned(),
+                );
+            }
+            _ if options.emit.is_none() && (arg == "--emit" || arg.starts_with("--emit=")) => {
+                options.emit = Some(match option_value("--emit", arg, &mut remaining) {
+                    Some("files") => EmitMode::Files,
+                    Some("stdout") => EmitMode::Stdout,
+                    Some("diff") => EmitMode::Diff,
+                    _ => return Err(Box::new(usage("--emit requires files, stdout, or diff."))),
+                });
+            }
+            _ if options.print_config.is_none()
+                && (arg == "--print-config" || arg.starts_with("--print-config=")) =>
+            {
+                options.print_config =
+                    Some(match option_value("--print-config", arg, &mut remaining) {
+                        Some("default") => ConfigPrint::Default,
+                        Some("minimal") => ConfigPrint::Minimal,
+                        Some("current") => ConfigPrint::Current,
+                        _ => {
+                            return Err(Box::new(usage(
+                                "--print-config requires default, minimal, or current.",
+                            )));
+                        }
+                    });
+            }
+            _ if options.color.is_none() && (arg == "--color" || arg.starts_with("--color=")) => {
+                options.color = Some(match option_value("--color", arg, &mut remaining) {
+                    Some(color @ ("auto" | "always" | "never")) => color.to_owned(),
+                    _ => return Err(Box::new(usage("--color requires auto, always, or never."))),
+                });
+            }
             _ if arg == "--style" || arg.starts_with("--style=") => {
                 if options.style.is_some() {
                     return Err(Box::new(usage("--style may only be supplied once.")));
@@ -159,14 +250,9 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             _ if arg.starts_with('-') && arg != "-" => {
                 return Err(Box::new(usage("Unknown, repeated, or malformed option.")));
             }
-            _ if arg.is_empty() => {
-                return Err(Box::new(usage("The input path must not be empty.")));
-            }
-            _ if options.input.is_some() => {
-                return Err(Box::new(usage("Only one input path may be supplied.")));
-            }
-            "-" => options.input = Some(Input::Stdin),
-            _ => options.input = Some(Input::Path(PathBuf::from(arg))),
+            "-" if options.input.is_none() => options.input = Some(Input::Stdin),
+            "-" => return Err(Box::new(usage("Stdin must be the only input."))),
+            _ => add_path(&mut options.input, arg)?,
         }
     }
     if options.help || options.version {
@@ -174,21 +260,223 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             || options.input.is_some()
             || options.style.is_some()
             || options.single_source_options()
-            || options.check
+            || options.preview_mode()
+            || options.config.is_some()
+            || options.print_config.is_some()
+            || !options.overrides.is_empty()
+            || options.emit.is_some()
+            || options.backup
+            || options.quiet
+            || options.verbose
+            || options.color.is_some()
         {
             return Err(Box::new(usage(
                 "Help and version cannot be combined with formatting arguments.",
             )));
         }
-    } else if options.input.is_none() {
+    } else if options.input.is_none() && options.print_config.is_none() {
         return Err(Box::new(usage(
             "An input path is required. Use --help for usage.",
         )));
     }
-    if options.edits && !json_seen {
+    if options.edits && !options.json {
         return Err(Box::new(usage("--edits requires --format=json.")));
     }
+    if options.quiet && options.verbose {
+        return Err(Box::new(usage("Choose either --quiet or --verbose.")));
+    }
+    if options.backup
+        && (options.preview_mode()
+            || options.print_config.is_some()
+            || matches!(options.input, Some(Input::Stdin)))
+    {
+        return Err(Box::new(usage("--backup applies only to file writes.")));
+    }
+    if options.print_config.is_some() && (options.preview_mode() || options.emit.is_some()) {
+        return Err(Box::new(usage(
+            "--print-config cannot be combined with formatting modes.",
+        )));
+    }
+    if options.emit == Some(EmitMode::Files) && matches!(options.input, Some(Input::Stdin)) {
+        return Err(Box::new(usage("--emit=files requires filesystem input.")));
+    }
+    if options.emit == Some(EmitMode::Stdout) && (options.check || options.files_with_diff) {
+        return Err(Box::new(usage(
+            "--emit=stdout cannot be combined with --check or --files-with-diff.",
+        )));
+    }
     Ok(options)
+}
+
+fn add_path(input: &mut Option<Input>, arg: &str) -> Result<(), Box<Report>> {
+    if arg.is_empty() {
+        return Err(Box::new(usage("The input path must not be empty.")));
+    }
+    match input {
+        Some(Input::Stdin) => return Err(Box::new(usage("Stdin must be the only input."))),
+        Some(Input::Paths(paths)) => paths.push(arg.into()),
+        None => *input = Some(Input::Paths(vec![arg.into()])),
+    }
+    Ok(())
+}
+
+fn print_config(options: &Options, mode: ConfigPrint, identity: &ToolIdentity) -> Report {
+    let configuration = (|| -> Result<Resolved, Diagnostic> {
+        if matches!(mode, ConfigPrint::Default) {
+            return Resolved::capture(None, None, &[], None);
+        }
+        let input = match (&options.config, &options.input) {
+            (None, Some(Input::Paths(paths))) => Some(match paths.as_slice() {
+                [path] => SourcePath::inspect(path)?.input_directory()?,
+                _ => inputs::select_files(paths)?.0,
+            }),
+            _ => None,
+        };
+        Resolved::capture(
+            options.config.as_deref(),
+            input.as_ref(),
+            &options.overrides,
+            options.style,
+        )
+    })();
+    let configuration = match configuration {
+        Ok(configuration) => configuration,
+        Err(error) => return Report::fail(FORMAT, "fmt-config", error, 1),
+    };
+    let mut values = toml::Table::try_from(configuration.layout).expect("serializable settings");
+    if matches!(mode, ConfigPrint::Minimal) {
+        let defaults = toml::Table::try_from(Settings::default()).expect("serializable defaults");
+        values.retain(|key, value| defaults.get(key) != Some(value));
+    }
+    Report::ok(
+        FORMAT,
+        "fmt-config",
+        json!({
+            "toml": toml::to_string_pretty(&values).expect("serializable table"),
+            "format_config": configuration.metadata(),
+            "tool": identity.to_value(),
+        }),
+    )
+}
+
+pub fn cli(args: &[OsString]) -> ExitCode {
+    use support::report::{emit, json_requested};
+    let options = match options(args) {
+        Ok(options) => options,
+        Err(report) => return emit(*report, json_requested(args)),
+    };
+    let mut report = execute(&options, ToolIdentity::verify);
+    if options.json {
+        return emit(report, true);
+    }
+    if let Some(result) = report.envelope.result.as_ref() {
+        if report.envelope.command == "fmt-config" {
+            return emit_text(
+                result["toml"]
+                    .as_str()
+                    .expect("configuration text")
+                    .as_bytes(),
+            );
+        }
+        if options.verbose {
+            eprintln!(
+                "qlifmt processed {} source file(s).",
+                result["source_count"].as_u64().unwrap_or(0)
+            );
+        }
+        let configured_file_list = report.envelope.command == "fmt"
+            && options.emit.unwrap_or_default() == EmitMode::Files
+            && result["format_config"]["settings"]["print_misformatted_file_names"] == true;
+        if (options.files_with_diff || configured_file_list)
+            && (report.exit_code == 0
+                || report
+                    .envelope
+                    .diagnostics
+                    .iter()
+                    .all(|item| item.severity != "error" || item.id == "formatting_required"))
+        {
+            let files = result["changed_files"].as_array().expect("changed paths");
+            let mut text = String::new();
+            for file in files {
+                text.push_str(file.as_str().expect("changed path"));
+                text.push('\n');
+            }
+            return emit_preview(text.as_bytes(), &report);
+        }
+        if !options.check && options.emit != Some(EmitMode::Diff) {
+            if let Some(text) = result.get("formatted").and_then(|value| value.as_str()) {
+                return emit_preview(text.as_bytes(), &report);
+            }
+        }
+        let color = match options.color.as_deref() {
+            Some("always") => true,
+            Some("never") => false,
+            _ => io::stdout().is_terminal(),
+        };
+        if color {
+            if let Some(diff) = result["diff"].as_str().filter(|diff| !diff.is_empty()) {
+                let mut colored = String::with_capacity(diff.len());
+                for line in diff.split_inclusive('\n') {
+                    let prefix = match line.as_bytes().first() {
+                        Some(b'+') => "\x1b[32m",
+                        Some(b'-') => "\x1b[31m",
+                        Some(b'@') => "\x1b[36m",
+                        _ => {
+                            colored.push_str(line);
+                            continue;
+                        }
+                    };
+                    colored.push_str(prefix);
+                    colored.push_str(line.trim_end_matches('\n'));
+                    colored.push_str("\x1b[0m\n");
+                }
+                report.envelope.result.as_mut().expect("formatted result")["diff"] = json!(colored);
+            }
+        }
+    }
+    if options.emit == Some(EmitMode::Diff) && !options.check && report.exit_code == 0 {
+        let text = report
+            .envelope
+            .result
+            .as_ref()
+            .and_then(|result| result["diff"].as_str())
+            .unwrap_or_default();
+        return emit_preview(text.as_bytes(), &report);
+    }
+    if !options.check
+        && (report.envelope.command == BUFFER_COMMAND
+            || options.emit.is_some_and(|mode| mode != EmitMode::Files)
+            || options.files_with_diff)
+    {
+        report.envelope.result = None;
+    }
+    if options.quiet && report.exit_code == 0 {
+        report.envelope.result = None;
+    }
+    emit(report, false)
+}
+
+fn emit_preview(text: &[u8], report: &Report) -> ExitCode {
+    if let Err(error) = support::report::emit_diagnostics(&report.envelope.diagnostics) {
+        eprintln!("Could not write formatter diagnostics: {error}");
+        return ExitCode::FAILURE;
+    }
+    let written = emit_text(text);
+    if written == ExitCode::SUCCESS {
+        ExitCode::from(report.exit_code)
+    } else {
+        written
+    }
+}
+
+fn emit_text(text: &[u8]) -> ExitCode {
+    match io::stdout().lock().write_all(text) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Could not write formatter output: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Run the CLI against one immutable capture, retaining its binding on failure.
@@ -204,6 +492,13 @@ fn run_with_verifier(
         Ok(options) => options,
         Err(report) => return *report,
     };
+    execute(&options, verify)
+}
+
+fn execute(
+    options: &Options,
+    verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
+) -> Report {
     if options.help {
         return Report::ok(FORMAT, "help", json!({"help": HELP}));
     }
@@ -219,34 +514,48 @@ fn run_with_verifier(
     if options.version {
         return Report::ok(FORMAT, "version", json!({"tool": identity.to_value()}));
     }
-    let root = match &options.input {
-        Some(Input::Path(root)) => root,
-        Some(Input::Stdin) => return format_buffer(&options, &identity, verify),
+    if let Some(mode) = options.print_config {
+        return print_config(options, mode, &identity);
+    }
+    let paths = match &options.input {
+        Some(Input::Paths(paths)) => paths,
+        Some(Input::Stdin) => return format_buffer(options, &identity, verify),
         None => return usage("An input path is required."),
     };
-    let selected = match SourcePath::inspect(root) {
-        Ok(selected) => selected,
-        Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
+    let input = if let [root] = paths.as_slice() {
+        let selected = match SourcePath::inspect(root) {
+            Ok(selected) => selected,
+            Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
+        };
+        if selected.is_directory() && options.single_source_options() {
+            return usage("Editor options and --emit=stdout require one .qli file or stdin.");
+        }
+        selected.capture()
+    } else if options.single_source_options() {
+        return usage("Editor options and --emit=stdout require one .qli file or stdin.");
+    } else {
+        inputs::capture_files(paths)
     };
-    if selected.is_directory() && options.single_source_options() {
-        return usage(
-            "--line-range, --expect-source-id, and --edits require one .qli file or stdin.",
-        );
-    }
-    let input = match selected.capture() {
+    let input = match input {
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
     };
+    let settings = match Resolved::capture(
+        options.config.as_deref(),
+        Some(&input.original_root),
+        &options.overrides,
+        options.style,
+    ) {
+        Ok(settings) => settings,
+        Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
+    };
     let sources = &input.sources;
-    let (mut report, formatted) = match prepare(sources, &options, &identity, "fmt") {
+    let (mut report, formatted) = match prepare(sources, options, &settings, &identity, "fmt") {
         Ok(prepared) => prepared,
         Err(report) => return *report,
     };
-    if options.check || options.edits {
-        if options.single_source_options() {
-            return preview(report, sources, &formatted, || verify(&identity));
-        }
-        return check(report, sources.files(), &formatted);
+    if options.preview_mode() {
+        return preview(report, sources, &formatted, options, || verify(&identity));
     }
     if input.directory_input {
         match input.original_root.collect(Some("qli")) {
@@ -265,9 +574,13 @@ fn run_with_verifier(
         }
     }
     let result = report.envelope.result.as_mut().expect("bound result");
-    match apply::apply_prepared(&input.original_root, sources.files(), &formatted, || {
-        verify(&identity)
-    }) {
+    match apply_prepared(
+        &input.original_root,
+        sources.files(),
+        &formatted,
+        options.backup,
+        || verify(&identity),
+    ) {
         Ok(updated) => result["updated_files"] = json!(updated),
         Err(failure) => {
             result["updated_files"] = json!(failure.updated_files);
@@ -277,13 +590,24 @@ fn run_with_verifier(
     report
 }
 
+impl FormatConfiguration {
+    pub fn candidates(
+        &self,
+        original: &Files,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Result<Files, Diagnostic> {
+        formatter::format_files_with_settings(original, self.layout, diagnostics)
+    }
+}
+
 fn prepare(
     sources: &FrozenSources,
     options: &Options,
+    settings: &Resolved,
     identity: &ToolIdentity,
     command: &str,
 ) -> Result<(Report, Files), Box<Report>> {
-    let style = options.style.unwrap_or_default();
+    let style = settings.layout.style;
     let mut result = json!({
         "source_count": sources.count(),
         "source_id": sources.source_id(),
@@ -298,8 +622,11 @@ fn prepare(
     if options.style.is_some() || command == BUFFER_COMMAND {
         result["style"] = json!(style.name());
     }
-    if command == BUFFER_COMMAND {
+    if command == BUFFER_COMMAND || options.emit == Some(EmitMode::Stdout) {
         result["formatted"] = serde_json::Value::Null;
+    }
+    if settings.changed() || options.edits || options.line_range.is_some() {
+        result["format_config"] = settings.metadata();
     }
     if let Some(requested) = options.line_range {
         result["line_range"] = json!({"requested": requested, "expanded": null});
@@ -321,12 +648,27 @@ fn prepare(
         }
     }
     let prepared = if let Some(requested) = options.line_range {
+        if settings.layout.transforms_tokens() {
+            report.envelope.diagnostics.push(transforms::skipped(
+                "Token-changing operations require a whole-file selection.".into(),
+            ));
+        }
         let (label, bytes) = sources.files().first_key_value().expect("single source");
-        formatter::format_selected_lines(label, bytes, style, requested).map(
-            |(candidate, expanded)| (Files::from([(label.clone(), candidate)]), Some(expanded)),
-        )
+        let allow_recovery = options.edits && !options.check;
+        formatter::format_selected_lines(label, bytes, settings.layout, requested, allow_recovery)
+            .map(|selection| {
+                if let Some(warning) = selection.recovery {
+                    report.envelope.diagnostics.push(warning);
+                }
+                (
+                    Files::from([(label.clone(), selection.candidate)]),
+                    Some(selection.expanded),
+                )
+            })
     } else {
-        format_files_with_style(sources.files(), style).map(|files| (files, None))
+        settings
+            .candidates(sources.files(), &mut report.envelope.diagnostics)
+            .map(|files| (files, None))
     };
     let (formatted, expanded) = match prepared {
         Ok(prepared) => prepared,
@@ -403,17 +745,28 @@ fn format_buffer(
         Ok(sources) => sources,
         Err(error) => return Report::fail(FORMAT, BUFFER_COMMAND, error, 1),
     };
-    let (report, formatted) = match prepare(&sources, options, identity, BUFFER_COMMAND) {
+    let settings = match Resolved::capture(
+        options.config.as_deref(),
+        None,
+        &options.overrides,
+        options.style,
+    ) {
+        Ok(settings) => settings,
+        Err(error) => return Report::fail(FORMAT, BUFFER_COMMAND, error, 1),
+    };
+    let (report, formatted) = match prepare(&sources, options, &settings, identity, BUFFER_COMMAND)
+    {
         Ok(prepared) => prepared,
         Err(report) => return *report,
     };
-    preview(report, &sources, &formatted, || verify(identity))
+    preview(report, &sources, &formatted, options, || verify(identity))
 }
 
 fn preview(
     mut report: Report,
     sources: &FrozenSources,
     formatted: &Files,
+    options: &Options,
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Report {
     if let Err(error) = verify() {
@@ -426,13 +779,16 @@ fn preview(
         return bound_failure(report, error);
     }
     let result = report.envelope.result.as_mut().expect("bound result");
-    if report.envelope.command == BUFFER_COMMAND {
-        let text =
-            std::str::from_utf8(&formatted[BUFFER_LABEL]).expect("validated UTF-8 candidate");
+    if result.get("formatted").is_some() {
+        let text = std::str::from_utf8(formatted.first_key_value().expect("single candidate").1)
+            .expect("validated UTF-8 candidate");
         result["formatted"] = json!(text);
     }
     if result["check"] == true {
         return check(report, sources.files(), formatted);
+    }
+    if options.emit == Some(EmitMode::Diff) {
+        result["diff"] = json!(diff(sources.files(), formatted));
     }
     report
 }

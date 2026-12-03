@@ -211,9 +211,9 @@ pub fn emit(report: Report, json_mode: bool) -> ExitCode {
     }
 }
 
-fn emit_human(report: &Report) -> io::Result<()> {
+pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
     let mut errors = io::stderr().lock();
-    for diagnostic in &report.envelope.diagnostics {
+    for diagnostic in diagnostics {
         if let Some(location) = &diagnostic.primary {
             write!(
                 errors,
@@ -230,6 +230,11 @@ fn emit_human(report: &Report) -> io::Result<()> {
             writeln!(errors, "  suggestion: {suggestion}")?;
         }
     }
+    Ok(())
+}
+
+fn emit_human(report: &Report) -> io::Result<()> {
+    emit_diagnostics(&report.envelope.diagnostics)?;
     if let Some(result) = &report.envelope.result {
         let mut output = io::stdout().lock();
         if let Some(help) = result.get("help").and_then(Value::as_str) {

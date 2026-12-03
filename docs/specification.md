@@ -117,13 +117,13 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
-- qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--check]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
+- qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items]: generate Markdown for the qrate source root through qlidoc on frozen sources; validate the child response and all generated files before publishing under target/qlidoc/<input-id>/<tool-id>/<public-or-all>/. The path components use SHA-256 hex without the sha256: label.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
 - qlinties <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlinties --explain ID (also --explain=ID): explain an exact, case-sensitive qlinties rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
-- qlifmt <file-or-source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them unless `--check` or `--edits` is requested. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
+- qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
 - qlidoc <file-or-source-root> [--output=PATH] [--document-private-items]: parse documented modules and publish Markdown. The default output is target/qlidoc/<source-id>/<tool-id>/<public-or-all>/ under the current working directory. An explicit --output selects a complete output directory. Use --output to write outside the selected source root when the default is inside it.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
@@ -203,9 +203,17 @@ not an independently measured child std inventory. The exact new metadata keys/t
 
 Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. Tool selection for all three children uses explicit path, executable sibling of qlirgo, then PATH, with no fallback after a selected tool fails.
 
-Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. All candidate bytes must pass syntax, token/comment preservation, and doc-comment attachment validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
+Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. Candidates must pass syntax, comment preservation, and doc-comment attachment validation. See the opt-in transformations and editor recovery rules below for their additional validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
-File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. Requests without `--style` retain the existing result fields.
+File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. A captured file, a non-style command-line setting, or an editor request adds `format_config` with
+`settings`, `origins` and `config_id`. The origins map contains one entry per
+setting with value `default`, `file` or `command_line`. The file identity is a
+framed `qlifmt.configuration.v1` digest of the exact captured bytes under the
+label `qlifmt.toml`, or null if no file was used. Managed formatting validates
+this metadata and recomputes the expected candidate against the same captured
+settings. `qlifmt --print-config` uses command `fmt-config` with `toml`,
+`format_config` and `tool`. File previews using `--emit=stdout` also have a
+`formatted` field.
 
 The `qlifmt - --format=json` response uses command `fmt-buffer` with the formatting fields, the effective `style`, and `formatted` containing the complete UTF-8 candidate. If formatting fails after capture, `formatted` and `formatted_source_id` are null. For `--check` with differences, the validated candidate and diff remain available with exit 1 and `formatting_required`. The input and candidate identities treat the buffer as one source named `stdin.qli`; this is also the label for diagnostics and changes. `updated_files` is always empty. Input capture failures have a null result.
 
@@ -368,18 +376,22 @@ The original three rules default to warning. Suggestions are prose.
 - if_same_then_else: a runtime `if` whose two statement-free branches explicitly yield the same simple name, literal Bit, or unit value. Point to the conditional. The advisory asks to preserve evaluation of the condition.
 - literal_bit_expression: a runtime or basis `not` with a literal Bit operand, or `and` or `xor` with two literal Bit operands. Point to the whole operation and report its literal result.
 - literal_if_condition: a runtime `if` whose condition is literal `0` or `1`. Point to the condition and name the selected branch. Any simplification needs to preserve the selected block's statements and bindings.
+- literal_match_scrutinee: an ordinary runtime or basis `match` whose selector is an explicit enum variant with the same written type path and variant name as an arm. Point to the selector. Preserve the selected arm's statements and bindings when simplifying.
 - literal_static_if_condition: an `if static` whose operands are both literal natural numbers. Point to the comparison and name the selected branch for any of the six comparison operators. The rule leaves expressions involving arithmetic or parameters and predicates in `requires` clauses outside its scope.
 - let_and_return: a runtime block whose last statement is an ordinary `let` with a simple name pattern and whose result is that name. Point to the returned name. Tuple patterns, mutable bindings, and transformed results are outside this rule.
+- match_same_arms: an ordinary runtime or basis `match` with at least two arms, all explicitly returning the same simple name, literal Bit, or Unit. Runtime arms must be statement-free. Point to the whole match and preserve evaluation of the selector, including explicit quantum operations.
 - redundant_locals: an ordinary `let` that rebinds a visible runtime local to itself using a simple name pattern and a name initializer. Point to the whole statement.
 - redundant_static_arithmetic: a static natural expression with `n + 0`, `0 + n`, `n - 0`, `n * 1`, or `1 * n` where `n` is a nonliteral natural expression. Point to the whole operation. The rule matches these forms directly from the syntax.
+- redundant_static_comparison: an `if static` comparing a visible static natural name with itself. Point to the comparison and report its selected branch. Arithmetic, calls, and `requires` predicates are outside this rule.
 - let_underscore_untyped: an ordinary `let _ = ...` that ignores a literal Bit or Unit, the result of a supported local classical Unit call, or the result of the bare `measure_z` or `discard` primitive. Point to the whole statement. The diagnostic names the classical result and identifies any explicit consumption of a quantum owner by the primitive. The wildcard itself performs no quantum disposal.
 - let_unit_value: an ordinary named `let` whose initializer is a direct call to the bare `discard` primitive or to a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the whole statement. The diagnostic distinguishes binding a classical Unit value from explicitly consuming a quantum owner. It asks to preserve the quantum transition and its evaluation order.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 
-The human rule catalog shows each rule's default level. Eighteen rules default
-to `allow` and can be enabled individually or by group. Both `eq_op` and
-`literal_bit_expression` can report the same operation on equal literal Bits
-when enabled together.
+The human rule catalog shows each rule's default level. Twenty-one rules default
+to `allow` and can be enabled individually or by group. For an operation on
+equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
+when their effective levels match. At different levels each rule applies
+independently. Repeated names remain eligible for `eq_op`.
 When both `unused_import` and `absolute_paths` are reported for the same
 import, both suggestions recommend using the import's short name in the
 reported calls. Their configured levels still apply independently.
@@ -392,7 +404,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (5), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (6), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -413,13 +425,16 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | if_same_then_else | complexity | advisory | Matching branch results can indicate a repeated branch. |
 | literal_bit_expression | complexity | advisory | A Bit literal can express the result directly. |
 | literal_if_condition | complexity | advisory | A literal always selects the same runtime branch. |
+| literal_match_scrutinee | complexity | advisory | An explicit variant selects its matching arm. |
 | literal_static_if_condition | complexity | advisory | A comparison of literals always selects the same static branch. |
 | let_and_return | complexity | advisory | The initializer can appear directly as the block result. |
 | let_underscore_untyped | resource | advisory | A wildcard can ignore a classical result, while an explicit operation accounts for its quantum input. |
 | let_unit_value | resource | advisory | Binding a classical Unit and consuming a quantum owner are separate operations. |
+| match_same_arms | complexity | advisory | Equal simple results can indicate redundant arm selection. |
 | needless_bool | complexity | advisory | Opposite literal branches can be expressed with the condition. |
 | redundant_locals | idiom | advisory | A local binding already supplies the same name. |
 | redundant_static_arithmetic | complexity | advisory | A natural expression can omit arithmetic with an identity literal. |
+| redundant_static_comparison | complexity | advisory | Comparing a static natural name with itself yields a fixed result. |
 | unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
 Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.
@@ -428,27 +443,109 @@ Possible future proofs of repetition or inverse identities do not make these sty
 
 The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlinties rule, rule identity or product/schema version is added.
 
-qlifmt uses four-space indentation and a target line width of 100 Unicode scalar values; indivisible syntax tokens or comments may exceed the target. It preserves syntax-token values and spelling, comments' exact content and order, doc-comment attachment, and LF/CRLF convention. All files are parsed and all candidates validated before the first write. Type and ownership errors do not prevent formatting when syntax is valid. --check prints a human-readable diff (or places it in the JSON diff field), returns 1 on differences, and writes no source files.
+### Standard layout and preview modes
 
-The default `legacy` style is based on the v0.2.3 layout. Both styles put
-spaces around static `<` and `>` comparisons and preserve the nesting of
-type arguments. This corrects comparison spacing and indentation in legacy output. Select `--style=standard` for compact grouped imports that fit on one line, one member or field per line in nominal types and records, and one coherent arm per line in `qif` and `qmatch`. Commented or overlong import groups use multiple lines. Both styles preserve the written order. The option also accepts `--style standard` or `--style legacy`, and the selection is independent of the Qleisli edition.
+`standard` is the default in v0.2.6. The layout uses four-space indentation
+and targets 100 Unicode scalar values per line. Indivisible syntax tokens
+and comments can exceed the target. Each record field, enum member and
+ordinary or coherent match arm has its own line. Grouped imports that fit
+on one line stay compact. Groups containing comments or exceeding the
+line width span multiple lines. Both styles put spaces around static
+angle comparisons and preserve the nesting of type arguments and the
+written order of fields and arms. Use `--style=legacy` for the previous
+default, including the static comparison corrections. Layout selection
+is independent of the Qleisli edition.
 
-With `qlifmt -`, standard input is read once up to the 1 MiB source limit. The synthetic label `stdin.qli` names the captured buffer in diagnostics and results. There is no filesystem source discovery or mutation in this mode. Without `--check` or `--format=json`, stdout contains only the formatted UTF-8 bytes and is empty on formatting failure. Human diagnostics identify the original buffer position on stderr.
+Standalone `qlifmt` accepts one directory, one or more regular `.qli`
+files, or one input `-` for stdin. Explicit file lists accept up to 4096
+distinct files, with labels relative to their common parent. Multiple paths
+to the same file are rejected. Each source
+and candidate has a 1 MiB limit. The combined limit is 16 MiB. Exceeding
+the input limit produces `limit` and exceeding the candidate limit
+produces `format_candidate_limit`. The formatter parses every file and
+validates all candidates before performing writes. Syntax-valid code can
+be formatted independently of type or ownership checking.
 
-Check diffs show separate changed line ranges when unchanged lines separate
-them. They retain line-ending annotations and truncate explicitly at 64 KiB.
+- `--emit=files` applies validated candidates to filesystem inputs. With
+  `--backup`, each changed file receives a sibling backup with `.bk`
+  appended to its name. Backups contain the original captured bytes.
+  A preexisting backup for any changed file aborts before the first write.
+  If source replacement fails after a backup was created, the backup may
+  remain and the file is omitted from `updated_files`.
+- `--emit=stdout` prints the validated bytes for one file or buffer. Stdin
+  uses raw stdout by default. The synthetic label `stdin.qli` names the
+  buffer in diagnostics and identities. Stdin performs no source discovery.
+- `--emit=diff` prints a unified diff and succeeds when there are differences.
+  `--check` reports differences with exit 1 and `formatting_required`.
+  Invalid syntax uses the compiler diagnostic `parse`. Invalid settings use
+  `invalid_format_config`. Diffs preserve line-ending annotations and
+  truncate explicitly at 64 KiB.
+- `--files-with-diff` (or `-l`) previews changed paths in sorted order.
+  Combining it with `--check` keeps the check exit status. `--color=auto`
+  colors a human diff only on a terminal. `always` and `never` override it.
+  `--verbose` (or `-v`) reports the source count on stderr. `--quiet`
+  (or `-q`) suppresses the ordinary success summary.
 
-Formatting enforces the 1 MiB per-file and 16 MiB aggregate limits on both
-captured inputs and validated candidates. Oversized captured input is a
-`limit` error. When formatting itself expands a source set past a limit,
-`format_candidate_limit` identifies the affected source, available byte count
-and applicable limit. A rejected candidate produces no source write or
-formatted buffer.
+Preview modes leave all source files untouched. Human diagnostics go to
+stderr and raw stdout is empty on formatting failure. Machine output
+always uses the JSON envelope when `--format=json` is supplied.
 
-Layout line endings follow the first newline in layout whitespace, with LF
-used when there is no such newline. Line endings inside block comments are
-preserved byte for byte.
+### Formatter configuration
+
+Use `--config=PATH` to select an explicit UTF-8 TOML file up to 64 KiB.
+Without it, `qlifmt` looks for `qlifmt.toml` or `.qlifmt.toml` in the
+selected directory, a single file's parent, or the common parent of
+explicit inputs. `qlirgo fmt` discovers settings at its selected source
+root. Discovery stops at that directory. Two configuration files there
+are an error. Stdin uses an explicit file if requested.
+
+The built-in defaults are applied first, followed by the captured TOML file
+and repeated `--config-option=KEY=VALUE` arguments. Values follow TOML
+syntax. `--style` is a shortcut for the same setting. Duplicate
+command-line keys and unknown or invalid settings are errors. Use
+`--print-config=default` for the defaults, `current` for all resolved
+settings, and `minimal` for values differing from the defaults.
+
+| Setting | Default and scope |
+| --- | --- |
+| `style` | `standard`, or `legacy`. |
+| `max_width`, `tab_spaces`, `hard_tabs` | `100`, `4`, `false`. Width accepts 20 to 400. Indentation accepts 1 to 16 columns per level. |
+| `newline_style` | `preserve` uses the first newline in layout whitespace, or LF if none exists. `lf` and `crlf` select layout line endings. Content inside block comments is always preserved. |
+| `use_small_heuristics` | `true`. Set to `false` to disable compact imports and the optional width heuristics in standard style. |
+| `fn_call_width`, `fn_params_layout` | `0` and `auto`. A positive call threshold places arguments on separate lines when a recognized named call's argument list exceeds it. `vertical` puts each parameter of a nonempty signature on a separate line. `tall` does this when the list exceeds `max_width`. `compressed` is an alias for `auto`. |
+| `struct_lit_width`, `chain_width` | `0` and `0`. Positive thresholds enable compact record literals with simple field values and break long runs of named field accesses. |
+| `single_line_if_else_max_width` | `0`. A positive threshold allows a simple runtime condition with atomic branches on one line. |
+| `disable_all_formatting` | `false`. When enabled, the formatter still checks syntax and returns the captured bytes. |
+| `reorder_imports`, `remove_nested_parens`, `match_block_trailing_comma` | Each defaults to `false`. Enable each transform independently. |
+| `print_misformatted_file_names` | `false`. List changed paths instead of the ordinary human summary during file writes or checks. |
+
+An optional width accepts zero through `max_width`. The four optional
+widths and explicit parameter layout apply to standard style. With token transforms disabled, syntax tokens, comment bytes and order, and
+doc-comment attachment are preserved.
+
+### Opt-in token transformations
+
+`reorder_imports` sorts a single private, uncommented
+`use std::gate::{...};` group by name. The file must opt out of the
+implicit prelude and have no other imports. The names must be distinct
+public exports of the linked bundled module, with no collision with local
+top-level declarations. Candidate validation compares imported paths and
+documentation attachment. Reexports and groups with documentation stay
+in their written order.
+
+`remove_nested_parens` removes redundant layers around an uncommented
+atomic name or bit literal that is the result of a supported function
+body. It preserves one grouping pair and checks the reparsed atom and
+documentation. Tuples, unit and compound expressions retain their
+parentheses. Ineligible requests can produce `format_transform_skipped`
+warnings. Use `--emit=diff` or `--check` to inspect the changes. Editor
+line ranges skip token transformations.
+
+`match_block_trailing_comma` adds the optional comma after the last explicit
+block arm of `match` and `qmatch`. Commas between arms are already required.
+The `qif` grammar requires the closing brace directly after the final arm
+and retains that form. An intervening comment prevents insertion and yields a
+diagnostic. The candidate must reparse with the same attached documentation.
 
 ### Editor selections and byte edits
 
@@ -461,10 +558,11 @@ Reversed, zero, malformed, and repeated ranges are usage errors. A range
 beyond the captured line count fails with `invalid_line_range` before syntax
 parsing.
 
-The formatter parses the complete source and expands the selected lines to
-cover intersecting top-level declarations, import statements, the module
-header, their attached declaration or import documentation, and multiline
-comments. Units sharing a physical line expand together. Selected lines
+The formatter parses the complete source. A selection fully within ordinary
+body statements isolated on their own physical lines expands to those
+statements. Other selections expand to intersecting top-level declarations,
+import statements, the module header, their attached documentation and
+multiline comments. Units sharing a physical line expand together. Selected lines
 containing only layout whitespace may be removed. The formatter preserves
 all bytes outside the expanded lines, including mixed line endings on
 untouched lines. It validates the complete resulting source for syntax,
@@ -475,6 +573,19 @@ token and comment preservation, and documentation attachment.
 whole file. Combining it with `--check` retains the validated edits on exit 1
 when formatting is needed. A file range without either preview flag uses
 the existing atomic file replacement and stale-input checks.
+
+With `--line-range` and `--edits`, a preview can recover when a complete
+selected declaration belongs to a syntactically valid prefix and the parse
+error belongs to a later item beginning on a separate physical line. The
+whole input must lex successfully. The formatter validates the prefix's
+candidate for syntax, documentation attachment, and token and comment
+preservation, rejoins the untouched suffix, and verifies the complete
+candidate's tokens and comments. Source IDs still cover the full original
+and candidate bytes. A successful recovery includes a
+`format_selection_recovered` warning at the original error location.
+If the selection reaches the faulty item or the boundary is ambiguous, the
+original parse error is returned. Whole-file formatting, `--check`, and
+source writes require the complete source to parse.
 
 `--expect-source-id=ID` (also `--expect-source-id ID`) takes a
 `qleisli.source.v1` identity with `sha256:` followed by 64 lowercase

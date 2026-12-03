@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::qlifmt_engine::{self, FormatStyle};
+use crate::qlifmt_engine::{self, FormatConfiguration, FormatMetadata, FormatStyle};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
@@ -25,6 +25,14 @@ struct FormatResult {
     diff: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    format_config: Option<FormatMetadata>,
+}
+
+pub(crate) struct FormatterInvocation<'a> {
+    pub style: Option<FormatStyle>,
+    pub settings: &'a FormatConfiguration,
+    pub overrides: &'a [String],
 }
 
 /// The candidate and its report are accepted together against these exact inputs.
@@ -38,15 +46,36 @@ pub(crate) struct FormatPlan<'a> {
 pub(crate) fn prepare<'a>(
     sources: &'a FrozenSources,
     explicit: Option<&Path>,
-    style: Option<FormatStyle>,
+    invocation: FormatterInvocation<'_>,
     check: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<FormatPlan<'a>, Diagnostic> {
     // The child always writes to its disposable working copy.
-    let args: Vec<_> = style
+    let FormatterInvocation {
+        style,
+        settings,
+        overrides,
+    } = invocation;
+    let mut args: Vec<_> = style
         .map(|style| format!("--style={}", style.name()))
         .into_iter()
         .collect();
+    args.extend(
+        overrides
+            .iter()
+            .map(|setting| format!("--config-option={setting}")),
+    );
+    let configuration_stage = settings
+        .file_bytes()
+        .map(|bytes| snapshot::materialize(&Files::from([("qlifmt.toml".into(), bytes.to_vec())])))
+        .transpose()?;
+    if let Some(stage) = &configuration_stage {
+        let path = stage.path().join("qlifmt.toml");
+        let path = path
+            .to_str()
+            .ok_or_else(|| transport("Staged formatter configuration path must be UTF-8."))?;
+        args.push(format!("--config={path}"));
+    }
     let mut keys = vec![
         "source_count",
         "source_id",
@@ -61,6 +90,9 @@ pub(crate) fn prepare<'a>(
     if style.is_some() {
         keys.push("style");
     }
+    if settings.changed() {
+        keys.push("format_config");
+    }
     super::execute(
         "qlifmt",
         explicit,
@@ -72,7 +104,15 @@ pub(crate) fn prepare<'a>(
                 bytes, status, sources, "qlifmt", "fmt", digest, &keys,
             )?;
             redact(&mut envelope, &[stage]);
+            if let Some(stage) = &configuration_stage {
+                redact(&mut envelope, &[stage.path()]);
+            }
             let result = envelope.result.as_mut().expect("validated result");
+            if settings.changed() && result["format_config"] != settings.metadata() {
+                return Err(transport(
+                    "The formatter did not use the captured configuration.",
+                ));
+            }
             if result["check"] != false || result["diff"] != "" {
                 return Err(transport(
                     "The formatter did not follow the requested write mode.",
@@ -111,19 +151,16 @@ pub(crate) fn prepare<'a>(
                 None
             } else {
                 let formatted = snapshot::collect_tree(stage, None)?;
-                if let Some(style) = style {
-                    let expected = qlifmt_engine::format_files_with_style(sources.files(), style)
-                        .map_err(|_| {
+                let mut diagnostics = Vec::new();
+                let expected = settings
+                    .candidates(sources.files(), &mut diagnostics)
+                    .map_err(|_| {
                         transport("Cannot validate output for the requested formatter style.")
                     })?;
-                    if formatted != expected {
-                        return Err(transport(
-                            "Formatter output does not match the requested style.",
-                        ));
-                    }
-                } else {
-                    qlifmt_engine::validate_formatted(sources.files(), &formatted)
-                        .map_err(|_| transport("Formatter output changed source tokens, comments, documentation attachment, line endings or file names."))?;
+                if formatted != expected || envelope.diagnostics != diagnostics {
+                    return Err(transport(
+                        "Formatter output does not match the requested style.",
+                    ));
                 }
                 let changed = qlifmt_engine::changed_files(sources.files(), &formatted);
                 if result["formatted_source_id"]
@@ -155,6 +192,7 @@ impl FormatPlan<'_> {
     pub(crate) fn apply(
         mut self,
         original_root: &InputDirectory,
+        backup: bool,
         verify: impl FnOnce() -> Result<(), Diagnostic>,
     ) -> Result<Report, Diagnostic> {
         let Some(formatted) = self.candidate else {
@@ -180,10 +218,11 @@ impl FormatPlan<'_> {
                 "Source inputs changed before formatting could be applied.",
             ));
         } else {
-            match qlifmt_engine::apply_captured_with_verifier(
+            match qlifmt_engine::apply_prepared(
                 original_root,
                 self.sources.files(),
                 &formatted,
+                backup,
                 verify,
             ) {
                 Ok(updated) => result["updated_files"] = json!(updated),
@@ -215,7 +254,7 @@ fn rejected_effect_identity_leaves_managed_sources_unchanged() {
         report: Report::ok("qlifmt.result", "fmt", json!({"updated_files": []})),
         check: false,
     }
-    .apply(&root, || {
+    .apply(&root, false, || {
         Err(Diagnostic::error(
             "tool_identity",
             "tool",

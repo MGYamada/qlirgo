@@ -45,6 +45,16 @@ class DocumentationExamples(unittest.TestCase):
         example, = examples_from("example.md", text.encode("utf-8"))
         self.assertEqual(example.id, "sample")
 
+    def test_unicode_line_separator_does_not_hide_a_required_example(self):
+        hidden = EXAMPLE.replace('"sample"', '"hidden"')
+        required = EXAMPLE.replace('"sample"', '"required"').replace('"illustrative"', '"check"')
+        for ending in ("\n", "\r\n", "\r"):
+            with self.subTest(ending=ending):
+                text = "\n".join(("~~~~md", "fenced text\u2028~~~~", hidden, "~~~~", required))
+                example, = examples_from("example.md", text.replace("\n", ending).encode("utf-8"))
+                self.assertEqual((example.id, example.expectation), ("required", "check"))
+                self.assertEqual(example.files, (("sample.qli", ("supplied_operation(q)" + ending).encode()),))
+
     def test_longer_closing_fence_leaves_the_next_check_example_separate(self):
         check = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"check"').replace(

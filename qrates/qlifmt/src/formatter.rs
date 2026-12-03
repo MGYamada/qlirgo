@@ -7,18 +7,20 @@ use std::path::Path;
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{FILE_BYTES, Files, TOTAL_BYTES, portable_relative};
 use crate::support::source::parse_diagnostic;
-use qleisli::frontend::ast::{Module, Span};
+use qleisli::frontend::ast::{FnBody, Module, Span};
 use qleisli::frontend::documentation::{DocComment, DocumentedModule};
 use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
 
 use super::editor::{LineRange, SourceLines};
-use super::{error, source_text};
+use super::settings::{ParamsLayout, Settings};
+use super::{error, source_text, transforms};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FormatStyle {
-    #[default]
     Legacy,
+    #[default]
     Standard,
 }
 
@@ -148,15 +150,23 @@ struct Writer<'a> {
     newline: &'a str,
     column: usize,
     line_start: bool,
+    indentation: String,
+    tab_spaces: usize,
 }
 
 impl<'a> Writer<'a> {
-    fn new(newline: &'a str) -> Self {
+    fn new(newline: &'a str, layout: Settings) -> Self {
         Self {
             output: String::new(),
             newline,
             column: 0,
             line_start: true,
+            indentation: if layout.hard_tabs {
+                "\t".into()
+            } else {
+                " ".repeat(layout.tab_spaces)
+            },
+            tab_spaces: layout.tab_spaces,
         }
     }
 
@@ -170,8 +180,8 @@ impl<'a> Writer<'a> {
 
     fn write(&mut self, text: &str, indent: usize, space: bool) {
         if self.line_start {
-            self.output.push_str(&"    ".repeat(indent));
-            self.column = indent * 4;
+            self.output.push_str(&self.indentation.repeat(indent));
+            self.column = indent * self.tab_spaces;
             self.line_start = false;
         } else if space {
             self.output.push(' ');
@@ -207,8 +217,6 @@ fn space_before(previous: Option<&TokenKind>, current: &TokenKind) -> bool {
     !matches!(previous, LParen | LBracket | LAngle | DoubleColon)
 }
 
-const LINE_WIDTH: usize = 100;
-
 fn compact_space(previous: Option<&TokenKind>, current: &TokenKind) -> bool {
     previous != Some(&TokenKind::LBrace)
         && *current != TokenKind::RBrace
@@ -237,9 +245,169 @@ struct Layout {
     after: bool,
     compact: bool,
     starts_import: bool,
+    inline_width: usize,
+    record_inline: bool,
+    continuation: bool,
+    vertical_arguments: bool,
 }
 
-fn compact_import(items: &[SpannedPiece<'_>]) -> bool {
+fn short_if_width(items: &[SpannedPiece<'_>]) -> Option<usize> {
+    use TokenKind::*;
+    let atom = |piece: &Piece<'_>| matches!(piece, Piece::Token(Ident(_) | Zero | One, _));
+    if !matches!(
+        items,
+        [SpannedPiece { piece: Piece::Token(If, _), .. },
+         condition,
+         SpannedPiece { piece: Piece::Token(LBrace, _), .. },
+         yes,
+         SpannedPiece { piece: Piece::Token(RBrace, _), .. },
+         SpannedPiece { piece: Piece::Token(Else, _), .. },
+         SpannedPiece { piece: Piece::Token(LBrace, _), .. },
+         no,
+         SpannedPiece { piece: Piece::Token(RBrace, _), .. }]
+        if atom(&condition.piece) && atom(&yes.piece) && atom(&no.piece)
+    ) {
+        return None;
+    }
+    Some(
+        items
+            .iter()
+            .map(|item| match &item.piece {
+                Piece::Token(_, spelling) => spelling.chars().count(),
+                Piece::Comment(_) => unreachable!("token-only inline condition"),
+            })
+            .sum::<usize>()
+            + items.len()
+            - 1,
+    )
+}
+
+fn compact_record(items: &[SpannedPiece<'_>], limit: usize) -> Option<usize> {
+    use TokenKind::*;
+    let mut tokens = items.iter().map(|item| match &item.piece {
+        Piece::Token(kind, spelling) => Some((kind, spelling.chars().count())),
+        Piece::Comment(_) => None,
+    });
+    tokens.next()??; // Opening brace.
+    let mut width = 2; // Braces.
+    let mut count = 1;
+    loop {
+        let (Ident(_), field) = tokens.next()?? else {
+            return None;
+        };
+        let (Colon, _) = tokens.next()?? else {
+            return None;
+        };
+        let (Ident(_) | Zero | One, value) = tokens.next()?? else {
+            return None;
+        };
+        width += 3 + field + value; // Space, colon, space.
+        count += 4;
+        match tokens.next()?? {
+            (RBrace, _) => return (width < limit).then_some(count),
+            (Comma, _) if width + 1 < limit => width += 1,
+            _ => return None,
+        }
+    }
+}
+
+fn mark_argument_layout(
+    items: &[SpannedPiece<'_>],
+    module: &Module,
+    settings: Settings,
+    layout: &mut [Layout],
+) {
+    use TokenKind::*;
+    if settings.fn_params_layout == ParamsLayout::Auto
+        && (!settings.use_small_heuristics || settings.fn_call_width == 0)
+    {
+        return;
+    }
+    let parameters: std::collections::BTreeSet<_> = module
+        .decls
+        .iter()
+        .filter_map(|decl| decl.params.first().map(|param| param.span.start))
+        .collect();
+    let mut open = Vec::new();
+    let mut previous = None;
+    let mut width = 0;
+    for (index, item) in items.iter().enumerate() {
+        let Piece::Token(kind, spelling) = &item.piece else {
+            continue;
+        };
+        width += usize::from(standard_space(previous, kind)) + spelling.chars().count();
+        match kind {
+            LParen => {
+                let parameter_list = items[index + 1..]
+                    .iter()
+                    .find(|item| matches!(item.piece, Piece::Token(_, _)))
+                    .is_some_and(|item| parameters.contains(&item.start));
+                let call = !parameter_list && matches!(previous, Some(Ident(_)));
+                open.push((index, width, parameter_list, call));
+            }
+            RParen => {
+                if let Some((start, before, parameters, call)) = open.pop() {
+                    let list_width = width - before + 1;
+                    let vertical = parameters
+                        && match settings.fn_params_layout {
+                            ParamsLayout::Auto => false,
+                            ParamsLayout::Tall => list_width > settings.max_width,
+                            ParamsLayout::Vertical => true,
+                        };
+                    let over_width = settings.use_small_heuristics
+                        && call
+                        && settings.fn_call_width > 0
+                        && list_width > settings.fn_call_width;
+                    layout[start].vertical_arguments =
+                        (vertical || over_width) && index > start + 1;
+                    layout[start].after = layout[start].vertical_arguments;
+                    layout[index].before = layout[start].vertical_arguments;
+                }
+            }
+            _ => {}
+        }
+        previous = Some(kind);
+    }
+}
+
+fn mark_chain_layout(items: &[SpannedPiece<'_>], limit: usize, layout: &mut [Layout]) {
+    use TokenKind::*;
+    let mut index = 0;
+    while let Some(item) = items.get(index) {
+        let Piece::Token(kind, spelling) = &item.piece else {
+            index += 1;
+            continue;
+        };
+        let first = index;
+        let mut width = spelling.chars().count();
+        if matches!(kind, Ident(_) | RParen) {
+            while let [
+                SpannedPiece {
+                    piece: Piece::Token(Dot, _),
+                    ..
+                },
+                SpannedPiece {
+                    piece: Piece::Token(Ident(_), field),
+                    ..
+                },
+                ..,
+            ] = &items[index + 1..]
+            {
+                width += 1 + field.chars().count();
+                index += 2;
+            }
+        }
+        if width > limit {
+            for mark in layout[first + 1..index + 1].iter_mut().step_by(2) {
+                mark.before = true;
+                mark.continuation = true;
+            }
+        }
+        index += 1;
+    }
+}
+
+fn compact_import(items: &[SpannedPiece<'_>], max_width: usize) -> bool {
     let mut previous = None;
     let mut width = 0;
     for item in items {
@@ -247,7 +415,7 @@ fn compact_import(items: &[SpannedPiece<'_>]) -> bool {
             return false;
         };
         width += usize::from(compact_space(previous, kind)) + spelling.chars().count();
-        if width > LINE_WIDTH {
+        if width > max_width {
             return false;
         }
         previous = Some(kind);
@@ -256,14 +424,18 @@ fn compact_import(items: &[SpannedPiece<'_>]) -> bool {
 }
 
 enum Delimiter {
-    Paren { coherent_head: bool },
+    Paren { coherent_head: bool, vertical: bool },
     Bracket,
     Brace { list: bool },
 }
 
-fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
+fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settings) -> Vec<Layout> {
     use TokenKind::*;
     let mut layout = vec![Layout::default(); items.len()];
+    mark_argument_layout(items, module, settings, &mut layout);
+    if settings.use_small_heuristics && settings.chain_width > 0 {
+        mark_chain_layout(items, settings.chain_width, &mut layout);
+    }
     let mut previous_import = None;
     for import in &module.uses {
         // Grouped imports share one written statement span across all their leaves.
@@ -274,7 +446,8 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
         let start = items.partition_point(|item| item.start < import.span.start);
         let end = items.partition_point(|item| item.start < import.span.end);
         layout[start].starts_import = true;
-        let compact = compact_import(&items[start..end]);
+        let compact =
+            settings.use_small_heuristics && compact_import(&items[start..end], settings.max_width);
         for (item, mark) in items[start..end].iter().zip(&mut layout[start..end]) {
             mark.compact = compact;
             mark.after = !compact && matches!(item.piece, Piece::Token(Comma, _));
@@ -283,6 +456,15 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
     for member in module.type_decls.iter().flat_map(|ty| ty.member_spans()) {
         let index = items.partition_point(|item| item.start < member.start);
         layout[index].before = true;
+    }
+    if settings.use_small_heuristics && settings.single_line_if_else_max_width > 0 {
+        for (start, tokens) in items.windows(9).enumerate() {
+            if let Some(width) = short_if_width(tokens)
+                .filter(|&width| width <= settings.single_line_if_else_max_width)
+            {
+                layout[start].inline_width = width;
+            }
+        }
     }
 
     let mut delimiters = Vec::new();
@@ -296,6 +478,7 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
         match kind {
             LParen => delimiters.push(Delimiter::Paren {
                 coherent_head: matches!(previous, Some(Qif | Qmatch)),
+                vertical: layout[index].vertical_arguments,
             }),
             LBracket => delimiters.push(Delimiter::Bracket),
             LBrace => {
@@ -307,23 +490,44 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module) -> Vec<Layout> {
                         Piece::Token(kind, _) => Some(kind),
                         Piece::Comment(_) => None,
                     });
-                let record = matches!(
-                    (tokens.next(), tokens.next()),
-                    (Some(Ident(_)), Some(Colon))
-                );
+                let first = tokens.next();
+                let second = tokens.next();
+                let record = matches!((first, second), (Some(Ident(_)), Some(Colon)));
+                let mut path_end = second;
+                while path_end == Some(&DoubleColon) && matches!(tokens.next(), Some(Ident(_))) {
+                    path_end = tokens.next();
+                }
+                let ordinary_match = matches!(first, Some(Ident(_)))
+                    && second == Some(&DoubleColon)
+                    && path_end == Some(&FatArrow);
+                let inline =
+                    (record && settings.use_small_heuristics && settings.struct_lit_width > 0)
+                        .then(|| compact_record(&items[index..], settings.struct_lit_width))
+                        .flatten();
+                if let Some(count) = inline {
+                    for mark in &mut layout[index..index + count] {
+                        mark.record_inline = true;
+                    }
+                }
                 delimiters.push(Delimiter::Brace {
-                    list: follows_coherent_head || record,
+                    list: follows_coherent_head || record && inline.is_none() || ordinary_match,
                 });
             }
             RParen | RBracket | RBrace => {
                 coherent_brace = matches!(
                     delimiters.pop(),
                     Some(Delimiter::Paren {
-                        coherent_head: true
+                        coherent_head: true,
+                        ..
                     })
                 );
             }
-            Comma if matches!(delimiters.last(), Some(Delimiter::Brace { list: true })) => {
+            Comma
+                if matches!(
+                    delimiters.last(),
+                    Some(Delimiter::Brace { list: true } | Delimiter::Paren { vertical: true, .. })
+                ) =>
+            {
                 layout[index].after = true;
             }
             _ => {}
@@ -358,8 +562,13 @@ fn angle_comparisons(items: &[SpannedPiece<'_>]) -> Vec<bool> {
         .collect()
 }
 
-fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle) -> String {
-    let mut writer = Writer::new(source.layout_newline());
+fn format_source(
+    source: &SourcePieces<'_>,
+    module: &Module,
+    settings: Settings,
+    newline: &str,
+) -> String {
+    let mut writer = Writer::new(newline, settings);
     let mut blocks = 0usize;
     let mut delimiters = 0usize;
     let mut module_header = false;
@@ -367,10 +576,11 @@ fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle)
     let source_pieces = &source.items;
     let comparisons = angle_comparisons(source_pieces);
     let mut previous_comparison = false;
-    let layout = (style == FormatStyle::Standard).then(|| standard_layout(source_pieces, module));
+    let layout = (settings.style == FormatStyle::Standard)
+        .then(|| standard_layout(source_pieces, module, settings));
     let spacing = |previous: Option<&TokenKind>, kind: &TokenKind, beside_angle_comparison| {
         beside_angle_comparison
-            || match style {
+            || match settings.style {
                 FormatStyle::Legacy => space_before(previous, kind),
                 FormatStyle::Standard => standard_space(previous, kind),
             }
@@ -399,6 +609,7 @@ fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle)
             }
         }
     }
+    let mut inline_end = 0;
     for (index, piece) in source_pieces.iter().enumerate() {
         let mark = layout
             .as_ref()
@@ -411,15 +622,27 @@ fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle)
             }
             Piece::Token(kind, spelling) => {
                 use TokenKind::*;
+                if mark.inline_width > 0
+                    && (blocks + 1) * settings.tab_spaces + mark.inline_width <= settings.max_width
+                {
+                    if !writer.line_start
+                        && writer.column + 1 + mark.inline_width > settings.max_width
+                    {
+                        writer.newline();
+                    }
+                    inline_end = index + 9;
+                }
+                let multiline = !mark.compact && index >= inline_end;
                 if *kind == Hash {
                     module_header = true;
                 }
-                if *kind == RBrace && !mark.compact {
+                if *kind == RBrace && multiline && !mark.record_inline {
                     blocks = blocks.saturating_sub(1);
                     writer.newline();
-                } else if !mark.compact
+                } else if multiline
                     && previous == Some(&RBrace)
                     && !matches!(kind, Else | Comma | Semicolon | RParen | RBracket | RAngle)
+                    && (*kind != Dot || settings.style == FormatStyle::Legacy)
                 {
                     writer.newline();
                 }
@@ -436,20 +659,24 @@ fn format_source(source: &SourcePieces<'_>, module: &Module, style: FormatStyle)
                     spacing(previous, kind, previous_comparison || comparison)
                 };
                 let breakable = space || matches!(previous, Some(LParen | LBracket));
-                let wrap = !mark.compact
+                let wrap = multiline
                     && !writer.line_start
                     && breakable
-                    && writer.column + usize::from(space) + widths[index] > LINE_WIDTH;
+                    && writer.column + usize::from(space) + widths[index] > settings.max_width;
                 if wrap {
                     writer.newline();
                 }
                 let indent = blocks
-                    + usize::from(wrap || writer.line_start && delimiters > 0 && *kind != RBrace);
+                    + usize::from(
+                        mark.continuation
+                            || wrap
+                            || writer.line_start && delimiters > 0 && *kind != RBrace,
+                    );
                 writer.write(spelling, indent, space);
                 if !comparison && matches!(kind, LParen | LBracket | LAngle) {
                     delimiters += 1;
                 }
-                if *kind == LBrace && !mark.compact {
+                if *kind == LBrace && multiline && !mark.record_inline {
                     blocks += 1;
                     writer.newline();
                 } else if *kind == Semicolon || mark.after {
@@ -520,10 +747,25 @@ fn validate_file_set(files: &Files, side: FileSet) -> Result<(), Diagnostic> {
 
 /// Parse every input and produce candidates before permitting any source write.
 pub fn format_files(original: &Files) -> Result<Files, Diagnostic> {
-    format_files_with_style(original, FormatStyle::Legacy)
+    format_files_with_style(original, FormatStyle::default())
 }
 
 pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<Files, Diagnostic> {
+    format_files_with_settings(
+        original,
+        Settings {
+            style,
+            ..Settings::default()
+        },
+        &mut Vec::new(),
+    )
+}
+
+pub(super) fn format_files_with_settings(
+    original: &Files,
+    settings: Settings,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<Files, Diagnostic> {
     validate_file_set(original, FileSet::Input)?;
     let mut formatted = Files::new();
     let mut candidate_total = 0;
@@ -531,27 +773,115 @@ pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<F
         let source = source_text(label, bytes)?;
         let parsed = parse_documented_module(source)
             .map_err(|failure| parse_diagnostic(label, source, &failure))?;
-        let candidate = format_source(&pieces(source)?, &parsed.syntax, style).into_bytes();
+        if settings.disable_all_formatting {
+            formatted.insert(label.clone(), bytes.clone());
+            continue;
+        }
+
+        let original_pieces = pieces(source)?;
+        let newline = settings
+            .newline_style
+            .select(original_pieces.layout_newline());
+        let rewritten = settings
+            .transforms_tokens()
+            .then(|| transforms::rewrite(label, source, &parsed, settings, diagnostics));
+        let layout_source = rewritten.as_deref().unwrap_or(source);
+        let (layout_pieces, layout_ast) = if layout_source == source {
+            (original_pieces, parsed)
+        } else {
+            let rewritten_ast = parse_documented_module(layout_source).map_err(|_| {
+                error(format!(
+                    "Formatter token rewrite produced invalid syntax: {label}"
+                ))
+            })?;
+            (pieces(layout_source)?, rewritten_ast)
+        };
+
+        let candidate = format_source(&layout_pieces, &layout_ast.syntax, settings, newline);
         FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
-        formatted.insert(label.clone(), candidate);
+        validate_layout_candidate(label, &layout_ast, &layout_pieces, &candidate, newline)?;
+        formatted.insert(label.clone(), candidate.into_bytes());
     }
-    validate_formatted(original, &formatted)?;
     Ok(formatted)
+}
+
+pub(super) struct RangeFormat {
+    pub candidate: Vec<u8>,
+    pub expanded: LineRange,
+    pub recovery: Option<Diagnostic>,
 }
 
 pub(super) fn format_selected_lines(
     label: &str,
     bytes: &[u8],
-    style: FormatStyle,
+    settings: Settings,
     requested: LineRange,
-) -> Result<(Vec<u8>, LineRange), Diagnostic> {
+    allow_recovery: bool,
+) -> Result<RangeFormat, Diagnostic> {
     let source = source_text(label, bytes)?;
     let lines = SourceLines::new(source);
     lines.validate_range(requested)?;
-    let parsed = parse_documented_module(source)
-        .map_err(|failure| parse_diagnostic(label, source, &failure))?;
+    let (candidate, expanded, recovery) = match parse_documented_module(source) {
+        Ok(parsed) => {
+            let (candidate, expanded) =
+                format_parsed_selection(label, source, "", &parsed, &lines, settings, requested)?;
+            (candidate, expanded, None)
+        }
+        Err(failure) => {
+            let diagnostic = parse_diagnostic(label, source, &failure);
+            if !allow_recovery {
+                return Err(diagnostic);
+            }
+            let Some((candidate, expanded)) = recover_selection(
+                label,
+                source,
+                &lines,
+                settings,
+                requested,
+                failure.span.start,
+            )?
+            else {
+                return Err(diagnostic);
+            };
+            let warning = Diagnostic {
+                id: "format_selection_recovered".into(),
+                category: "qlirgo".into(),
+                severity: "warning".into(),
+                message: format!(
+                    "Only the validated selection was formatted. The unchanged suffix has a syntax error: {}",
+                    diagnostic.message
+                ),
+                ..diagnostic
+            };
+            (candidate, expanded, Some(warning))
+        }
+    };
+    Ok(RangeFormat {
+        candidate: candidate.into_bytes(),
+        expanded,
+        recovery,
+    })
+}
+
+fn format_parsed_selection(
+    label: &str,
+    source: &str,
+    suffix: &str,
+    parsed: &DocumentedModule,
+    lines: &SourceLines,
+    settings: Settings,
+    requested: LineRange,
+) -> Result<(String, LineRange), Diagnostic> {
     let original = pieces(source)?;
-    let expanded = lines.expand(requested, range_units(&parsed, &original.items));
+    let expanded = if suffix.is_empty() {
+        statement_selection(source, &parsed.syntax, lines, requested)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| lines.expand(requested, range_units(parsed, &original.items)));
+    if settings.disable_all_formatting {
+        return Ok((format!("{source}{suffix}"), expanded));
+    }
     let selected = lines.bytes(expanded);
     let first = original
         .items
@@ -563,7 +893,8 @@ pub(super) fn format_selected_lines(
     candidate.push_str(&source[..selected.start]);
 
     if first != end {
-        let complete = format_source(&original, &parsed.syntax, style);
+        let newline = settings.newline_style.select(original.layout_newline());
+        let complete = format_source(&original, &parsed.syntax, settings, newline);
         let formatted = pieces(&complete)?;
         if !same_pieces(&original.items, &formatted.items) {
             return Err(error(format!(
@@ -589,18 +920,153 @@ pub(super) fn format_selected_lines(
             candidate.push_str(&complete[first_start..]);
         } else {
             candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end]);
-            candidate.push_str(original.layout_newline());
+            candidate.push_str(newline);
         }
     }
     candidate.push_str(&source[selected.end..]);
     let mut candidate_total = 0;
-    FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
+    FileSet::Candidate.account(label, candidate.len() + suffix.len(), &mut candidate_total)?;
     // Untouched lines can retain mixed line endings. Only the selected bytes
     // come from the canonical layout or its line-ending convention.
     if candidate != source {
-        validate_source_candidate(label, &parsed, &original.items, &candidate)?;
+        validate_source_candidate(label, parsed, &original.items, &candidate)?;
     }
-    Ok((candidate.into_bytes(), expanded))
+    candidate.push_str(suffix);
+    Ok((candidate, expanded))
+}
+
+fn recover_selection(
+    label: &str,
+    source: &str,
+    lines: &SourceLines,
+    settings: Settings,
+    requested: LineRange,
+    error_offset: usize,
+) -> Result<Option<(String, LineRange)>, Diagnostic> {
+    let Ok(original) = pieces(source) else {
+        return Ok(None);
+    };
+    let Some(cut_line) = recovery_boundary(&original.items, lines, error_offset) else {
+        return Ok(None);
+    };
+    if requested.end >= cut_line {
+        return Ok(None);
+    }
+    let (prefix, suffix) = source.split_at(lines.start(cut_line));
+    let Ok(parsed) = parse_documented_module(prefix) else {
+        return Ok(None);
+    };
+    let (candidate, expanded) =
+        format_parsed_selection(label, prefix, suffix, &parsed, lines, settings, requested)?;
+    let selection = lines.bytes(expanded);
+    let contains_decl = parsed
+        .syntax
+        .decls
+        .iter()
+        .map(|item| item.span)
+        .chain(parsed.syntax.type_decls.iter().map(|item| item.span))
+        .any(|span| selection.start <= span.start && span.end <= selection.end);
+    if !contains_decl {
+        return Ok(None);
+    }
+    let formatted = pieces(&candidate)?;
+    Ok(same_pieces(&original.items, &formatted.items).then_some((candidate, expanded)))
+}
+
+fn recovery_boundary(
+    items: &[SpannedPiece<'_>],
+    lines: &SourceLines,
+    error_offset: usize,
+) -> Option<usize> {
+    use TokenKind::*;
+    let mut delimiters = Vec::new();
+    let mut boundary = None;
+    for (index, item) in items
+        .iter()
+        .enumerate()
+        .take_while(|(_, item)| item.start < error_offset)
+    {
+        let Piece::Token(kind, _) = &item.piece else {
+            continue;
+        };
+        match kind {
+            LParen => delimiters.push(RParen),
+            LBracket => delimiters.push(RBracket),
+            LBrace => delimiters.push(RBrace),
+            RParen | RBracket | RBrace => {
+                delimiters.pop().filter(|expected| expected == kind)?;
+            }
+            _ => {}
+        }
+        if delimiters.is_empty() && matches!(kind, RBrace | Semicolon) {
+            boundary = Some(index);
+        }
+    }
+    let previous = boundary?;
+    let trailing = &items[previous + 1..];
+    let first = trailing.first()?;
+    let next_token = trailing.iter().find_map(|item| match &item.piece {
+        Piece::Token(kind, _) => Some(kind),
+        Piece::Comment(_) => None,
+    })?;
+    if !matches!(
+        next_token,
+        Pub | Fn
+            | Classical
+            | Static
+            | Isometry
+            | Unitary
+            | Observe
+            | Meaning
+            | Enum
+            | Struct
+            | Use
+    ) {
+        return None;
+    }
+    // Keep inter-item comments with the suffix, where they may document its
+    // first declaration. A shared physical line leaves no safe splice.
+    let line = lines.line_at(first.start);
+    (lines.line_at(items[previous].span().end - 1) < line).then_some(line)
+}
+
+// Direct body statements occupy self-contained physical lines only when
+// the surrounding braces, other statements and comments are outside them.
+fn statement_selection(
+    source: &str,
+    module: &Module,
+    lines: &SourceLines,
+    requested: LineRange,
+) -> Option<LineRange> {
+    let requested_bytes = lines.bytes(requested);
+    for decl in &module.decls {
+        let FnBody::Quantum(block) = &decl.body else {
+            continue;
+        };
+        let statements = &block.statements;
+        let first = statements.partition_point(|stmt| stmt.span.end <= requested_bytes.start);
+        let Some(first) = statements.get(first) else {
+            continue;
+        };
+        if first.span.start >= requested_bytes.end {
+            continue;
+        }
+        let last = statements.partition_point(|stmt| stmt.span.start < requested_bytes.end) - 1;
+        let span = first.span.cover(statements[last].span);
+        let expanded = LineRange {
+            start: lines.line_at(span.start),
+            end: lines.line_at(span.end - 1),
+        };
+        let bytes = lines.bytes(expanded);
+        if expanded.start <= requested.start
+            && requested.end <= expanded.end
+            && source[bytes.start..span.start].trim().is_empty()
+            && source[span.end..bytes.end].trim().is_empty()
+        {
+            return Some(expanded);
+        }
+    }
+    None
 }
 
 fn range_units(module: &DocumentedModule, items: &[SpannedPiece<'_>]) -> Vec<Span> {
@@ -684,7 +1150,10 @@ fn validate_source_candidate<'a>(
     Ok(candidate)
 }
 
-fn same_documentation(original: &DocumentedModule, formatted: &DocumentedModule) -> bool {
+pub(super) fn same_documentation(
+    original: &DocumentedModule,
+    formatted: &DocumentedModule,
+) -> bool {
     docs(&original.module_docs) == docs(&formatted.module_docs)
         && original.declaration_docs.len() == formatted.declaration_docs.len()
         && original.import_docs.len() == formatted.import_docs.len()
@@ -728,17 +1197,34 @@ pub fn validate_formatted(original: &Files, formatted: &Files) -> Result<(), Dia
             continue;
         }
         let original = pieces(before)?;
-        let candidate = validate_source_candidate(label, &original_ast, &original.items, after)?;
-        let wrong_line_endings = if original.layout_newline() == "\r\n" {
-            candidate.layout_has_lf
-        } else {
-            candidate.layout_has_crlf
-        };
-        if wrong_line_endings {
-            return Err(error(format!(
-                "Formatter output changed layout line endings: {label}"
-            )));
-        }
+        validate_layout_candidate(
+            label,
+            &original_ast,
+            &original,
+            after,
+            original.layout_newline(),
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_layout_candidate(
+    label: &str,
+    original_ast: &DocumentedModule,
+    original: &SourcePieces<'_>,
+    formatted: &str,
+    newline: &str,
+) -> Result<(), Diagnostic> {
+    let candidate = validate_source_candidate(label, original_ast, &original.items, formatted)?;
+    let wrong_line_endings = if newline == "\r\n" {
+        candidate.layout_has_lf
+    } else {
+        candidate.layout_has_crlf
+    };
+    if wrong_line_endings {
+        return Err(error(format!(
+            "Formatter output changed layout line endings: {label}"
+        )));
     }
     Ok(())
 }
@@ -763,8 +1249,8 @@ fn unique_line_positions<'a>(lines: &[&'a str]) -> HashMap<&'a str, Option<usize
 }
 
 // Match equal lines in order. Unique lines can reestablish alignment after an
-// insertion or deletion. A small window also realigns repeated lines without
-// searching every pair of lines for a minimum edit.
+// insertion or deletion. Nearby matches and indexed pairs realign repeated
+// lines without searching for a minimum edit.
 fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<usize>)> {
     let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let suffix = before[prefix..]
@@ -781,6 +1267,7 @@ fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<us
     let mut hunks = Vec::new();
     let mut before_start = prefix;
     let mut after_start = prefix;
+    let mut after_pairs = None;
     for (offset, &line) in before[prefix..before_end].iter().enumerate() {
         let before_index = prefix + offset;
         let aligned = after_start + (before_index - before_start);
@@ -798,13 +1285,35 @@ fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<us
             const WINDOW: usize = 4;
             let lower = after_start.max(aligned.saturating_sub(WINDOW));
             let upper = after_end.min(aligned + WINDOW + 1);
-            let Some(offset) = after
+            let nearby = after
                 .get(lower..upper)
                 .and_then(|nearby| nearby.iter().position(|&candidate| candidate == line))
-            else {
+                .map(|offset| lower + offset);
+            let matched = nearby.or_else(|| {
+                if !after_positions.contains_key(line) {
+                    return None;
+                }
+                let next = *before[..before_end].get(before_index + 1)?;
+                // Require a run of equal lines before jumping past the local window.
+                let positions = after_pairs.get_or_insert_with(|| {
+                    let mut positions = HashMap::<_, Vec<_>>::new();
+                    for (offset, pair) in after[prefix..after_end].windows(2).enumerate() {
+                        positions
+                            .entry((pair[0], pair[1]))
+                            .or_default()
+                            .push(prefix + offset);
+                    }
+                    positions
+                });
+                let indexes = positions.get(&(line, next))?;
+                indexes
+                    .get(indexes.partition_point(|&index| index < after_start))
+                    .copied()
+            });
+            let Some(index) = matched else {
                 continue;
             };
-            lower + offset
+            index
         };
         if before_start != before_index || after_start != after_index {
             hunks.push((before_start..before_index, after_start..after_index));

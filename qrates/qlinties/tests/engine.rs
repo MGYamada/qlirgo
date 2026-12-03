@@ -294,6 +294,139 @@ fn identities(b:Bit)->Bit{0 xor (b and 1)}
 }
 
 #[test]
+fn enum_match_lints_cover_runtime_and_basis_without_hiding_selector_effects() {
+    let source = r#"enum Choice{First,Second,Third}
+fn known()->Bit{match Choice::Second { Choice::Third=>0, Choice::First=>0, Choice::Second=>{let v=1;v} }}
+classical fn known_basis()->Bit{match Choice::Third { Choice::Second=>0, Choice::First=>0, Choice::Third=>1 }}
+fn equal_names(c:Choice,b:Bit)->Bit{match c {Choice::First=>b, Choice::Second=>{b}, Choice::Third=>b}}
+classical fn equal_units(c:Choice)->Unit{match c {Choice::First=>(), Choice::Second=>(), Choice::Third=>()}}
+observe fn select(q:Q<Bit>)->Choice{if measure_z(q) {Choice::First}else{Choice::Second}}
+observe fn measured(q:Q<Bit>)->Bit{match select(q) {Choice::First=>0, Choice::Second=>0, Choice::Third=>0}}
+fn statements(c:Choice,b:Bit)->Bit{match c {Choice::First=>{let local=b;b}, Choice::Second=>b, Choice::Third=>b}}
+fn unequal(c:Choice)->Bit{match c {Choice::First=>1, Choice::Second=>1, Choice::Third=>0}}
+classical fn compound(c:Choice,b:Bit)->Bit{match c {Choice::First=>not b, Choice::Second=>not b, Choice::Third=>not b}}
+unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
+unitary fn coherent(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qmatch(s,q){0=>identity,1=>identity}}
+"#;
+    let files = [("matches.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"literal_match_scrutinee","level":"warn"},
+            {"kind":"rule","id":"match_same_arms","level":"warn"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let findings: Vec<_> = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "matches.qli");
+            assert_eq!(diagnostic.severity, "warning");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect();
+    assert_eq!(
+        findings,
+        [
+            ("literal_match_scrutinee", "Choice::Second"),
+            ("literal_match_scrutinee", "Choice::Third"),
+            (
+                "match_same_arms",
+                "match c {Choice::First=>b, Choice::Second=>{b}, Choice::Third=>b}"
+            ),
+            (
+                "match_same_arms",
+                "match c {Choice::First=>(), Choice::Second=>(), Choice::Third=>()}"
+            ),
+            (
+                "match_same_arms",
+                "match select(q) {Choice::First=>0, Choice::Second=>0, Choice::Third=>0}"
+            ),
+        ]
+    );
+    let diagnostics = &report.envelope.diagnostics;
+    assert!(
+        diagnostics[0]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("statements and bindings")
+    );
+    assert!(
+        diagnostics[4]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("preserve evaluation of the selector")
+    );
+}
+
+#[test]
+fn static_self_comparison_reports_fixed_branches_but_leaves_other_predicates_alone() {
+    let source = r#"fn lt[const n:Nat](b:Bit)->Bit{if static n < n {b}else{not b}}
+fn gt[const n:Nat](b:Bit)->Bit{if static n > n {b}else{not b}}
+fn le[const n:Nat](b:Bit)->Bit{if static n <= n {b}else{not b}}
+fn ge[const n:Nat](b:Bit)->Bit{if static n >= n {b}else{not b}}
+fn eq[const n:Nat](b:Bit)->Bit{if static n == n {b}else{not b}}
+fn ne[const n:Nat](b:Bit)->Bit{if static n != n {b}else{not b}}
+fn local(b:Bit)->Bit{static let w=2; if static w == w {b}else{not b}}
+fn different[const n:Nat,const m:Nat](b:Bit)->Bit{if static n <= m {b}else{not b}}
+fn literal(b:Bit)->Bit{if static 2 == 2 {b}else{not b}}
+fn arithmetic[const n:Nat](b:Bit)->Bit{if static n + 0 == n + 0 {b}else{not b}}
+fn requirement[const n:Nat](b:Bit)->Bit requires n <= n {b}
+"#;
+    let files = [("static_comparisons.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"redundant_static_comparison","level":"deny"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed",
+        "{:?}",
+        report.envelope
+    );
+    let findings: Vec<_> = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "static_comparisons.qli");
+            assert_eq!(diagnostic.id, "redundant_static_comparison");
+            assert_eq!(diagnostic.severity, "error");
+            (&source[span.start..span.end], diagnostic.message.as_str())
+        })
+        .collect();
+    let first = "Comparing this static natural name with itself selects the first branch.";
+    let second = "Comparing this static natural name with itself selects the second branch.";
+    assert_eq!(
+        findings,
+        [
+            ("n < n", second),
+            ("n > n", second),
+            ("n <= n", first),
+            ("n >= n", first),
+            ("n == n", first),
+            ("n != n", second),
+            ("w == w", first),
+        ]
+    );
+}
+
+#[test]
 fn literal_static_if_reports_only_direct_comparisons_and_the_selected_branch() {
     let source = r#"fn lt(b:Bit)->Bit{if static 1 < 2 {b}else{not b}}
 fn gt(b:Bit)->Bit{if static 1 > 2 {b}else{not b}}
@@ -733,7 +866,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 5);
+    assert_eq!(result["catalog_version"], 6);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -766,11 +899,14 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "let_unit_value",
             "literal_bit_expression",
             "literal_if_condition",
+            "literal_match_scrutinee",
             "literal_static_if_condition",
+            "match_same_arms",
             "needless_bool",
             "redundant_locals",
             "redundant_repeat_one",
             "redundant_static_arithmetic",
+            "redundant_static_comparison",
             "unit_arg",
             "unused_import",
         ]
@@ -839,7 +975,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 5);
+        assert_eq!(result["catalog_version"], 6);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

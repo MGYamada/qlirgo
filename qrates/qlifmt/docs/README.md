@@ -29,7 +29,10 @@ Expansion covers complete source items and attached documentation.
 Compare the current buffer with `source_id` before applying the replacement.
 Pass an expected identity with `--expect-source-id` to reject an outdated
 request. The same options accept a single .qli file. A file preview with
-`--edits` leaves the file untouched. See the [editor contract](../../../docs/specification.md#editor-selections-and-byte-edits).
+`--edits` leaves the file untouched. When a complete selection can be
+verified before an isolated trailing syntax error, the preview returns the
+byte edit with a `format_selection_recovered` warning. See the
+[editor contract](../../../docs/specification.md#editor-selections-and-byte-edits).
 
 Both styles use four spaces and a target line width of 100 Unicode scalar
 characters. Long indivisible tokens and comments may exceed that target. All

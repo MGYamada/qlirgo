@@ -55,10 +55,16 @@ impl<'a> SourcePath<'a> {
         self.directory
     }
 
-    pub fn capture(self) -> Result<SourceInput, Diagnostic> {
-        let path = self.path;
+    pub fn input_directory(&self) -> Result<InputDirectory, Diagnostic> {
         if self.directory {
-            let original_root = InputDirectory::open(path)?;
+            return InputDirectory::open(self.path);
+        }
+        InputDirectory::open(&source_parent(self.path)?)
+    }
+
+    pub fn capture(self) -> Result<SourceInput, Diagnostic> {
+        let original_root = self.input_directory()?;
+        if self.directory {
             let sources = FrozenSources::from_files(original_root.collect(Some("qli"))?)?;
             return Ok(SourceInput {
                 sources,
@@ -66,18 +72,7 @@ impl<'a> SourcePath<'a> {
                 directory_input: true,
             });
         }
-        let parent = path
-            .parent()
-            .filter(|value| !value.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let parent = fs::canonicalize(parent).map_err(|error| {
-            Diagnostic::error(
-                "input",
-                "qlirgo",
-                format!("Cannot resolve source parent: {error}"),
-            )
-        })?;
-        let original_root = InputDirectory::open(&parent)?;
+        let path = self.path;
         let name = path
             .file_name()
             .ok_or_else(|| Diagnostic::error("input", "qlirgo", "Source file has no name."))?;
@@ -90,6 +85,20 @@ impl<'a> SourcePath<'a> {
             directory_input: false,
         })
     }
+}
+
+pub fn source_parent(path: &Path) -> Result<std::path::PathBuf, Diagnostic> {
+    let parent = path
+        .parent()
+        .filter(|value| !value.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::canonicalize(parent).map_err(|error| {
+        Diagnostic::error(
+            "input",
+            "qlirgo",
+            format!("Cannot resolve source parent: {error}"),
+        )
+    })
 }
 
 /// Capture a selected .qli file or source directory without resolving file links.

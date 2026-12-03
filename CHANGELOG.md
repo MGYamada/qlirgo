@@ -1,6 +1,19 @@
 # Changelog
 
-## qlirgo 0.2.5 — Unreleased
+## qlirgo 0.2.6 — 2026-12-03
+
+- Make the standard layout the default in qlifmt and qlirgo fmt. Select `--style=legacy` to retain the previous layout.
+- Add captured formatter configuration, explicit file lists, output controls and backups.
+- Format editor selections at statement scope when physical lines isolate the selected statement.
+- Add independently opt-in import ordering, redundant parenthesis removal and terminal block-arm commas.
+- Keep distant formatting changes visible when an insertion shifts repeated lines.
+- Preserve Markdown fence boundaries when documentation contains Unicode line separators.
+- Prefer the specific Bit literal diagnostic when overlapping lint levels agree.
+- Recover editor byte-edit previews for complete declarations before isolated trailing syntax errors.
+- Require a dated changelog entry for release candidates.
+- Add opt-in diagnostics for enum matches with a fixed selector or identical simple results and static conditionals that compare a natural name with itself.
+
+## qlirgo 0.2.5 — 2026-12-03
 
 - Format editor selections in a single file or buffer and preview source-bound UTF-8 byte edits.
 - Keep mixed line endings stable across repeated selections, validate line ranges before parsing, and reject single-source options on directories before traversal.

@@ -30,7 +30,13 @@ For a formal release, check that the `README.md` release link, installer URL,
 the candidate version. Retain the target-release installer advice and Intel Mac
 checker instructions. Check that the candidate installer lists the exact
 Qleisli version for the candidate and rejects unknown release versions with
-directions to their own installer. Keep all previously published files intact.
+directions to their own installer. Before publishing, run
+`python3 scripts/release_version.py --check-changelog .` in the candidate.
+The command requires one dated changelog heading for the full Cargo package
+version, including any beta suffix. Other versions and an `Unreleased`
+section for future work are allowed. Native distribution CI applies this
+check on manual runs and release tags, and verifies tag versions against Cargo.toml.
+Keep all previously published files intact.
 Developers can run optional extraction verification locally. See the
 [local verification instructions](qrate-development.md#verifying-without-the-original-checkout).
 

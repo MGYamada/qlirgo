@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 5;
+pub const CATALOG_VERSION: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -182,6 +182,16 @@ pub const LITERAL_IF_CONDITION: Rule = Rule {
     suggestion: "Review whether the conditional is needed and preserve the selected block's statements and bindings.",
 };
 
+pub const LITERAL_MATCH_SCRUTINEE: Rule = Rule {
+    id: "literal_match_scrutinee",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An ordinary match selects on an explicit enum variant.",
+    rationale: "The written variant selects its matching arm directly.",
+    suggestion: "Use the matching arm if it is clearer, preserving its statements and bindings.",
+};
+
 pub const LITERAL_STATIC_IF_CONDITION: Rule = Rule {
     id: "literal_static_if_condition",
     group: Group::Complexity,
@@ -212,6 +222,16 @@ pub const LET_UNIT_VALUE: Rule = Rule {
     suggestion: "Review whether the classical Unit result needs a name and preserve evaluation of the call.",
 };
 
+pub const MATCH_SAME_ARMS: Rule = Rule {
+    id: "match_same_arms",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Every arm of an ordinary match returns the same simple result.",
+    rationale: "The selected arm does not change the result. Evaluating the selector can perform an explicit quantum operation.",
+    suggestion: "Review the identical arm results and preserve evaluation of the selector, including any explicit quantum operation.",
+};
+
 pub const REDUNDANT_LOCALS: Rule = Rule {
     id: "redundant_locals",
     group: Group::Idiom,
@@ -232,6 +252,16 @@ pub const REDUNDANT_STATIC_ARITHMETIC: Rule = Rule {
     suggestion: "Use the other operand with any necessary parentheses.",
 };
 
+pub const REDUNDANT_STATIC_COMPARISON: Rule = Rule {
+    id: "redundant_static_comparison",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An if static compares a static natural name with itself.",
+    rationale: "Comparing a name with itself selects a fixed branch for every value of the name.",
+    suggestion: "Review the operands and preserve the selected branch's statements and bindings if simplifying.",
+};
+
 pub const UNIT_ARG: Rule = Rule {
     id: "unit_arg",
     group: Group::Resource,
@@ -243,7 +273,7 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 21] = [
+pub const RULES: [Rule; 24] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_IDENTITY,
@@ -258,11 +288,14 @@ pub const RULES: [Rule; 21] = [
     LET_UNIT_VALUE,
     LITERAL_BIT_EXPRESSION,
     LITERAL_IF_CONDITION,
+    LITERAL_MATCH_SCRUTINEE,
     LITERAL_STATIC_IF_CONDITION,
+    MATCH_SAME_ARMS,
     NEEDLESS_BOOL,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_STATIC_ARITHMETIC,
+    REDUNDANT_STATIC_COMPARISON,
     UNIT_ARG,
     UNUSED_IMPORT,
 ];

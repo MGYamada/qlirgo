@@ -203,9 +203,16 @@ fn managed_format_selects_and_reports_the_same_explicit_style_as_the_engine() {
         fs::read_to_string(&file).unwrap(),
         "pub use std::gate::{z, x};\n"
     );
-    let legacy = run(root.path(), "fmt", &["--check".into()]);
+    let default = run(root.path(), "fmt", &["--check".into()]);
+    assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
+    assert!(result(&default).get("style").is_none());
+    let legacy = run(
+        root.path(),
+        "fmt",
+        &["--check".into(), "--style=legacy".into()],
+    );
     assert_eq!(legacy.exit_code, 1, "{:?}", legacy.envelope);
-    assert!(result(&legacy).get("style").is_none());
+    assert_eq!(result(&legacy)["style"], "legacy");
 }
 
 #[cfg(unix)]
@@ -216,7 +223,11 @@ fn formatter_cannot_report_standard_style_for_a_legacy_candidate() {
     let source = "pub use std::gate::{z,x};";
     fs::write(&original, source).unwrap();
     let sources = FrozenSources::capture(&root.path().join("src")).unwrap();
-    let legacy = qlirgo_tools::qlifmt_engine::format_files(sources.files()).unwrap();
+    let legacy = qlirgo_tools::qlifmt_engine::format_files_with_style(
+        sources.files(),
+        qlirgo_tools::qlifmt_engine::FormatStyle::Legacy,
+    )
+    .unwrap();
     let tools = tempfile::tempdir().unwrap();
     let candidate = tools.path().join("legacy.qli");
     let response_path = tools.path().join("response.json");
@@ -691,4 +702,61 @@ fn replaced_qrate_cannot_receive_validated_document_artifacts() {
     assert!(result(&failed)["artifact_path"].is_null());
     assert!(!root.join("target").exists());
     assert!(!old.join("target").exists());
+}
+
+#[test]
+fn managed_formatter_validates_discovered_configuration_and_backup_bytes() {
+    let root = qrate();
+    let path = root.path().join("src/module.qli");
+    let source = "/// Public.\npub use std::gate::{z,x};\nfn f(b:Bit)->Bit{((b))}";
+    fs::write(&path, source).unwrap();
+    fs::write(
+        root.path().join("src/qlifmt.toml"),
+        "style='legacy'\nreorder_imports=true\n",
+    )
+    .unwrap();
+    fs::write(root.path().join("qlifmt.toml"), "invalid root config").unwrap();
+    let opts = [
+        "--style=standard".to_owned(),
+        "--config-option=remove_nested_parens=true".to_owned(),
+    ];
+    let checked = run(
+        root.path(),
+        "fmt",
+        &[opts[0].clone(), opts[1].clone(), "--check".into()],
+    );
+    assert_eq!(checked.exit_code, 1, "{:?}", checked.envelope);
+    assert_eq!(
+        checked
+            .envelope
+            .diagnostics
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        ["format_transform_skipped", "formatting_required"]
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    let config = &result(&checked)["format_config"];
+    assert_eq!(config["origins"]["reorder_imports"], "file");
+    assert_eq!(config["origins"]["style"], "command_line");
+    let applied = run(
+        root.path(),
+        "fmt",
+        &[opts[0].clone(), opts[1].clone(), "--backup".into()],
+    );
+    assert_eq!(applied.exit_code, 0, "{:?}", applied.envelope);
+    assert_eq!(result(&applied)["format_config"], *config);
+    assert_eq!(
+        result(&applied)["formatted_source_id"],
+        result(&checked)["formatted_source_id"]
+    );
+    assert_eq!(result(&applied)["updated_files"], json!(["module.qli"]));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "/// Public.\npub use std::gate::{z, x};\nfn f(b: Bit) -> Bit {\n    (b)\n}\n"
+    );
+    assert_eq!(
+        fs::read_to_string(path.with_extension("qli.bk")).unwrap(),
+        source
+    );
 }

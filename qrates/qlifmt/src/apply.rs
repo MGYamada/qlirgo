@@ -68,21 +68,22 @@ pub fn apply_captured_with_verifier(
 ) -> Result<Vec<String>, ApplyFailure> {
     root.verify().map_err(|error| failure(error, &[]))?;
     validate_formatted(original, formatted).map_err(|diagnostic| failure(diagnostic, &[]))?;
-    apply_prepared(root, original, formatted, verify)
+    apply_prepared(root, original, formatted, false, verify)
 }
 
 /// Apply a candidate validated by this formatter invocation.
-pub(super) fn apply_prepared(
+pub(crate) fn apply_prepared(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    backup: bool,
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
     root.verify().map_err(|error| failure(error, &[]))?;
     if original.is_empty() {
         return Ok(Vec::new());
     }
-    apply(root, original, formatted, verify)
+    apply(root, original, formatted, backup, verify)
 }
 
 #[cfg(unix)]
@@ -204,23 +205,36 @@ fn apply(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    backup: bool,
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
-    apply_with_hook(root, original, formatted, |_, _| {}, verify)
+    apply_inner(root, original, formatted, backup, |_, _| {}, verify)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, test))]
 fn apply_with_hook(
     root: &InputDirectory,
     original: &Files,
     formatted: &Files,
+    before_replace: impl FnMut(&str, usize),
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<Vec<String>, ApplyFailure> {
+    apply_inner(root, original, formatted, false, before_replace, verify)
+}
+
+#[cfg(unix)]
+fn apply_inner(
+    root: &InputDirectory,
+    original: &Files,
+    formatted: &Files,
+    backup: bool,
     mut before_replace: impl FnMut(&str, usize),
     verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
     use std::fs::File;
     use std::io::{Read, Write};
 
-    use rustix::fs::{Mode, OFlags, fstat, openat};
+    use rustix::fs::{AtFlags, Mode, OFlags, fstat, openat, statat};
 
     let directory_flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let root_file = root.held_file().map_err(|error| failure(error, &[]))?;
@@ -270,6 +284,19 @@ fn apply_with_hook(
         if current(&directory, &name, label).map_err(|error| failure(error, &[]))? != *expected {
             return Err(failure(changed(label), &[]));
         }
+        if backup && original[label] != formatted[label] {
+            let backup_name = format!("{name}.bk");
+            match statat(&directory, backup_name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
+                Err(rustix::io::Errno::NOENT) => {}
+                Err(error) => return Err(failure(io_error(label, error), &[])),
+                Ok(_) => {
+                    return Err(failure(
+                        io_error(label, "The requested .bk backup already exists."),
+                        &[],
+                    ));
+                }
+            }
+        }
     }
     // Keep only the directory and file descriptors for the next update.
     let mut updated = Vec::new();
@@ -317,7 +344,7 @@ fn apply_with_hook(
         candidate
             .output
             .write_all(&formatted[&candidate.label])
-            .and_then(|()| candidate.output.set_permissions(permissions))
+            .and_then(|()| candidate.output.set_permissions(permissions.clone()))
             .and_then(|()| candidate.output.sync_all())
             .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
 
@@ -341,12 +368,65 @@ fn apply_with_hook(
         if let Some(verify) = verify.take() {
             verify().map_err(|error| failure(error, &updated))?;
         }
+        if backup {
+            backup_original(&candidate, &original[&candidate.label], permissions)
+                .map_err(|error| failure(error, &updated))?;
+        }
         candidate
             .install()
             .map_err(|error| failure(error, &updated))?;
         updated.push(candidate.label.clone());
     }
     Ok(updated)
+}
+
+#[cfg(unix)]
+fn backup_original(
+    candidate: &Staged<'_>,
+    bytes: &[u8],
+    permissions: std::fs::Permissions,
+) -> Result<(), Diagnostic> {
+    use rustix::fs::{AtFlags, Mode, OFlags, linkat, openat};
+    use std::io::Write;
+    let stage = candidate.stage;
+    let fd = openat(
+        &stage.directory,
+        "backup.tmp",
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )
+    .map_err(|error| io_error(&candidate.label, error))?;
+    let mut backup = Staged {
+        stage,
+        output: std::fs::File::from(fd),
+        temporary: "backup.tmp".into(),
+        name: format!("{}.bk", candidate.name),
+        label: candidate.label.clone(),
+        installed: false,
+    };
+    backup
+        .output
+        .write_all(bytes)
+        .and_then(|()| backup.output.set_permissions(permissions))
+        .and_then(|()| backup.output.sync_all())
+        .map_err(|error| io_error(&backup.label, error))?;
+    if !stage
+        .still_named()
+        .map_err(|error| io_error(&backup.label, error))?
+        || !backup
+            .still_named()
+            .map_err(|error| io_error(&backup.label, error))?
+    {
+        return Err(io_error(&backup.label, "Staged backup identity changed."));
+    }
+    linkat(
+        &stage.directory,
+        backup.temporary.as_str(),
+        &stage.parent,
+        backup.name.as_str(),
+        AtFlags::empty(),
+    )
+    .map_err(|error| io_error(&backup.label, error))
 }
 
 #[cfg(all(test, unix))]
@@ -499,6 +579,7 @@ fn apply(
     _root: &InputDirectory,
     _original: &Files,
     _formatted: &Files,
+    _backup: bool,
     _verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Vec<String>, ApplyFailure> {
     Err(failure(

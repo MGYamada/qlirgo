@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import verify_package
 import verify_release as verifier
+from release_version import check_changelog
 
 
 class ReleaseMetadataTests(unittest.TestCase):
@@ -60,6 +61,21 @@ class ReleaseMetadataTests(unittest.TestCase):
 
     def validate(self, result):
         verifier.require_environment(result, self.std, self.configuration, self.checker, 1)
+
+    def test_release_changelog_requires_one_valid_date_for_the_exact_version(self):
+        (self.root / "Cargo.toml").write_text('[package]\nversion="1.2.3-beta.2"\n')
+        changelog = self.root / "CHANGELOG.md"
+        future = "## Unreleased\n\n## qlirgo 1.2.3 — Unreleased\n"
+        valid = "## qlirgo 1.2.3-beta.2 — 2026-12-03\n"
+        changelog.write_text(future + valid, encoding="utf-8")
+        self.assertEqual(check_changelog(self.root), "1.2.3-beta.2")
+        with self.assertRaisesRegex(ValueError, "differs from Cargo.toml"):
+            check_changelog(self.root, "1.2.3")
+        for entry in ("", valid + valid, valid.replace("2026-12-03", "Unreleased"),
+                      valid.replace("2026-12-03", "2026-02-30")):
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "CHANGELOG.md"):
+                changelog.write_text(future + entry, encoding="utf-8")
+                check_changelog(self.root)
 
     def test_complete_independent_inventory_uses_sorted_canonical_names_and_raw_bytes(self):
         self.assertEqual([row["name"] for row in self.std["std"]["modules"]], ["std::a", "std::b"])
