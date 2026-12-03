@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.2.7 — 2026-12-03
 
 - Generate Markdown and HTML API references from the linked Qleisli 0.3.0 standard library, with declaration links and source listings. Highlight quantum and ordinary control flow separately in HTML.
+- Preserve v0.2.6 Markdown output for ordinary source roots. Support both output formats on large qrates and resolve relative links in HTML index summaries from their module pages.
 - Add opt-in qlinties diagnostics for repeated Bit conditions, literal static natural arithmetic, single-arm ordinary matches, and unused classical parameters.
+- Preserve formatter input binding and diagnostics when applying changes. Correct patch output and retain source conventions through token rewrites.
 
 ## qlirgo 0.2.6 — 2026-12-03
 

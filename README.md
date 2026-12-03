@@ -10,13 +10,16 @@ qlidoc for generating Markdown and HTML documentation.
 
 ## Installation
 
-The [0.2.6 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.6)
+> Version 0.2.7 is a release candidate. The pinned installation links become
+> available when publication is complete.
+
+The [0.2.7 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.7)
 has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.6/install.sh -o install.sh
-sh install.sh --version 0.2.6 --prefix "$HOME/.local/qlirgo-0.2.6"
-export PATH="$HOME/.local/qlirgo-0.2.6/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.7/install.sh -o install.sh
+sh install.sh --version 0.2.7 --prefix "$HOME/.local/qlirgo-0.2.7"
+export PATH="$HOME/.local/qlirgo-0.2.7/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -27,7 +30,7 @@ Checking, building, and linting nonempty sources require an explicit
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.6)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.7)
 and the [crate README](README.crates.md).
 
 ## Format Qleisli sources
@@ -85,8 +88,7 @@ show how to scope settings to a module or function.
 
 ## Documentation
 
-In the v0.2.7 development build, generate both reference formats for the
-standard library embedded in Qleisli 0.3.0.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.0.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh
