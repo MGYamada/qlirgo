@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use qlidoc_engine::support::snapshot::{Files, digest_path};
-use qlidoc_engine::{publish, render_files, run};
+use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
+use qlidoc_engine::{OutputFormat, publish, render_files, render_files_with_format, run};
 use serde_json::Value;
 
 fn sources(label: &str, source: &str) -> Files {
@@ -28,6 +28,136 @@ fn command_args(input: &Path, output: &Path) -> Vec<OsString> {
         input.as_os_str().to_owned(),
         format!("--output={}", output.display()).into(),
     ]
+}
+
+#[test]
+fn linked_stdlib_produces_matching_markdown_and_html_references() {
+    let (_temp, root) = canonical_temp();
+    let output = root.join("api");
+    let args = [
+        "--stdlib".into(),
+        "--output-format=both".into(),
+        format!("--output={}", output.display()).into(),
+    ];
+    let report = run(&args);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let result = report.envelope.result.as_ref().unwrap();
+    assert_eq!(result["bundled_std"]["version"], "0.3.0");
+    assert_eq!(result["bundled_std"]["edition"], "2026");
+    assert_eq!(result["qleisli_check"]["reason"], "syntax_only");
+    assert_eq!(result["output_format"], "both");
+
+    let stdlib = qleisli::frontend::project::bundled_std().unwrap();
+    let files: Files = stdlib
+        .modules()
+        .map(|(name, source)| {
+            (
+                format!("{}.qli", name.replace("::", "/")),
+                source.as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
+    assert_eq!(result["source_count"], 8);
+    assert_eq!(result["files"].as_array().unwrap().len(), 35);
+    for file in result["files"].as_array().unwrap() {
+        let path = output.join(file["path"].as_str().unwrap());
+        assert_eq!(file["sha256"], digest_path(&path).unwrap());
+    }
+    for extension in ["md", "html"] {
+        let mut declarations = 0;
+        let mut reexports = 0;
+        for label in files.keys() {
+            let stem = label.strip_suffix(".qli").unwrap();
+            let module = fs::read_to_string(output.join(format!("modules/{stem}.{extension}")))
+                .unwrap();
+            declarations += module.matches("id=\"decl-").count();
+            reexports += module.matches("id=\"reexport-").count();
+            let source = fs::read_to_string(output.join(format!("source/{stem}.{extension}")))
+                .unwrap();
+            assert!(source.contains("id=\"L1\""));
+            assert!(module.contains(&format!("source/{stem}.{extension}#L")));
+        }
+        assert_eq!((declarations, reexports), (26, 6));
+        let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
+            .unwrap();
+        assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));
+    }
+    let transform = fs::read_to_string(output.join("source/std/transform.html")).unwrap();
+    assert!(transform.contains(r#"<span class="kw-quantum">qif</span>"#));
+    assert_eq!(run(&args).envelope, report.envelope);
+
+    let copied = root.join("copied");
+    for (label, source) in &files {
+        let path = copied.join(label);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
+    let cli = |input| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlidoc"))
+            .args([input, "--format=json", "--output-format=html"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{report}");
+        report
+    };
+    let std_report = cli("--stdlib");
+    let copied_report = cli("copied");
+    assert_eq!(
+        std_report["result"]["source_id"],
+        copied_report["result"]["source_id"]
+    );
+    for (report, leaf) in [(&std_report, "stdlib-public-html"), (&copied_report, "public-html")] {
+        let path = Path::new(report["result"]["artifact_path"].as_str().unwrap());
+        assert_eq!(path.file_name().unwrap(), leaf);
+        assert!(root.join(path).join("index.html").is_file());
+        assert!(!root.join(path).join("index.md").exists());
+    }
+
+    let invalid = ["--stdlib".into(), "src".into()];
+    assert_eq!(run(&invalid).exit_code, 2);
+}
+
+#[test]
+fn html_uses_lexer_highlights_and_escapes_author_html() {
+    let input = sources(
+        "example.qli",
+        r#"//! [Guide](guide.html) [unsafe](javascript:alert%281%29)
+//!
+//! <script>alert(1)</script>
+//!
+//! ```qli
+//! qif qmatch qfor
+//! if match for static i
+//! for(0)
+//! qif_extra // qif qfor qmatch if for match
+//! ```
+pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
+"#,
+    );
+    let rendered = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    assert_eq!(rendered.len(), 3);
+    let html = page(&rendered, "modules/example.html");
+    for (class, keywords) in [
+        ("kw-quantum", ["qif", "qfor", "qmatch"]),
+        ("kw-control", ["if", "for", "match"]),
+    ] {
+        for keyword in keywords {
+            assert_eq!(
+                html.matches(&format!(r#"<span class="{class}">{keyword}</span>"#))
+                    .count(),
+                1,
+                "{keyword}"
+            );
+        }
+    }
+    assert!(html.contains("for(0)"));
+    assert!(html.contains("qif_extra // qif qfor qmatch if for match"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!html.contains("<script>") && !html.contains("javascript:"));
+    assert!(html.contains("href=\"guide.html\""));
 }
 
 #[test]

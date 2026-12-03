@@ -166,6 +166,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             manifest,
             executable,
             include_private,
+            output_format,
         } => {
             let qrate = manifest::capture(manifest.as_deref())?;
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
@@ -173,13 +174,16 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 qrate.sources(),
                 executable.as_deref(),
                 *include_private,
+                *output_format,
                 &orchestrator,
             )?;
             let relative = format!(
                 "target/qlidoc/{}/{}/{}",
                 qrate.input_id().trim_start_matches("sha256:"),
                 plan.tool_digest().trim_start_matches("sha256:"),
-                if *include_private { "all" } else { "public" },
+                output_format
+                    .unwrap_or_default()
+                    .output_leaf(*include_private),
             );
             let report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
                 orchestrator.verify()

@@ -2,32 +2,32 @@
 
 #![forbid(unsafe_code)]
 
+mod render;
+
 pub use crate::support;
+pub use render::OutputFormat;
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use qleisli::frontend::ast::{Decl, FnBody, TypeDecl, TypeDeclKind};
-use qleisli::frontend::documentation::DocComment;
-use qleisli::frontend::lexer::{Token, TokenKind, lex};
-use qleisli::frontend::parser::parse_documented_module;
+use qleisli::frontend::project::bundled_std;
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::report::{Diagnostic, Report, ToolIdentity, path_argument, tool_info};
-use support::snapshot::{Files, portable_relative};
-use support::source::{capture_source, parse_diagnostic, syntax_step};
+use support::snapshot::{Files, FrozenSources, portable_relative};
+use support::source::{capture_source, syntax_step};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
 const HELP: &str = "\
-qlidoc <file-or-source-root> [--output=PATH] [--document-private-items] [--format=json]\n\
+qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--format=json]\n\
 qlidoc --help\n\
 qlidoc --version\n\
 --output also accepts --output PATH.\n\
 If the default output is inside the source root, use --output=PATH to write outside that root.\n\
-Generate syntax-only Markdown. Documentation examples are never executed.";
-const DISCLAIMER: &str = "Source documentation only; no type, ownership or contract verification is implied. Examples are not executed.\n\n";
+--stdlib selects the standard library embedded in the linked Qleisli release. Markdown is the default.";
 
 fn output_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("doc_output", "tool", message)
@@ -41,15 +41,36 @@ fn usage_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("usage", "usage", message)
 }
 
+enum Input {
+    Path(PathBuf),
+    Stdlib,
+}
+
 struct Options {
-    input: PathBuf,
+    input: Input,
     output: Option<PathBuf>,
+    output_format: Option<OutputFormat>,
     include_private: bool,
+}
+
+pub fn output_format_argument<'a>(
+    argument: &'a str,
+    remaining: &mut impl Iterator<Item = &'a OsString>,
+) -> Result<OutputFormat, &'static str> {
+    let value = if argument == "--output-format" {
+        remaining.next().and_then(|value| value.to_str())
+    } else {
+        argument.strip_prefix("--output-format=")
+    };
+    value
+        .and_then(OutputFormat::parse)
+        .ok_or("--output-format requires markdown, html, or both.")
 }
 
 fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     let mut input = None;
     let mut output = None;
+    let mut output_format = None;
     let mut include_private = false;
     let mut json_mode = false;
     let mut remaining = args.iter();
@@ -65,6 +86,20 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
                 return Err(usage_error("--format=json may only be specified once."));
             }
             json_mode = true;
+        } else if arg == "--stdlib" {
+            if input.is_some() {
+                return Err(usage_error("Select --stdlib or one source file or root."));
+            }
+            input = Some(Input::Stdlib);
+        } else if let Some(value) = arg
+            .to_str()
+            .filter(|value| *value == "--output-format" || value.starts_with("--output-format="))
+        {
+            if output_format.is_some() {
+                return Err(usage_error("--output-format may only be specified once."));
+            }
+            output_format =
+                Some(output_format_argument(value, &mut remaining).map_err(usage_error)?);
         } else if arg == "--document-private-items" {
             if include_private {
                 return Err(usage_error(
@@ -91,16 +126,15 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
         } else if arg.to_str().is_some_and(|s| s.starts_with('-')) {
             return Err(usage_error("Unknown option; see qlidoc --help."));
         } else if input.is_some() {
-            return Err(usage_error(
-                "Specify exactly one source file or source root.",
-            ));
+            return Err(usage_error("Select --stdlib or one source file or root."));
         } else {
-            input = Some(PathBuf::from(arg));
+            input = Some(Input::Path(PathBuf::from(arg)));
         }
     }
     Ok(Options {
-        input: input.ok_or_else(|| usage_error("A source file or source root is required."))?,
+        input: input.ok_or_else(|| usage_error("Select --stdlib or one source file or root."))?,
         output,
+        output_format,
         include_private,
     })
 }
@@ -131,7 +165,11 @@ fn run_with_verifier(
         Ok(opts) => opts,
         Err(error) => return Report::fail(FORMAT, "doc", error, 2),
     };
-    let input = match capture_source(&opts.input) {
+    let captured = match &opts.input {
+        Input::Path(path) => capture_source(path).map(|input| (input.sources, None)),
+        Input::Stdlib => capture_stdlib().map(|(sources, std)| (sources, Some(std))),
+    };
+    let (sources, std) = match captured {
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
@@ -141,33 +179,47 @@ fn run_with_verifier(
     };
     let tool = identity.to_value();
     let mut result = json!({
-        "source_count":input.sources.count(),
-        "source_id":input.sources.source_id(),
-        "qleisli_check":syntax_step(input.sources.count()),
+        "source_count":sources.count(),
+        "source_id":sources.source_id(),
+        "qleisli_check":syntax_step(sources.count()),
         "tool":tool,
         "document_private_items":opts.include_private,
         "artifact_path":null,
         "files":[],
     });
-    let rendered = match render_files(input.sources.files(), opts.include_private) {
+    let output_format = opts.output_format.unwrap_or_default();
+    if let Some(format) = opts.output_format {
+        result["output_format"] = json!(format);
+    }
+    if let Some(std) = &std {
+        result["bundled_std"] = json!(std);
+    }
+    let rendered = match render::render(
+        sources.files(),
+        opts.include_private,
+        output_format,
+        std.as_ref(),
+    ) {
         Ok(files) => files,
         Err(error) => return bound_failure(error, result),
     };
     let output = opts.output.unwrap_or_else(|| {
+        let leaf = output_format.output_leaf(opts.include_private);
+        let leaf = if std.is_some() {
+            format!("stdlib-{leaf}")
+        } else {
+            leaf
+        };
         PathBuf::from("target")
             .join("qlidoc")
-            .join(input.sources.source_id().trim_start_matches("sha256:"))
+            .join(sources.source_id().trim_start_matches("sha256:"))
             .join(
                 tool["executable_sha256"]
                     .as_str()
                     .unwrap_or("")
                     .trim_start_matches("sha256:"),
             )
-            .join(if opts.include_private {
-                "all"
-            } else {
-                "public"
-            })
+            .join(leaf)
     });
     let output_label = match display_path(&output) {
         Ok(label) => label,
@@ -181,8 +233,10 @@ fn run_with_verifier(
             })
             .collect::<Vec<_>>()
     );
-    if let Err(error) = reject_input_overlap(&opts.input, &output) {
-        return bound_failure(error, result);
+    if let Input::Path(path) = &opts.input {
+        if let Err(error) = reject_input_overlap(path, &output) {
+            return bound_failure(error, result);
+        }
     }
     match verify(&identity).and_then(|()| publish(&output, &rendered)) {
         Ok(()) => {
@@ -199,216 +253,40 @@ fn bound_failure(error: Diagnostic, result: Value) -> Report {
     report
 }
 
-fn markdown_text(text: &str) -> String {
-    let mut output = String::new();
-    for ch in text.chars() {
-        match ch {
-            '\\' | '`' | '*' | '_' | '[' | ']' | '#' | '<' | '>' | '&' | '|' => {
-                output.push_str(&format!("&#{};", ch as u32));
-            }
-            '\r' | '\n' => output.push(' '),
-            _ => output.push(ch),
+fn capture_stdlib() -> Result<(FrozenSources, render::StdIdentity), Diagnostic> {
+    let bundle =
+        bundled_std().map_err(|error| Diagnostic::error("std_identity", "tool", error.message))?;
+    let mut sources = Files::new();
+    for (name, source) in bundle.modules() {
+        let label = format!("{}.qli", name.replace("::", "/"));
+        if sources.insert(label, source.as_bytes().to_vec()).is_some() {
+            return Err(Diagnostic::error(
+                "std_identity",
+                "tool",
+                "The linked standard library has duplicate module names.",
+            ));
         }
     }
-    output
-}
-
-fn link_path(path: &str) -> String {
-    let mut output = String::new();
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
-            output.push(char::from(byte));
-        } else {
-            output.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    output
-}
-
-fn render_comments(output: &mut String, comments: &[DocComment]) {
-    for comment in comments {
-        for line in comment.text.split('\n') {
-            output.push_str(line.strip_prefix(' ').unwrap_or(line));
-            output.push('\n');
-        }
-    }
-    if !comments.is_empty() {
-        output.push('\n');
-    }
-}
-
-fn render_signature(output: &mut String, source: &str, decl: &Decl, tokens: &[Token]) {
-    let end = match &decl.body {
-        FnBody::Meaning { .. }
-        | FnBody::MeaningReference { .. }
-        | FnBody::MeaningCompose { .. }
-        | FnBody::MeaningTensor { .. } => decl.span.end,
-        FnBody::Quantum(block) => block.span.start,
-        FnBody::Natural(_) | FnBody::Basis(_) => tokens
-            .iter()
-            .find(|token| {
-                token.span.start >= decl.return_type.span.end
-                    && token.span.start < decl.span.end
-                    && token.kind == TokenKind::LBrace
-            })
-            .map_or(decl.return_type.span.end, |token| token.span.start),
+    let identity = render::StdIdentity {
+        version: bundle.version(),
+        edition: bundle.edition(),
+        manifest_sha256: format!("sha256:{:x}", Sha256::digest(bundle.manifest().as_bytes())),
     };
-    render_source(output, &source[decl.span.start..end]);
-}
-
-fn render_source(output: &mut String, source: &str) {
-    let signature = source.trim_end().replace("\r\n", "\n");
-    let longest = signature
-        .split(|ch| ch != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or(0);
-    let fence = "`".repeat(3.max(longest + 1));
-    output.push_str(&format!("{fence}qli\n{signature}\n{fence}\n\n"));
-}
-
-fn render_type(
-    output: &mut String,
-    source: &str,
-    decl: &TypeDecl,
-    docs: &[DocComment],
-    member_docs: &[Vec<DocComment>],
-    include_private: bool,
-) {
-    output.push_str(&format!(
-        "## {} ({})\n\n",
-        markdown_text(&decl.name.text),
-        if decl.public { "public" } else { "private" }
-    ));
-    render_source(output, &source[decl.span.start..decl.body_span.start]);
-    render_comments(output, docs);
-    match &decl.kind {
-        TypeDeclKind::Enum { variants } => {
-            for (variant, docs) in variants.iter().zip(member_docs) {
-                output.push_str(&format!(
-                    "### {} (variant)\n\n",
-                    markdown_text(&variant.text)
-                ));
-                render_source(output, &source[variant.span.start..variant.span.end]);
-                render_comments(output, docs);
-            }
-        }
-        TypeDeclKind::Record { fields } => {
-            for (field, docs) in fields.iter().zip(member_docs) {
-                if !field.public && !include_private {
-                    continue;
-                }
-                output.push_str(&format!(
-                    "### {} ({} field)\n\n",
-                    markdown_text(&field.name.text),
-                    if field.public { "public" } else { "private" }
-                ));
-                render_source(output, &source[field.span.start..field.span.end]);
-                render_comments(output, docs);
-            }
-            if !include_private && fields.iter().any(|field| !field.public) {
-                output.push_str("Private fields are omitted.\n\n");
-            }
-        }
-    }
+    Ok((FrozenSources::from_files(sources)?, identity))
 }
 
 /// Render deterministic Markdown from source syntax, including an index for empty inputs.
 pub fn render_files(files: &Files, include_private: bool) -> Result<Files, Diagnostic> {
-    let mut pages = Files::new();
-    let mut index = format!("# Qleisli documentation\n\n{DISCLAIMER}");
-    if files.is_empty() {
-        index.push_str("No source modules.\n");
-    } else {
-        index.push_str("## Modules\n\n");
-    }
-    for (label, bytes) in files {
-        if portable_relative(Path::new(label))? != *label || !label.ends_with(".qli") {
-            return Err(output_error(
-                "Documentation inputs must have canonical relative .qli paths.",
-            ));
-        }
-        let source = std::str::from_utf8(bytes).map_err(|_| {
-            Diagnostic::error(
-                "source_encoding",
-                "compiler",
-                "Qleisli source must be UTF-8.",
-            )
-        })?;
-        let documented = parse_documented_module(source)
-            .map_err(|error| parse_diagnostic(label, source, &error))?;
-        let tokens = lex(source).map_err(|error| parse_diagnostic(label, source, &error.into()))?;
-        let stem = label.strip_suffix(".qli").unwrap_or(label);
-        let module = stem.replace('/', "::");
-        let path = format!("modules/{stem}.md");
-        index.push_str(&format!(
-            "- [{}]({})\n",
-            markdown_text(&module),
-            link_path(&path)
-        ));
-        let mut page = format!("# Module {}\n\n{DISCLAIMER}", markdown_text(&module));
-        render_comments(&mut page, &documented.module_docs);
-        let mut visible = 0;
-        if documented.syntax.no_implicit_prelude {
-            page.push_str("Implicit prelude: disabled.\n\n");
-        }
-        for (usage, docs) in documented.syntax.uses.iter().zip(&documented.import_docs) {
-            if !usage.public {
-                continue;
-            }
-            let name = usage.path.last().expect("parsed public import");
-            let path = usage
-                .path
-                .iter()
-                .map(|part| part.text.as_str())
-                .collect::<Vec<_>>()
-                .join("::");
-            visible += 1;
-            page.push_str(&format!(
-                "## {} (public reexport)\n\n```qli\npub use {path};\n```\n\n",
-                markdown_text(&name.text)
-            ));
-            render_comments(&mut page, docs);
-        }
-        for (index, decl) in documented.syntax.type_decls.iter().enumerate() {
-            if !decl.public && !include_private {
-                continue;
-            }
-            visible += 1;
-            render_type(
-                &mut page,
-                source,
-                decl,
-                &documented.type_declaration_docs[index],
-                &documented.type_member_docs[index],
-                include_private,
-            );
-        }
-        for (decl, docs) in documented
-            .syntax
-            .decls
-            .iter()
-            .zip(&documented.declaration_docs)
-        {
-            if !decl.public && !include_private {
-                continue;
-            }
-            visible += 1;
-            page.push_str(&format!(
-                "## {} ({})\n\n",
-                markdown_text(&decl.name.text),
-                if decl.public { "public" } else { "private" }
-            ));
-            render_signature(&mut page, source, decl, &tokens);
-            render_comments(&mut page, docs);
-        }
-        if visible == 0 {
-            page.push_str("No visible declarations.\n");
-        }
-        pages.insert(path, page.into_bytes());
-    }
-    pages.insert("index.md".into(), index.into_bytes());
-    Ok(pages)
+    render_files_with_format(files, include_private, OutputFormat::Markdown)
+}
+
+/// Render the requested format from ordinary source syntax.
+pub fn render_files_with_format(
+    files: &Files,
+    include_private: bool,
+    format: OutputFormat,
+) -> Result<Files, Diagnostic> {
+    render::render(files, include_private, format, None)
 }
 
 fn absolute_normalized(path: &Path) -> Result<PathBuf, Diagnostic> {
@@ -571,7 +449,7 @@ fn hidden(q: Q<Bit>) -> Q<Bit> { q }
                 "{signature}"
             );
         }
-        assert!(page.contains(DISCLAIMER));
+        assert!(page.contains(render::DISCLAIMER));
         assert!(!page.contains("{ n + 1 }"));
         assert!(!page.contains("{ not x }"));
         assert!(!page.contains("hidden"));

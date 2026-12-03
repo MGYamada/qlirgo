@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Generate Markdown and HTML API references from the linked Qleisli 0.3.0 standard library, with declaration links and source listings. Highlight quantum and ordinary control flow separately in HTML.
 - Add opt-in qlinties diagnostics for repeated Bit conditions, literal static natural arithmetic, single-arm ordinary matches, and unused classical parameters.
 
 ## qlirgo 0.2.6 — 2026-12-03

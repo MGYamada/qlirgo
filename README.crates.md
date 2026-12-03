@@ -10,7 +10,7 @@ by this crate share a version.
 - `qlirgo` checks qrates and records checked inputs.
 - `qlinties` checks Qleisli sources and reports advisory lints.
 - `qlifmt` formats Qleisli sources.
-- `qlidoc` generates Markdown documentation from Qleisli sources.
+- `qlidoc` generates Markdown and HTML documentation from Qleisli sources.
 
 ## Install with Cargo
 
@@ -81,7 +81,7 @@ qlinties --explain unused_import
 ```
 
 `build` writes an input snapshot, public module index, and build record under
-`target/qlirgo/`. Formatting and Markdown generation use syntax parsing.
+`target/qlirgo/`. Formatting and documentation generation use syntax parsing.
 QLT execution is unavailable. All four executables support `--help` and
 `--format=json`.
 

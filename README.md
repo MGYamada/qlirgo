@@ -6,7 +6,7 @@
 
 Qlirgo manages local [Qleisli](https://github.com/MGYamada/Qleisli) packages
 (qrates). The bundle includes qlinties for linting, qlifmt for formatting, and
-qlidoc for generating Markdown documentation.
+qlidoc for generating Markdown and HTML documentation.
 
 ## Installation
 
@@ -85,6 +85,16 @@ show how to scope settings to a module or function.
 
 ## Documentation
 
+In the v0.2.7 development build, generate both reference formats for the
+standard library embedded in Qleisli 0.3.0.
+Open `stdlib-api/index.html` to browse the library and its highlighted source.
+
+```sh
+qlidoc --stdlib --output-format=both --output=stdlib-api
+qlirgo doc --output-format=html
+```
+
+- [qlidoc commands and output](qrates/qlidoc/docs/README.md)
 - [CLI and manifest specification](docs/specification.md)
 - [Architecture](docs/architecture.md) and [qrate boundaries](QRATEBOUNDARY.md)
 - [Independent development](docs/qrate-development.md) and [release checks](docs/releasing.md)
