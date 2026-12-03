@@ -57,9 +57,11 @@ struct Options {
     include_private: bool,
     include_source: bool,
     proofs: Option<PathBuf>,
+    qrate_tests: Option<PathBuf>,
 }
 
 /// Extra HTML inputs and explicit source-listing selection.
+#[derive(Clone, Copy)]
 pub struct HtmlInputs<'a> {
     pub qlt: &'a Files,
     pub proofs: Option<&'a Files>,
@@ -68,7 +70,36 @@ pub struct HtmlInputs<'a> {
 
 impl HtmlInputs<'_> {
     pub fn identity(&self, source_id: &str, include_private: bool, format: OutputFormat) -> String {
+        ReferenceInputs {
+            html: *self,
+            qrate_tests: &Files::new(),
+        }
+        .identity(source_id, include_private, format)
+    }
+}
+
+pub(crate) struct ReferenceInputs<'a> {
+    pub html: HtmlInputs<'a>,
+    pub qrate_tests: &'a Files,
+}
+
+impl ReferenceInputs<'_> {
+    pub(crate) fn identity(
+        &self,
+        source_id: &str,
+        include_private: bool,
+        format: OutputFormat,
+    ) -> String {
         self.identity_with_std(source_id, include_private, format, None)
+    }
+
+    pub(crate) fn render(
+        &self,
+        files: &Files,
+        include_private: bool,
+        format: OutputFormat,
+    ) -> Result<Files, Diagnostic> {
+        render::render(files, include_private, format, None, self)
     }
 
     fn identity_with_std(
@@ -82,13 +113,22 @@ impl HtmlInputs<'_> {
             ("qli".into(), source_id.as_bytes().to_vec()),
             (
                 "qlt".into(),
-                digest_files("qlidoc.qlt.v1", self.qlt).into_bytes(),
+                digest_files("qlidoc.qlt.v1", self.html.qlt).into_bytes(),
             ),
             ("format".into(), format.name().as_bytes().to_vec()),
             ("include_private".into(), vec![u8::from(include_private)]),
-            ("include_source".into(), vec![u8::from(self.include_source)]),
+            (
+                "include_source".into(),
+                vec![u8::from(self.html.include_source)],
+            ),
         ]);
-        if let Some(proofs) = self.proofs {
+        if !self.qrate_tests.is_empty() {
+            roles.insert(
+                "qrate_tests".into(),
+                digest_files("qlidoc.qlt.v1", self.qrate_tests).into_bytes(),
+            );
+        }
+        if let Some(proofs) = self.html.proofs {
             roles.insert(
                 "lean".into(),
                 digest_files("qlidoc.lean.v1", proofs).into_bytes(),
@@ -125,6 +165,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     let mut include_private = false;
     let mut include_source = false;
     let mut proofs = None;
+    let mut qrate_tests = None;
     let mut json_mode = false;
     let mut remaining = args.iter();
     while let Some(arg) = remaining.next() {
@@ -180,6 +221,15 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
                 )
                 .map_err(usage_error)?,
             );
+        } else if let Some(arg) = arg
+            .to_str()
+            .filter(|arg| *arg == "--qrate-tests" || arg.starts_with("--qrate-tests="))
+        {
+            if qrate_tests.is_some() {
+                return Err(usage_error("--qrate-tests may only be specified once."));
+            }
+            qrate_tests =
+                Some(path_argument("--qrate-tests", arg, &mut remaining).map_err(usage_error)?);
         } else if arg == "--output"
             || arg
                 .to_str()
@@ -215,6 +265,14 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     if matches!(input, Input::Stdlib) && proofs.is_some() {
         return Err(usage_error("--proofs cannot be combined with --stdlib."));
     }
+    if qrate_tests.is_some()
+        && (matches!(input, Input::Stdlib)
+            || output_format.unwrap_or_default() == OutputFormat::Markdown)
+    {
+        return Err(usage_error(
+            "--qrate-tests requires HTML output for a path input.",
+        ));
+    }
     Ok(Options {
         input,
         output,
@@ -222,6 +280,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
         include_private,
         include_source,
         proofs,
+        qrate_tests,
     })
 }
 
@@ -262,18 +321,18 @@ fn run_with_verifier(
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
-    let proofs = match opts
-        .proofs
-        .as_deref()
-        .map(|path| {
-            if let Input::Path(source) = &opts.input {
-                reject_input_overlap(source, path)?;
-            }
-            InputDirectory::open(path)?.collect(Some("lean"))
-        })
-        .transpose()
-    {
-        Ok(proofs) => proofs,
+    let captured_supplemental = (|| {
+        if let (Some(tests), Some(proofs)) = (&opts.qrate_tests, &opts.proofs) {
+            reject_input_overlap(tests, proofs)?;
+        }
+        Ok((
+            capture_reference_root(&opts.input, opts.proofs.as_deref(), "lean")?,
+            capture_reference_root(&opts.input, opts.qrate_tests.as_deref(), "qlt")?
+                .unwrap_or_default(),
+        ))
+    })();
+    let (proofs, qrate_tests) = match captured_supplemental {
+        Ok(inputs) => inputs,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
     let html = HtmlInputs {
@@ -281,8 +340,12 @@ fn run_with_verifier(
         proofs: proofs.as_ref(),
         include_source: opts.include_source,
     };
+    let reference = ReferenceInputs {
+        html,
+        qrate_tests: &qrate_tests,
+    };
     let documentation_id = (output_format != OutputFormat::Markdown).then(|| {
-        html.identity_with_std(
+        reference.identity_with_std(
             sources.source_id(),
             opts.include_private,
             output_format,
@@ -319,7 +382,7 @@ fn run_with_verifier(
         opts.include_private,
         output_format,
         std.as_ref(),
-        &html,
+        &reference,
     ) {
         Ok(files) => files,
         Err(error) => return bound_failure(error, result),
@@ -364,7 +427,10 @@ fn run_with_verifier(
             return bound_failure(error, result);
         }
     }
-    if let Some(path) = &opts.proofs {
+    for path in [opts.proofs.as_deref(), opts.qrate_tests.as_deref()]
+        .into_iter()
+        .flatten()
+    {
         if let Err(error) = reject_input_overlap(path, &output) {
             return bound_failure(error, result);
         }
@@ -376,6 +442,20 @@ fn run_with_verifier(
         }
         Err(error) => bound_failure(error, result),
     }
+}
+
+fn capture_reference_root(
+    input: &Input,
+    path: Option<&Path>,
+    extension: &str,
+) -> Result<Option<Files>, Diagnostic> {
+    path.map(|path| {
+        if let Input::Path(source) = input {
+            reject_input_overlap(source, path)?;
+        }
+        InputDirectory::open(path)?.collect(Some(extension))
+    })
+    .transpose()
 }
 
 fn capture_document_sources(
@@ -455,7 +535,11 @@ pub fn render_reference(
     format: OutputFormat,
     html: &HtmlInputs<'_>,
 ) -> Result<Files, Diagnostic> {
-    render::render(files, include_private, format, None, html)
+    ReferenceInputs {
+        html: *html,
+        qrate_tests: &Files::new(),
+    }
+    .render(files, include_private, format)
 }
 
 fn absolute_normalized(path: &Path) -> Result<PathBuf, Diagnostic> {

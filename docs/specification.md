@@ -118,7 +118,7 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
-- `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates documentation for the qrate source root through qlidoc on frozen sources. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
+- `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
 - qlinties <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
@@ -670,18 +670,22 @@ for public declarations or `all` when private declarations are requested. HTML
 adds the suffix `-html` and dual output adds `-both`. Bundled std output prefixes
 the leaf with `stdlib-`.
 
-HTML indexes QLT draft declarations under the selected source root. For qrate
-documentation this is `[source].root`, independently of `[tests].root`. Each
-QLT file has a reference page under `tests/`. The draft indicator describes
-syntax extraction from the Qleisli 0.3.0 design fixtures. Supported headers
-are a single-line `#[test]` or `#[test(name in start..=end)]` immediately
+HTML indexes QLT draft declarations under the selected source root with
+reference pages under `tests/`. Managed documentation also indexes QLT under
+the manifest's `[tests].root`, including nested files and custom root names.
+These pages use `qrate-tests/`, and their declaration paths start with
+`[tests] `. Both page trees preserve the file path relative to its own root,
+so a matching relative name in both roots yields distinct links. The draft
+indicator describes syntax extraction from the Qleisli 0.3.0 design fixtures.
+Supported headers are a single-line `#[test]` or `#[test(name in start..=end)]` immediately
 followed by `fn name(parameters) { … }`, with decimal range bounds. Ordinary
 `///` comments before the attribute supply a brief description. Pages identify
 unsupported test headers. No QLT test is executed.
 
 For HTML and dual output, `--include-source` adds complete selected
-`.qli` and `.qlt` source pages with line anchors under `source/` and
-`test-source/`, respectively. These pages include the
+`.qli` source pages with line anchors under `source/`. QLT listings
+use `test-source/` for source-root files and `qrate-test-source/` for
+declared test-root files. These pages include the
 written source, including private material, and are not part of the search
 index. The option is independent of `--document-private-items`. Bundled std
 always includes its source listings. For managed documentation,
@@ -694,8 +698,11 @@ Both opt-ins are rejected for Markdown-only output. Proof selection does not
 apply to bundled std.
 
 HTML results also report `documentation_input_id`, which binds the exact
-source, QLT and explicitly selected Lean inputs by role, and the visibility,
-full-source and output-format settings. The standalone default address uses
+source, source-root QLT, declared test-root QLT and explicitly selected Lean
+inputs by role, and the visibility, full-source and output-format settings.
+The managed child receives frozen test-root QLT in a separate
+`--qrate-tests=PATH` staging directory when such files exist.
+The standalone default address uses
 this identity for HTML and dual output. Managed HTML combines it with the
 ordinary qrate input identity for the address. The Qleisli source count and
 source identity still describe only the captured `.qli` inputs. The ordinary

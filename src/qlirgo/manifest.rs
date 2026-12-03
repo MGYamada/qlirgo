@@ -95,8 +95,15 @@ impl CapturedQrate {
         self.proofs.as_ref()
     }
 
-    pub(super) fn qlt_sources(&self) -> Files {
-        let prefix = format!("{}/", self.manifest.source.root);
+    pub(super) fn documentation_tests(&self) -> (Files, Files) {
+        (
+            self.qlt_files(&self.manifest.source.root),
+            self.qlt_files(&self.manifest.tests.root),
+        )
+    }
+
+    fn qlt_files(&self, root: &str) -> Files {
+        let prefix = format!("{root}/");
         self.files
             .iter()
             .filter_map(|(label, bytes)| {
