@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{QrateOperation, Request, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -30,6 +30,8 @@ struct Options {
     check: bool,
     document_private_items: bool,
     doc_format: Option<OutputFormat>,
+    include_source: bool,
+    include_proofs: bool,
 }
 
 fn usage(message: impl Into<String>) -> Diagnostic {
@@ -121,6 +123,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(usage("--output-format may only be supplied once."));
             }
             options.doc_format = Some(output_format_argument(arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--include-source" {
+            if std::mem::replace(&mut options.include_source, true) {
+                return Err(usage("--include-source may only be supplied once."));
+            }
+        } else if arg == "--include-proofs" {
+            if std::mem::replace(&mut options.include_proofs, true) {
+                return Err(usage("--include-proofs may only be supplied once."));
+            }
         } else if arg == "--document-private-items" {
             if options.document_private_items {
                 return Err(usage("--document-private-items may only be supplied once."));
@@ -202,9 +212,18 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     if options.command != "doc"
         && (options.qlidoc.is_some()
             || options.document_private_items
-            || options.doc_format.is_some())
+            || options.doc_format.is_some()
+            || options.include_source
+            || options.include_proofs)
     {
         return Err(usage("Documentation options apply only to doc."));
+    }
+    if (options.include_source || options.include_proofs)
+        && options.doc_format.unwrap_or_default() == OutputFormat::Markdown
+    {
+        return Err(usage(
+            "--include-source and --include-proofs require HTML output.",
+        ));
     }
     if ["help", "version"].contains(&options.command.as_str()) && options.manifest.is_some() {
         return Err(usage("--manifest-path requires a qrate command."));
@@ -247,6 +266,8 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             executable: options.qlidoc,
             include_private: options.document_private_items,
             output_format: options.doc_format,
+            include_source: options.include_source,
+            include_proofs: options.include_proofs,
         },
         _ => return Err(usage("Unsupported command.")),
     })

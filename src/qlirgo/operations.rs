@@ -4,7 +4,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::qlidoc_engine::{HtmlInputs, OutputFormat};
 use crate::report::{Diagnostic, Report, ToolIdentity, tool_info};
+use crate::snapshot::{Files, digest_files};
 use crate::tools;
 
 use super::environment::EffectiveStd;
@@ -167,23 +169,48 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             executable,
             include_private,
             output_format,
+            include_source,
+            include_proofs,
         } => {
-            let qrate = manifest::capture(manifest.as_deref())?;
+            let qrate = manifest::capture_document(manifest.as_deref(), *include_proofs)?;
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+            let format = output_format.unwrap_or_default();
+            let qlt = if format == OutputFormat::Markdown {
+                Files::new()
+            } else {
+                qrate.qlt_sources()
+            };
+            let html = HtmlInputs {
+                qlt: &qlt,
+                proofs: qrate.proofs(),
+                include_source: *include_source,
+            };
+            let address = if format == OutputFormat::Markdown {
+                qrate.input_id().to_owned()
+            } else {
+                let documentation_id =
+                    html.identity(qrate.sources().source_id(), *include_private, format);
+                digest_files(
+                    "qlirgo.documentation.v1",
+                    &Files::from([
+                        ("qrate".into(), qrate.input_id().as_bytes().to_vec()),
+                        ("reference".into(), documentation_id.into_bytes()),
+                    ]),
+                )
+            };
             let plan = tools::prepare_document(
                 qrate.sources(),
                 executable.as_deref(),
                 *include_private,
                 *output_format,
+                &html,
                 &orchestrator,
             )?;
             let relative = format!(
                 "target/qlidoc/{}/{}/{}",
-                qrate.input_id().trim_start_matches("sha256:"),
+                address.trim_start_matches("sha256:"),
                 plan.tool_digest().trim_start_matches("sha256:"),
-                output_format
-                    .unwrap_or_default()
-                    .output_leaf(*include_private),
+                format.output_leaf(*include_private),
             );
             let report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
                 orchestrator.verify()

@@ -189,6 +189,9 @@ impl InputDirectory {
             "Descriptor-anchored input capture is unavailable on this platform.",
         ))
     }
+    pub fn collect_extensions(&self, _: &[&str]) -> Result<Files, Diagnostic> {
+        self.collect(None)
+    }
     pub fn collect(&self, _: Option<&str>) -> Result<Files, Diagnostic> {
         Err(input_error(
             "Descriptor-anchored input capture is unavailable on this platform.",
@@ -638,12 +641,16 @@ mod anchored {
         }
 
         pub fn collect(&self, extension: Option<&str>) -> Result<Files, Diagnostic> {
-            self.collect_with_hook(extension, &mut |_, _| {})
+            self.collect_extensions(extension.as_slice())
+        }
+
+        pub fn collect_extensions(&self, extensions: &[&str]) -> Result<Files, Diagnostic> {
+            self.collect_filtered(extensions, false, false, None, &mut |_, _| {})
         }
 
         /// Capture source and edition manifests in one bounded anchored traversal.
         pub fn collect_source_context(&self) -> Result<Files, Diagnostic> {
-            self.collect_filtered(None, true, true, None, &mut |_, _| {})
+            self.collect_filtered(&[], true, true, None, &mut |_, _| {})
         }
 
         /// Preserve all files and charge the same budget across the qrate's roots.
@@ -652,20 +659,21 @@ mod anchored {
             source_root: bool,
             budget: &mut QrateInputBudget,
         ) -> Result<Files, Diagnostic> {
-            self.collect_filtered(None, false, source_root, Some(budget), &mut |_, _| {})
+            self.collect_filtered(&[], false, source_root, Some(budget), &mut |_, _| {})
         }
 
+        #[cfg(test)]
         fn collect_with_hook(
             &self,
             extension: Option<&str>,
             hook: &mut impl FnMut(&Path, CapturePoint),
         ) -> Result<Files, Diagnostic> {
-            self.collect_filtered(extension, false, false, None, hook)
+            self.collect_filtered(extension.as_slice(), false, false, None, hook)
         }
 
         fn collect_filtered(
             &self,
-            extension: Option<&str>,
+            extensions: &[&str],
             source_context: bool,
             validate_manifests: bool,
             qrate_budget: Option<&mut QrateInputBudget>,
@@ -675,7 +683,7 @@ mod anchored {
                 files: Files::new(),
                 total: 0,
                 visited: 0,
-                extension,
+                extensions,
                 source_context,
                 validate_manifests,
                 qrate_budget,
@@ -764,9 +772,11 @@ mod anchored {
                         if (state.source_context
                             && path.extension().and_then(|part| part.to_str()) != Some("qli")
                             && !crate::support::manifest::is_manifest(&path))
-                            || state.extension.is_some_and(|suffix| {
-                                path.extension().and_then(|part| part.to_str()) != Some(suffix)
-                            })
+                            || (!state.extensions.is_empty()
+                                && !path
+                                    .extension()
+                                    .and_then(|part| part.to_str())
+                                    .is_some_and(|suffix| state.extensions.contains(&suffix)))
                         {
                             continue;
                         }
@@ -836,7 +846,7 @@ mod anchored {
         files: Files,
         total: usize,
         visited: usize,
-        extension: Option<&'a str>,
+        extensions: &'a [&'a str],
         source_context: bool,
         validate_manifests: bool,
         qrate_budget: Option<&'a mut QrateInputBudget>,
@@ -859,7 +869,7 @@ mod anchored {
                 QrateInputBudget { files: 1, bytes: 7 },
             ] {
                 let error = held
-                    .collect_filtered(None, false, false, Some(&mut budget), &mut |_, point| {
+                    .collect_filtered(&[], false, false, Some(&mut budget), &mut |_, point| {
                         if point == CapturePoint::DirectoryEnumerated {
                             fs::rename(&selected, root.path().join("replacement")).unwrap();
                         }

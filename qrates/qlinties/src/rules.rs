@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 7;
+pub const CATALOG_VERSION: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +62,16 @@ pub const REDUNDANT_REPEAT_ONE: Rule = Rule {
     suggestion: "Use the operation directly instead of the one-repetition constructor.",
 };
 
+pub const REDUNDANT_REPEAT_ZERO: Rule = Rule {
+    id: "redundant_repeat_zero",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A power(op, 0) operation constructor has literal count zero.",
+    rationale: "Zero repetitions can be intentional. Ordinary checking still applies to the operation and any input.",
+    suggestion: "Check whether zero is intended. Preserve evaluation of any applied input and the required operation checks when revising the expression.",
+};
+
 pub const DOUBLE_INVERSE: Rule = Rule {
     id: "double_inverse",
     group: Group::Complexity,
@@ -92,6 +102,16 @@ pub const BIT_ANNIHILATOR: Rule = Rule {
     suggestion: "Review the fixed result and preserve evaluation of the other operand, including any explicit quantum operation.",
 };
 
+pub const BIT_COMPLEMENT: Rule = Rule {
+    id: "bit_complement",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A runtime or basis Bit operation combines a local name with its direct negation.",
+    rationale: "Conjoining complementary Bits gives 0 and combining them with xor gives 1.",
+    suggestion: "Use the literal result if intended, or check whether the two operands should use different names.",
+};
+
 pub const BIT_IDENTITY: Rule = Rule {
     id: "bit_identity",
     group: Group::Complexity,
@@ -120,6 +140,16 @@ pub const DOUBLE_NEGATION: Rule = Rule {
     description: "A Bit expression applies not twice.",
     rationale: "One Bit expression is easier to read without two explicit negations.",
     suggestion: "Consider using the inner Bit expression directly.",
+};
+
+pub const EMPTY_STATIC_FOLD: Rule = Rule {
+    id: "empty_static_fold",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A for static or qfor static expression has equal literal bounds.",
+    rationale: "The half-open range is empty, so the result comes from evaluating the initial carry.",
+    suggestion: "Review the range bounds and preserve evaluation of the initial carry, including any explicit quantum operation.",
 };
 
 pub const NEEDLESS_BOOL: Rule = Rule {
@@ -313,13 +343,15 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 28] = [
+pub const RULES: [Rule; 31] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
+    BIT_COMPLEMENT,
     BIT_IDENTITY,
     BIT_XOR_ONE,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
+    EMPTY_STATIC_FOLD,
     EQ_OP,
     IF_NOT_ELSE,
     IF_REPEATED_CONDITION,
@@ -336,6 +368,7 @@ pub const RULES: [Rule; 28] = [
     NEEDLESS_BOOL,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
+    REDUNDANT_REPEAT_ZERO,
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
     SINGLE_ARM_MATCH,

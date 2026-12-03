@@ -19,13 +19,14 @@ use serde_json::json;
 use super::adapter;
 use super::policy::{CapturedPolicy, Policy, ScopeReporting};
 use super::rules::{
-    self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_IDENTITY, BIT_XOR_ONE, DOUBLE_INVERSE,
-    DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_REPEATED_CONDITION, IF_SAME_THEN_ELSE, LET_AND_RETURN,
-    LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION,
-    LITERAL_MATCH_SCRUTINEE, LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION,
-    MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE,
-    REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH, UNIT_ARG,
-    UNUSED_CLASSICAL_PARAMETER, UNUSED_IMPORT,
+    self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_COMPLEMENT, BIT_IDENTITY, BIT_XOR_ONE,
+    DOUBLE_INVERSE, DOUBLE_NEGATION, EMPTY_STATIC_FOLD, EQ_OP, IF_NOT_ELSE, IF_REPEATED_CONDITION,
+    IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE,
+    LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_MATCH_SCRUTINEE,
+    LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION, MATCH_SAME_ARMS, NEEDLESS_BOOL,
+    REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_REPEAT_ZERO, REDUNDANT_STATIC_ARITHMETIC,
+    REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER,
+    UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
@@ -1187,11 +1188,15 @@ impl<'a> Visitor<'a> {
                     BasisExprKind::Bit(value) => Some(value),
                     _ => None,
                 };
-                self.binary_bit_operation(
-                    expression.span,
-                    [literal(a), literal(b)],
-                    matches!(expression.kind, BasisExprKind::And(..)),
-                );
+                let is_and = matches!(expression.kind, BasisExprKind::And(..));
+                self.binary_bit_operation(expression.span, [literal(a), literal(b)], is_and);
+                if let (BasisExprKind::Name(name), BasisExprKind::Not(inner))
+                | (BasisExprKind::Not(inner), BasisExprKind::Name(name)) = (&a.kind, &b.kind)
+                {
+                    if let BasisExprKind::Name(negated) = &inner.kind {
+                        self.bit_complement(expression.span, name, negated, is_and);
+                    }
+                }
                 let same = match (&a.kind, &b.kind) {
                     (BasisExprKind::Name(left), BasisExprKind::Name(right)) => {
                         left.text == right.text
@@ -1247,6 +1252,22 @@ impl<'a> Visitor<'a> {
         self.findings.push(Finding::new(rule, span, message));
     }
 
+    fn bit_complement(&mut self, span: Span, name: &Ident, negated: &Ident, is_and: bool) {
+        if name.text == negated.text
+            && self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value)
+        {
+            self.findings.push(Finding::new(
+                &BIT_COMPLEMENT,
+                span,
+                if is_and {
+                    "This conjunction of a Bit and its complement produces literal 0."
+                } else {
+                    "This xor of a Bit and its complement produces literal 1."
+                },
+            ));
+        }
+    }
+
     fn static_op(&mut self, operation: &'a StaticOp) {
         match &operation.kind {
             StaticOpKind::Name(name) => self.name(name),
@@ -1277,17 +1298,24 @@ impl<'a> Visitor<'a> {
             }
             StaticOpKind::Controlled(inner) => self.static_op(inner),
             StaticOpKind::Repeat(count, inner) => {
-                // Preserve the literal-one rule; do not evaluate natural formulas.
-                if matches!(count, Count::Natural(natural) if natural.kind == NatKind::Number(1)) {
-                    self.findings.push(Finding::new(
-                        &REDUNDANT_REPEAT_ONE,
-                        operation.span,
-                        "Repeating an operation once is redundant.",
-                    ));
+                if let Count::Natural(natural) = count {
+                    let finding = match natural.kind {
+                        NatKind::Number(0) => Some(Finding::new(
+                            &REDUNDANT_REPEAT_ZERO,
+                            operation.span,
+                            "This operation constructor has literal count zero.",
+                        )),
+                        NatKind::Number(1) => Some(Finding::new(
+                            &REDUNDANT_REPEAT_ONE,
+                            operation.span,
+                            "Repeating an operation once is redundant.",
+                        )),
+                        _ => None,
+                    };
+                    self.findings.extend(finding);
                 }
-                match count {
-                    Count::Natural(natural) | Count::Power(natural) => self.natural(natural),
-                }
+                let (Count::Natural(natural) | Count::Power(natural)) = count;
+                self.natural(natural);
                 self.static_op(inner);
             }
             StaticOpKind::Then(a, b)
@@ -1432,6 +1460,16 @@ impl<'a> Visitor<'a> {
                 body,
                 ..
             } => {
+                if matches!((&start.kind, &end.kind),
+                    (NatKind::Number(first), NatKind::Number(last))
+                        if first == last && u32::try_from(*first).is_ok())
+                {
+                    self.findings.push(Finding::new(
+                        &EMPTY_STATIC_FOLD,
+                        start.span.cover(end.span),
+                        "This static fold has an empty range and returns the initial carry.",
+                    ));
+                }
                 self.natural(start);
                 self.natural(end);
                 self.expr(initial);
@@ -1465,11 +1503,15 @@ impl<'a> Visitor<'a> {
                     ExprKind::Bit(value) => Some(value),
                     _ => None,
                 };
-                self.binary_bit_operation(
-                    expression.span,
-                    [literal(a), literal(b)],
-                    matches!(expression.kind, ExprKind::And(..)),
-                );
+                let is_and = matches!(expression.kind, ExprKind::And(..));
+                self.binary_bit_operation(expression.span, [literal(a), literal(b)], is_and);
+                if let (ExprKind::Name(name), ExprKind::Not(inner))
+                | (ExprKind::Not(inner), ExprKind::Name(name)) = (&a.kind, &b.kind)
+                {
+                    if let ExprKind::Name(negated) = &inner.kind {
+                        self.bit_complement(expression.span, name, negated, is_and);
+                    }
+                }
                 if same_simple_result(&a.kind, &b.kind) {
                     self.findings.push(Finding::new(
                         &EQ_OP,

@@ -381,7 +381,7 @@ fn managed_documentation_publishes_both_formats_for_a_large_qrate() {
     assert_eq!(result["source_count"], 2_651);
     assert_eq!(result["output_format"], "both");
     let files = result["files"].as_array().unwrap();
-    assert_eq!(files.len(), 2 * 2_651 + 3);
+    assert_eq!(files.len(), 2 * 2_651 + 5);
     assert!(serde_json::to_vec(files).unwrap().len() > 4 * 1024 * 1024);
     let output = root.path().join(result["artifact_path"].as_str().unwrap());
     for extension in ["md", "html"] {
@@ -830,4 +830,72 @@ fn managed_formatter_validates_discovered_configuration_and_backup_bytes() {
         fs::read_to_string(path.with_extension("qli.bk")).unwrap(),
         source
     );
+}
+
+#[test]
+fn managed_html_binds_explicit_proof_bytes_and_uses_the_declared_source_root() {
+    let root = qrate();
+    fs::create_dir(root.path().join("proofs")).unwrap();
+    fs::write(
+        root.path().join("src/direct.qlt"),
+        "#[test]\nfn indexed() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("tests/direct.qlt"),
+        "#[test]\nfn outside_source() {}\n",
+    )
+    .unwrap();
+    let proof = root.path().join("proofs/Example.lean");
+    fs::write(
+        &proof,
+        "namespace Example\ntheorem one : True := trivial\nend Example\n",
+    )
+    .unwrap();
+
+    let html = [String::from("--output-format=html")];
+    let public = run(root.path(), "doc", &html);
+    assert_eq!(public.exit_code, 0, "{:?}", public.envelope);
+    let expanded = [
+        html[0].clone(),
+        "--include-proofs".into(),
+        "--include-source".into(),
+    ];
+    let first = run(root.path(), "doc", &expanded);
+    assert_eq!(first.exit_code, 0, "{:?}", first.envelope);
+    assert_eq!(run(root.path(), "doc", &expanded).envelope, first.envelope);
+    let first = result(&first);
+    let path = root.path().join(first["artifact_path"].as_str().unwrap());
+    let search = fs::read_to_string(path.join("search.html")).unwrap();
+    assert!(search.contains("direct::indexed"));
+    assert!(search.contains("Example.one"));
+    assert!(!search.contains("outside_source"));
+    assert!(path.join("source/module.html").is_file());
+    assert!(path.join("test-source/direct.qlt.html").is_file());
+    assert_ne!(
+        first["documentation_input_id"],
+        result(&public)["documentation_input_id"]
+    );
+
+    fs::write(
+        &proof,
+        "namespace Example\ntheorem one : True := by trivial\nend Example\n",
+    )
+    .unwrap();
+    let changed = run(root.path(), "doc", &expanded);
+    assert_eq!(changed.exit_code, 0, "{:?}", changed.envelope);
+    let changed = result(&changed);
+    assert_eq!(first["input_id"], changed["input_id"]);
+    assert_eq!(first["source_id"], changed["source_id"]);
+    assert_ne!(
+        first["documentation_input_id"],
+        changed["documentation_input_id"]
+    );
+    assert_ne!(first["artifact_path"], changed["artifact_path"]);
+    let next = root.path().join(changed["artifact_path"].as_str().unwrap());
+    assert_eq!(
+        fs::read(next.join("search.html")).unwrap(),
+        search.as_bytes()
+    );
+    assert_eq!(run(root.path(), "doc", &html).envelope, public.envelope);
 }

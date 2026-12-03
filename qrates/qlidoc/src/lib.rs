@@ -16,18 +16,22 @@ use qleisli::frontend::project::bundled_std;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::report::{Diagnostic, Report, ToolIdentity, path_argument, tool_info};
-use support::snapshot::{Files, FrozenSources, portable_relative};
-use support::source::{capture_source, syntax_step};
+use support::snapshot::{Files, FrozenSources, InputDirectory, digest_files, portable_relative};
+use support::source::{SourcePath, capture_source, syntax_step};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
 const HELP: &str = "\
-qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--format=json]\n\
+qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]\n\
 qlidoc --help\n\
 qlidoc --version\n\
---output also accepts --output PATH.\n\
+--output and --proofs also accept space-separated paths.\n\
 If the default output is inside the source root, use --output=PATH to write outside that root.\n\
---stdlib selects the standard library embedded in the linked Qleisli release. Markdown is the default.";
+--stdlib selects the standard library embedded in the linked Qleisli release. Markdown is the default.
+\
+--include-source includes complete QLI and QLT source, including private text.
+\
+--proofs selects a separate directory of Lean declarations.";
 
 fn output_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("doc_output", "tool", message)
@@ -51,6 +55,53 @@ struct Options {
     output: Option<PathBuf>,
     output_format: Option<OutputFormat>,
     include_private: bool,
+    include_source: bool,
+    proofs: Option<PathBuf>,
+}
+
+/// Extra HTML inputs and explicit source-listing selection.
+pub struct HtmlInputs<'a> {
+    pub qlt: &'a Files,
+    pub proofs: Option<&'a Files>,
+    pub include_source: bool,
+}
+
+impl HtmlInputs<'_> {
+    pub fn identity(&self, source_id: &str, include_private: bool, format: OutputFormat) -> String {
+        self.identity_with_std(source_id, include_private, format, None)
+    }
+
+    fn identity_with_std(
+        &self,
+        source_id: &str,
+        include_private: bool,
+        format: OutputFormat,
+        std: Option<&render::StdIdentity>,
+    ) -> String {
+        let mut roles = Files::from([
+            ("qli".into(), source_id.as_bytes().to_vec()),
+            (
+                "qlt".into(),
+                digest_files("qlidoc.qlt.v1", self.qlt).into_bytes(),
+            ),
+            ("format".into(), format.name().as_bytes().to_vec()),
+            ("include_private".into(), vec![u8::from(include_private)]),
+            ("include_source".into(), vec![u8::from(self.include_source)]),
+        ]);
+        if let Some(proofs) = self.proofs {
+            roles.insert(
+                "lean".into(),
+                digest_files("qlidoc.lean.v1", proofs).into_bytes(),
+            );
+        }
+        if let Some(std) = std {
+            roles.insert(
+                "bundled_std".into(),
+                serde_json::to_vec(std).expect("serializable std identity"),
+            );
+        }
+        digest_files("qlidoc.documentation.v1", &roles)
+    }
 }
 
 pub fn output_format_argument<'a>(
@@ -72,6 +123,8 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     let mut output = None;
     let mut output_format = None;
     let mut include_private = false;
+    let mut include_source = false;
+    let mut proofs = None;
     let mut json_mode = false;
     let mut remaining = args.iter();
     while let Some(arg) = remaining.next() {
@@ -107,6 +160,26 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
                 ));
             }
             include_private = true;
+        } else if arg == "--include-source" {
+            if std::mem::replace(&mut include_source, true) {
+                return Err(usage_error("--include-source may only be specified once."));
+            }
+        } else if arg == "--proofs"
+            || arg
+                .to_str()
+                .is_some_and(|value| value.starts_with("--proofs="))
+        {
+            if proofs.is_some() {
+                return Err(usage_error("--proofs may only be specified once."));
+            }
+            proofs = Some(
+                path_argument(
+                    "--proofs",
+                    arg.to_str().expect("UTF-8 argument"),
+                    &mut remaining,
+                )
+                .map_err(usage_error)?,
+            );
         } else if arg == "--output"
             || arg
                 .to_str()
@@ -131,11 +204,24 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
             input = Some(Input::Path(PathBuf::from(arg)));
         }
     }
+    let input = input.ok_or_else(|| usage_error("Select --stdlib or one source file or root."))?;
+    if output_format.unwrap_or_default() == OutputFormat::Markdown
+        && (include_source || proofs.is_some())
+    {
+        return Err(usage_error(
+            "--include-source and --proofs require HTML output.",
+        ));
+    }
+    if matches!(input, Input::Stdlib) && proofs.is_some() {
+        return Err(usage_error("--proofs cannot be combined with --stdlib."));
+    }
     Ok(Options {
-        input: input.ok_or_else(|| usage_error("Select --stdlib or one source file or root."))?,
+        input,
         output,
         output_format,
         include_private,
+        include_source,
+        proofs,
     })
 }
 
@@ -165,14 +251,44 @@ fn run_with_verifier(
         Ok(opts) => opts,
         Err(error) => return Report::fail(FORMAT, "doc", error, 2),
     };
+    let output_format = opts.output_format.unwrap_or_default();
     let captured = match &opts.input {
-        Input::Path(path) => capture_source(path).map(|input| (input.sources, None)),
-        Input::Stdlib => capture_stdlib().map(|(sources, std)| (sources, Some(std))),
+        Input::Path(path) => {
+            capture_document_sources(path, output_format).map(|(sources, qlt)| (sources, qlt, None))
+        }
+        Input::Stdlib => capture_stdlib().map(|(sources, std)| (sources, Files::new(), Some(std))),
     };
-    let (sources, std) = match captured {
+    let (sources, qlt, std) = match captured {
         Ok(input) => input,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
+    let proofs = match opts
+        .proofs
+        .as_deref()
+        .map(|path| {
+            if let Input::Path(source) = &opts.input {
+                reject_input_overlap(source, path)?;
+            }
+            InputDirectory::open(path)?.collect(Some("lean"))
+        })
+        .transpose()
+    {
+        Ok(proofs) => proofs,
+        Err(error) => return Report::fail(FORMAT, "doc", error, 1),
+    };
+    let html = HtmlInputs {
+        qlt: &qlt,
+        proofs: proofs.as_ref(),
+        include_source: opts.include_source,
+    };
+    let documentation_id = (output_format != OutputFormat::Markdown).then(|| {
+        html.identity_with_std(
+            sources.source_id(),
+            opts.include_private,
+            output_format,
+            std.as_ref(),
+        )
+    });
     let identity = match ToolIdentity::capture("qlidoc", VERSION) {
         Ok(identity) => identity,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
@@ -187,7 +303,11 @@ fn run_with_verifier(
         "artifact_path":null,
         "files":[],
     });
-    let output_format = opts.output_format.unwrap_or_default();
+    if let Some(id) = &documentation_id {
+        result["documentation_input_id"] = json!(id);
+        result["include_source"] = json!(html.include_source);
+        result["include_proofs"] = json!(html.proofs.is_some());
+    }
     if let Some(format) = opts.output_format {
         result["output_format"] = json!(format);
     }
@@ -199,6 +319,7 @@ fn run_with_verifier(
         opts.include_private,
         output_format,
         std.as_ref(),
+        &html,
     ) {
         Ok(files) => files,
         Err(error) => return bound_failure(error, result),
@@ -212,7 +333,12 @@ fn run_with_verifier(
         };
         PathBuf::from("target")
             .join("qlidoc")
-            .join(sources.source_id().trim_start_matches("sha256:"))
+            .join(
+                documentation_id
+                    .as_deref()
+                    .unwrap_or(sources.source_id())
+                    .trim_start_matches("sha256:"),
+            )
             .join(
                 tool["executable_sha256"]
                     .as_str()
@@ -238,6 +364,11 @@ fn run_with_verifier(
             return bound_failure(error, result);
         }
     }
+    if let Some(path) = &opts.proofs {
+        if let Err(error) = reject_input_overlap(path, &output) {
+            return bound_failure(error, result);
+        }
+    }
     match verify(&identity).and_then(|()| publish(&output, &rendered)) {
         Ok(()) => {
             result["artifact_path"] = json!(output_label);
@@ -245,6 +376,25 @@ fn run_with_verifier(
         }
         Err(error) => bound_failure(error, result),
     }
+}
+
+fn capture_document_sources(
+    path: &Path,
+    format: OutputFormat,
+) -> Result<(FrozenSources, Files), Diagnostic> {
+    if format != OutputFormat::Markdown {
+        let selected = SourcePath::inspect(path)?;
+        if selected.is_directory() {
+            let files = selected
+                .input_directory()?
+                .collect_extensions(&["qli", "qlt"])?;
+            let (qli, qlt) = files
+                .into_iter()
+                .partition(|(label, _)| label.ends_with(".qli"));
+            return Ok((FrozenSources::from_files(qli)?, qlt));
+        }
+    }
+    Ok((capture_source(path)?.sources, Files::new()))
 }
 
 fn bound_failure(error: Diagnostic, result: Value) -> Report {
@@ -286,7 +436,26 @@ pub fn render_files_with_format(
     include_private: bool,
     format: OutputFormat,
 ) -> Result<Files, Diagnostic> {
-    render::render(files, include_private, format, None)
+    render_reference(
+        files,
+        include_private,
+        format,
+        &HtmlInputs {
+            qlt: &Files::new(),
+            proofs: None,
+            include_source: false,
+        },
+    )
+}
+
+/// Render the chosen reference from frozen inputs.
+pub fn render_reference(
+    files: &Files,
+    include_private: bool,
+    format: OutputFormat,
+    html: &HtmlInputs<'_>,
+) -> Result<Files, Diagnostic> {
+    render::render(files, include_private, format, None, html)
 }
 
 fn absolute_normalized(path: &Path) -> Result<PathBuf, Diagnostic> {

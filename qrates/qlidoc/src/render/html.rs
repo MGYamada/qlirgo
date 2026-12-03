@@ -7,16 +7,24 @@ use pulldown_cmark::{
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
 
-use crate::support::snapshot::Files;
+use crate::support::{report::Diagnostic, snapshot::Files};
 
 use super::model::{Declaration, Document, Module};
+use super::supplemental::{Language, Reference};
 use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
 
 const STYLESHEET: &str = "assets/qlidoc.css";
+const SCRIPT: &str = "assets/qlidoc.js";
+const CLIENT: &str = include_str!("client.js");
 const STYLES: &str = include_str!("style.css");
 const PROSE_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
 
-pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&StdIdentity>) {
+pub(super) fn render(
+    output: &mut Files,
+    document: &Document<'_>,
+    std: Option<&StdIdentity>,
+    inputs: &super::super::HtmlInputs<'_>,
+) -> Result<(), Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let brand = if std.is_some() {
         "Qleisli std"
@@ -81,11 +89,63 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
         }
         index.push_str("</ul>");
     }
+    let mut extra = Vec::new();
+    for (language, files) in [
+        (Language::Qlt, Some(inputs.qlt)),
+        (Language::Lean, inputs.proofs),
+    ] {
+        let Some(files) = files else { continue };
+        if files.is_empty() {
+            continue;
+        }
+        write!(
+            index,
+            r#"<h2>{}</h2><ul class="module-grid">"#,
+            language.label()
+        )
+        .unwrap();
+        for (label, bytes) in files {
+            let reference = Reference::parse(label, bytes, language)?;
+            write!(
+                index,
+                r#"<li><a href="{}"><code>{}</code></a></li>"#,
+                url_path(&reference.path()),
+                escaped(reference.label)
+            )
+            .unwrap();
+            extra.push(reference);
+        }
+        index.push_str("</ul>");
+    }
+    index.push_str(r#"<p><a href="search.html">Browse all declarations</a></p>"#);
     output.insert(
         "index.html".into(),
         layout("index.html", brand, heading, &[], &index).into_bytes(),
     );
     output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec());
+    output.insert(SCRIPT.into(), CLIENT.as_bytes().to_vec());
+    let mut items = String::new();
+    for module in &document.modules {
+        for item in &module.items {
+            let qualified = format!("{}::{}", module.name, item.name);
+            search_entry(
+                &mut items,
+                "qli",
+                &qualified,
+                &relative_link("search.html", &module.path("html"), Some(&item.anchor)),
+                &item.signature,
+                &summary(&item.docs),
+            );
+        }
+    }
+    for reference in extra {
+        supplemental_page(output, reference, brand, inputs.include_source, &mut items);
+    }
+    output.insert(
+        "search.html".into(),
+        layout("search.html", brand, "All items", &[], &search_page(&items)).into_bytes(),
+    );
+    let include_source = std.is_some() || inputs.include_source;
     for module in &document.modules {
         let path = module.path("html");
         let links = ModuleLinks {
@@ -93,12 +153,12 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
             module_stems: &module_stems,
             summary_url: None,
         };
-        let content = module_page(document, module, std.is_some(), &links);
+        let content = module_page(document, module, include_source, &links);
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
         );
-        if std.is_some() {
+        if include_source {
             let source_path = module.source_path("html");
             let heading = format!("Source for {}", module.name);
             let listing = format!(
@@ -113,11 +173,112 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
             );
         }
     }
+    Ok(())
+}
+
+fn supplemental_page(
+    output: &mut Files,
+    reference: Reference<'_>,
+    brand: &str,
+    include_source: bool,
+    items: &mut String,
+) {
+    let path = reference.path();
+    let source_path = reference.source_path();
+    let include_source = include_source && reference.language == Language::Qlt;
+    let mut content = format!(
+        r#"<h1><code>{}</code></h1><p class="metadata">{}</p><p class="notice">{}</p>"#,
+        escaped(reference.label),
+        reference.language.label(),
+        escaped(reference.language.scope()),
+    );
+    if include_source {
+        write!(
+            content,
+            r#"<p><a href="{}">File source</a></p>"#,
+            relative_link(&path, &source_path, None)
+        )
+        .unwrap();
+        let listing = format!(
+            r#"<h1>Source for <code>{}</code></h1><p><a href="{}">File reference</a></p><pre class="source-code" tabindex="0"><code>{}</code></pre>"#,
+            escaped(reference.label),
+            relative_link(&source_path, &path, None),
+            escaped_lines(reference.source),
+        );
+        output.insert(
+            source_path.clone(),
+            layout(&source_path, brand, reference.label, &[], &listing).into_bytes(),
+        );
+    }
+    if !reference.omitted.is_empty() {
+        let lines = reference
+            .omitted
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        write!(
+            content,
+            "<p>Unsupported declaration headers at lines {lines}.</p>"
+        )
+        .unwrap();
+    }
+    if reference.headers.is_empty() {
+        content.push_str("<p>No supported declarations.</p>");
+    }
+    for header in reference.headers {
+        let anchor = format!("decl-{}-{}", header.name, header.line);
+        let link = relative_link("index.html", &path, Some(&anchor));
+        search_entry(
+            items,
+            reference.language.key(),
+            &header.qualified,
+            &link,
+            &header.signature,
+            &summary(&header.docs),
+        );
+        write!(content,
+            r##"<section class="item" id="{}"><div class="item-heading"><h2><a class="item-name" href="#{}"><code>{}</code></a></h2>"##,
+            escaped(&anchor), url_path(&anchor), escaped(&header.qualified)).unwrap();
+        if include_source {
+            let location = format!("L{}", header.line);
+            write!(
+                content,
+                r#"<a class="source-link" href="{}">Source · line {}</a>"#,
+                relative_link(&path, &source_path, Some(&location)),
+                header.line
+            )
+            .unwrap();
+        }
+        content.push_str("</div>");
+        item_actions(&mut content, &anchor, &header.qualified, &link);
+        write!(
+            content,
+            r#"<pre tabindex="0"><code>{}</code></pre>"#,
+            escaped(&header.signature)
+        )
+        .unwrap();
+        if !header.docs.is_empty() {
+            write!(content, "<p>{}</p>", escaped(&summary(&header.docs))).unwrap();
+        }
+        content.push_str("</section>");
+    }
+    output.insert(
+        path.clone(),
+        layout(&path, brand, reference.label, &[], &content).into_bytes(),
+    );
 }
 
 fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content: &str) -> String {
     let css = relative_link(path, STYLESHEET, None);
     let index = relative_link(path, "index.html", None);
+    let script = relative_link(path, SCRIPT, None);
+    let search = relative_link(path, "search.html", None);
+    let current = if path == "search.html" {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
     let title = escaped(title);
     let layout_class = if sidebar.is_empty() {
         "layout single"
@@ -131,18 +292,25 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; base-uri 'none'; form-action 'none'">
+<script src="{script}"></script>
 <title>{title} · {brand}</title>
 <link rel="stylesheet" href="{css}">
 </head>
 <body>
 <a class="skip" href="#content">Skip to main content</a>
-<header><a href="{index}">{brand}</a></header>
+<header class="site-header"><div class="header-inner">
+<a class="brand" href="{index}"><span class="brand-mark" aria-hidden="true">Q</span>{brand}</a>
+<nav aria-label="Reference" class="site-nav"><a class="control search-link" data-search-link href="{search}"{current}>Search <kbd hidden data-enhance>/</kbd></a></nav>
+<details class="appearance" hidden data-enhance><summary class="control">Appearance</summary>
+<div class="settings"><label for="color-scheme">Color scheme</label>
+<select id="color-scheme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+</details></div></header>
 <div class="{layout_class}">
 "##
     );
     if !sidebar.is_empty() {
-        page.push_str(r#"<nav aria-label="Modules"><h2>Modules</h2><ul>"#);
+        page.push_str(r#"<nav class="module-nav" aria-label="Modules"><details class="module-disclosure" open><summary>Modules</summary><ul>"#);
     }
     for module in sidebar {
         let module_path = module.path("html");
@@ -160,7 +328,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
         .unwrap();
     }
     if !sidebar.is_empty() {
-        page.push_str("</ul></nav>");
+        page.push_str("</ul></details></nav>");
     }
     write!(
         page,
@@ -225,6 +393,9 @@ fn module_page(
             .unwrap();
         }
         page.push_str("</div>");
+        let qualified = format!("{}::{}", module.name, item.name);
+        let link = relative_link("index.html", &path, Some(&item.anchor));
+        item_actions(&mut page, &item.anchor, &qualified, &link);
         if let Declaration::Reexport(target) = &item.declaration {
             if let Some((module, declaration)) = document.resolve(target) {
                 let link = relative_link(&path, &module.path("html"), Some(&declaration.anchor));
@@ -265,6 +436,86 @@ fn module_page(
         page.push_str("</section>");
     }
     page
+}
+
+fn summary(markdown: &str) -> String {
+    let paragraph = markdown.split("\n\n").find(|part| !part.trim().is_empty());
+    let Some(paragraph) = paragraph else {
+        return String::new();
+    };
+    let mut plain = String::new();
+    for event in Parser::new_ext(paragraph, PROSE_OPTIONS) {
+        match event {
+            Event::Text(text) | Event::Code(text) => plain.push_str(&text),
+            Event::SoftBreak | Event::HardBreak => plain.push(' '),
+            _ => {}
+        }
+    }
+    let clean = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = clean.chars();
+    let mut brief: String = chars.by_ref().take(200).collect();
+    if chars.next().is_some() {
+        brief.push('…');
+    }
+    brief
+}
+
+fn search_entry(
+    output: &mut String,
+    language: &str,
+    qualified: &str,
+    link: &str,
+    signature: &str,
+    brief: &str,
+) {
+    let label = match language {
+        "qli" => "QLI",
+        "qlt" => "QLT Draft",
+        "lean" => "Lean",
+        _ => unreachable!("known documentation language"),
+    };
+    write!(
+        output,
+        r#"<li class="result" data-language="{language}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
+        escaped(qualified),
+        escaped(signature.trim()),
+    )
+    .unwrap();
+    if !brief.is_empty() {
+        write!(output, "<p>{}</p>", escaped(brief)).unwrap();
+    }
+    output.push_str("</li>");
+}
+
+fn search_page(items: &str) -> String {
+    let empty = if items.is_empty() {
+        "<p>No declarations.</p>"
+    } else {
+        ""
+    };
+    format!(
+        r#"<h1>All items</h1>
+<form class="search-form" role="search" hidden data-enhance>
+<div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or description"></div>
+<div><label for="language">Language</label><select id="language" name="language"><option value="">All languages</option><option value="qli">QLI</option><option value="qlt">QLT Draft</option><option value="lean">Lean</option></select></div>
+<button type="submit" class="control">Search</button>
+</form>
+<p class="metadata search-status" role="status"></p>
+{empty}<ul class="results">{items}</ul>"#
+    )
+}
+
+fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) {
+    let target = escaped(anchor);
+    write!(
+        output,
+        r#"<div class="item-actions" hidden data-enhance data-item-path="{}" data-item-link="{link}">
+<span class="copy-control"><button type="button" class="control" command="--copy-path" commandfor="{target}">Copy path</button><span class="copy-status" role="status"></span></span>
+<span class="copy-control"><button type="button" class="control" command="--copy-link" commandfor="{target}">Copy link</button><span class="copy-status" role="status"></span></span>
+<label class="manual-copy" hidden>Copy the selected text<input type="text" readonly></label></div>"#,
+        escaped(qualified),
+    )
+    .unwrap();
 }
 
 fn render_prose<'a>(

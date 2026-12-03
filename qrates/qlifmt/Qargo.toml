@@ -2,7 +2,7 @@ schema-version = 2
 
 [qrate]
 name = "qlifmt"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2026"
 
 [source]

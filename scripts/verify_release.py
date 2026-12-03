@@ -524,7 +524,7 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 "Unexpected std documentation mode")
         require(Path(result["artifact_path"]).resolve() == destination, "Incorrect std documentation output path")
         generated = files_under(destination)
-        expected = {"index.md", "index.html", "assets/qlidoc.css"}
+        expected = {"index.md", "index.html", "search.html", "assets/qlidoc.css", "assets/qlidoc.js"}
         expected.update(f"{section}/std/{name}.{extension}" for name in modules
                         for section in ("modules", "source") for extension in ("md", "html"))
         require(set(generated) == expected, "Incomplete std documentation inventory")
@@ -603,18 +603,21 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 7 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 8 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
-            "absolute_paths": "allow", "bit_annihilator": "allow", "bit_identity": "allow",
+            "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
+            "bit_identity": "allow",
             "bit_xor_one": "allow", "double_inverse": "warning", "double_negation": "allow",
-            "eq_op": "allow", "if_not_else": "allow", "if_repeated_condition": "allow", "if_same_then_else": "allow",
+            "empty_static_fold": "allow", "eq_op": "allow", "if_not_else": "allow",
+            "if_repeated_condition": "allow", "if_same_then_else": "allow",
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
             "literal_bit_expression": "allow", "literal_if_condition": "allow", "literal_match_scrutinee": "allow",
             "literal_static_arithmetic": "allow", "literal_static_if_condition": "allow",
             "match_same_arms": "allow", "needless_bool": "allow",
             "redundant_locals": "allow",
-            "redundant_repeat_one": "warning", "redundant_static_arithmetic": "allow",
+            "redundant_repeat_one": "warning", "redundant_repeat_zero": "allow",
+            "redundant_static_arithmetic": "allow",
             "redundant_static_comparison": "allow", "single_arm_match": "allow",
             "unit_arg": "allow", "unused_classical_parameter": "allow", "unused_import": "warning",
         }

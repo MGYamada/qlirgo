@@ -3,6 +3,7 @@
 mod html;
 mod markdown;
 mod model;
+mod supplemental;
 
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +62,7 @@ pub(super) fn render(
     include_private: bool,
     output_format: OutputFormat,
     std: Option<&StdIdentity>,
+    html: &super::HtmlInputs<'_>,
 ) -> Result<Files, Diagnostic> {
     let document = Document::parse(files, include_private)?;
     let mut output = Files::new();
@@ -68,7 +70,7 @@ pub(super) fn render(
         markdown::render(&mut output, &document, std);
     }
     if output_format != OutputFormat::Markdown {
-        html::render(&mut output, &document, std);
+        html::render(&mut output, &document, std, html)?;
     }
     Ok(output)
 }

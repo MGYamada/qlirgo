@@ -6,20 +6,20 @@
 
 Qlirgo manages local [Qleisli](https://github.com/MGYamada/Qleisli) packages
 (qrates). The bundle includes qlinties for linting, qlifmt for formatting, and
-qlidoc for generating Markdown and HTML documentation.
+qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-> Version 0.2.7 is a release candidate. The pinned installation links become
+> Version 0.2.8 is a release candidate. The pinned installation links become
 > available when publication is complete.
 
-The [0.2.7 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.7)
+The [0.2.8 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.8)
 has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.7/install.sh -o install.sh
-sh install.sh --version 0.2.7 --prefix "$HOME/.local/qlirgo-0.2.7"
-export PATH="$HOME/.local/qlirgo-0.2.7/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.8/install.sh -o install.sh
+sh install.sh --version 0.2.8 --prefix "$HOME/.local/qlirgo-0.2.8"
+export PATH="$HOME/.local/qlirgo-0.2.8/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -30,7 +30,7 @@ Checking, building, and linting nonempty sources require an explicit
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.7)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.8)
 and the [crate README](README.crates.md).
 
 ## Format Qleisli sources

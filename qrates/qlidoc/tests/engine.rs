@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
-use qlidoc_engine::{OutputFormat, publish, render_files, render_files_with_format, run};
+use qlidoc_engine::{
+    HtmlInputs, OutputFormat, publish, render_files, render_files_with_format, render_reference, run,
+};
 use serde_json::Value;
 
 fn sources(label: &str, source: &str) -> Files {
@@ -127,7 +129,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         .collect();
     assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
     assert_eq!(result["source_count"], 8);
-    assert_eq!(result["files"].as_array().unwrap().len(), 35);
+    assert_eq!(result["files"].as_array().unwrap().len(), 37);
     for file in result["files"].as_array().unwrap() {
         let path = output.join(file["path"].as_str().unwrap());
         assert_eq!(file["sha256"], digest_path(&path).unwrap());
@@ -177,6 +179,10 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         std_report["result"]["source_id"],
         copied_report["result"]["source_id"]
     );
+    assert_ne!(
+        std_report["result"]["documentation_input_id"],
+        copied_report["result"]["documentation_input_id"],
+    );
     for (report, leaf) in [(&std_report, "stdlib-public-html"), (&copied_report, "public-html")] {
         let path = Path::new(report["result"]["artifact_path"].as_str().unwrap());
         assert_eq!(path.file_name().unwrap(), leaf);
@@ -206,7 +212,7 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
 "#,
     );
     let rendered = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
-    assert_eq!(rendered.len(), 3);
+    assert_eq!(rendered.len(), 5);
     let html = page(&rendered, "modules/example.html");
     for (class, keywords) in [
         ("kw-quantum", ["qif", "qfor", "qmatch"]),
@@ -905,4 +911,185 @@ fn cli_empty_root_and_default_identity_output_are_supported() {
     );
     assert_eq!(result["artifact_path"], expected);
     assert!(root.join(expected).join("index.md").exists());
+}
+
+#[test]
+fn reference_search_indexes_only_selected_declaration_information() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    let proofs = root.join("proofs");
+    fs::create_dir_all(input.join("nested")).unwrap();
+    fs::create_dir(&proofs).unwrap();
+    fs::write(
+        input.join("nested/gate.qli"),
+        "/// Apply the *Hadamard* gate.\n///\n/// LaterParagraphOnly.\npub unitary fn hadamard(q:Q<Bit>)->Q<Bit>{q}\nunitary fn private_source_only(q:Q<Bit>)->Q<Bit>{q}\n",
+    )
+    .unwrap();
+    fs::write(
+        input.join("nested/identity.qlt"),
+        r#"/// Compare the transform to a direct reference.
+#[test(n in 1..=3)]
+fn compare_transform(n: usize) {
+    // TestBodyOnly.
+    #[test]
+    fn nested_ignored() {}
+}
+#[test]
+fn plain() {}
+#[test(values)]
+fn unsupported() {}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        proofs.join("Quantum.lean"),
+        r#"namespace Quantum
+section
+/- theorem hidden_in_comment : True := trivial -/
+-- LeanCommentOnly
+theorem identity (n : Nat) : n = n := by
+  -- LeanProofOnly
+  rfl
+def text : String := "
+theorem hidden_in_string : True := trivial
+"
+end
+end Quantum
+"#,
+    )
+    .unwrap();
+    let output = root.join("api");
+    let mut args = command_args(&input, &output);
+    args.push("--output-format=both".into());
+    let public = run(&args);
+    assert_eq!(public.exit_code, 0, "{:?}", public.envelope);
+    let public_search = fs::read_to_string(output.join("search.html")).unwrap();
+    assert!(public_search.contains("nested::identity::compare_transform") && public_search.contains("QLT Draft"));
+    assert!(!public_search.contains("Quantum.identity"));
+    assert!(!output.join("source").exists());
+    let ordinary_markdown = fs::read(output.join("index.md")).unwrap();
+
+    let expanded = root.join("expanded");
+    let mut args = command_args(&input, &expanded);
+    args.extend([
+        "--output-format=both".into(),
+        "--include-source".into(),
+        "--proofs".into(),
+        proofs.as_os_str().to_owned(),
+    ]);
+    let report = run(&args);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let public = public.envelope.result.unwrap();
+    let expanded_result = report.envelope.result.unwrap();
+    assert_ne!(expanded_result["documentation_input_id"], public["documentation_input_id"]);
+    assert_eq!(expanded_result["source_id"], public["source_id"]);
+    assert_eq!(expanded_result["source_count"], 1);
+    assert_eq!(fs::read(expanded.join("index.md")).unwrap(), ordinary_markdown);
+    let search = fs::read_to_string(expanded.join("search.html")).unwrap();
+    for expected in [
+        "modules/nested/gate.html#decl-hadamard",
+        "Apply the Hadamard gate.",
+        "tests/nested/identity.qlt.html#decl-compare_transform-2",
+        "tests/nested/identity.qlt.html#decl-plain-8",
+        "proofs/Quantum.lean.html#decl-identity-5",
+        "Quantum.identity",
+    ] {
+        assert!(search.contains(expected), "missing {expected}");
+    }
+    for private in [
+        "private_source_only", "LaterParagraphOnly", "TestBodyOnly", "nested_ignored",
+        "unsupported", "hidden_in_comment", "hidden_in_string", "LeanCommentOnly", "LeanProofOnly",
+    ] {
+        assert!(!search.contains(private), "indexed {private}");
+    }
+    let reference = fs::read_to_string(expanded.join("tests/nested/identity.qlt.html")).unwrap();
+    assert!(reference.contains("Unsupported declaration headers at lines 10"));
+    assert!(reference.contains("test-source/nested/identity.qlt.html#L2"));
+    let qlt = fs::read_to_string(expanded.join("test-source/nested/identity.qlt.html")).unwrap();
+    assert!(qlt.contains("TestBodyOnly") && qlt.contains("id=\"L2\""));
+    let qli = fs::read_to_string(expanded.join("source/nested/gate.html")).unwrap();
+    assert!(qli.contains("private_source_only"));
+    let lean = fs::read_to_string(expanded.join("proofs/Quantum.lean.html")).unwrap();
+    assert!(!lean.contains("LeanCommentOnly") && !lean.contains("LeanProofOnly"));
+    assert!(lean.contains("theorem identity (n : Nat) : n = n"));
+}
+
+#[test]
+fn lean_raw_strings_cannot_contribute_declarations_from_proof_bodies() {
+    let proofs = sources(
+        "Example.lean",
+        r###"namespace Example
+theorem real : True := by
+  let hidden := r##"embedded "#
+theorem fake : True := trivial
+" more content"##
+  trivial
+def quote : Char := '"'
+theorem afterLiteral : True := trivial
+theorem inHeader : r##"embedded " := inside_signature"## = r##"embedded " := inside_signature"## := by rfl
+end Example
+"###,
+    );
+    let rendered = render_reference(
+        &Files::new(),
+        false,
+        OutputFormat::Html,
+        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+    )
+    .unwrap();
+    for path in ["search.html", "proofs/Example.lean.html"] {
+        let html = page(&rendered, path);
+        assert!(!html.contains("fake"), "proof body appeared in {path}");
+        assert!(html.contains("Example.real"), "missing original theorem in {path}");
+        assert!(html.contains("Example.afterLiteral"), "missing subsequent theorem in {path}");
+        assert!(html.contains("inside_signature"), "truncated written signature in {path}");
+    }
+}
+
+#[test]
+fn lean_quoted_namespaces_preserve_qualified_paths_inside_and_after_the_scope() {
+    let proofs = sources(
+        "Example.lean",
+        r#"namespace Outer
+namespace «with space»
+section
+theorem inside : True := trivial
+end
+end «with space»
+theorem afterInner : True := trivial
+end Outer
+theorem outside : True := trivial
+"#,
+    );
+    let rendered = render_reference(
+        &Files::new(),
+        false,
+        OutputFormat::Html,
+        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+    )
+    .unwrap();
+    let search = page(&rendered, "search.html");
+    let reference = page(&rendered, "proofs/Example.lean.html");
+    for qualified in ["Outer.«with space».inside", "Outer.afterInner", "outside"] {
+        assert!(search.contains(&format!("<code>{qualified}</code>")));
+        assert!(reference.contains(&format!("data-item-path=\"{qualified}\"")));
+    }
+}
+
+#[test]
+fn documentation_expansion_requires_html_and_disjoint_input_and_output() {
+    let (_temp, root) = canonical_temp();
+    let source = root.join("src");
+    let proof = root.join("proofs");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&proof).unwrap();
+    let mut args = command_args(&source, &root.join("api"));
+    args.push("--include-source".into());
+    assert_eq!(run(&args).exit_code, 2);
+    args.extend(["--output-format=html".into(), "--proofs".into(), source.into()]);
+    assert_eq!(run(&args).exit_code, 1);
+    let mut args = command_args(&root.join("src"), &proof.join("api"));
+    args.extend(["--output-format=html".into(), "--proofs".into(), proof.clone().into()]);
+    assert_eq!(run(&args).exit_code, 1);
+    assert!(!proof.join("api").exists());
 }
