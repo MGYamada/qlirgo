@@ -524,7 +524,7 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 "Unexpected std documentation mode")
         require(Path(result["artifact_path"]).resolve() == destination, "Incorrect std documentation output path")
         generated = files_under(destination)
-        expected = {"index.md", "index.html", "assets/qlidoc.css"}
+        expected = {"index.md", "index.html", "search.html", "assets/qlidoc.css", "assets/qlidoc.js"}
         expected.update(f"{section}/std/{name}.{extension}" for name in modules
                         for section in ("modules", "source") for extension in ("md", "html"))
         require(set(generated) == expected, "Incomplete std documentation inventory")

@@ -69,14 +69,24 @@ fn execute_with_configuration<T>(
     } else {
         sources.stage()?
     };
+    run_staged(tool, stage.root(), invocation, orchestrator, validate)
+}
+
+fn run_staged<T>(
+    tool: executable::SelectedExecutable,
+    stage: &Path,
+    invocation: Invocation<'_>,
+    orchestrator: &ToolIdentity,
+    validate: impl FnOnce(&[u8], i32, &str, &Path) -> Result<T, Diagnostic>,
+) -> Result<T, Diagnostic> {
     let mut command = tool.command()?;
     command
-        .arg(stage.root())
+        .arg(stage)
         .arg("--format=json")
         .args(invocation.args);
     let output = process::bounded_output(&mut command, invocation.stdout_limit)?;
     tool.verify()?;
-    let accepted = validate(&output.stdout, output.status, tool.digest(), stage.root())?;
+    let accepted = validate(&output.stdout, output.status, tool.digest(), stage)?;
     tool.verify()?;
     orchestrator.verify()?;
     output.accept();

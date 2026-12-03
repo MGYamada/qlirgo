@@ -1,5 +1,6 @@
 //! Discover, validate, and freeze a local qrate's declared inputs.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -46,6 +47,7 @@ pub(super) struct CapturedQrate {
     sources: FrozenSources,
     held_directory: InputDirectory,
     held_source: InputDirectory,
+    proofs: Option<Files>,
 }
 
 impl CapturedQrate {
@@ -87,6 +89,24 @@ impl CapturedQrate {
                 .expect("captured manifest pairs validated"),
         );
         configuration
+    }
+
+    pub(super) fn proofs(&self) -> Option<&Files> {
+        self.proofs.as_ref()
+    }
+
+    pub(super) fn qlt_sources(&self) -> Files {
+        let prefix = format!("{}/", self.manifest.source.root);
+        self.files
+            .iter()
+            .filter_map(|(label, bytes)| {
+                let relative = label.strip_prefix(&prefix)?;
+                (Path::new(relative)
+                    .extension()
+                    .is_some_and(|extension| extension == "qlt"))
+                .then(|| (relative.to_owned(), bytes.clone()))
+            })
+            .collect()
     }
 
     pub(super) fn held_directory(&self) -> &InputDirectory {
@@ -182,6 +202,7 @@ fn valid_qrate_version(value: &str) -> bool {
 fn validate_manifest(
     manifest: &Manifest,
     directory: &InputDirectory,
+    proofs: Option<&InputDirectory>,
 ) -> Result<Vec<InputDirectory>, Diagnostic> {
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
         let mut diagnostic = Diagnostic::error(
@@ -245,6 +266,14 @@ fn validate_manifest(
     .map(|root| root_path(root))
     .collect::<Result<Vec<_>, _>>()?;
     let reserved_target = directory.directory_identity_if_exists(std::ffi::OsStr::new("target"))?;
+    let proof_id = proofs.map(InputDirectory::identity).transpose()?;
+    if proof_id.is_some() && proof_id == reserved_target {
+        return Err(Diagnostic::error(
+            "doc_output",
+            "qlirgo",
+            "The proof root overlaps target.",
+        ));
+    }
     let mut resolved_roots = Vec::new();
     let mut held_roots = Vec::new();
     for (index, root) in roots.iter().enumerate() {
@@ -289,6 +318,13 @@ fn validate_manifest(
                 "Declared roots must not include the reserved target directory or any filesystem alias of it.",
             ));
         }
+        if proof_id.is_some_and(|proof| identities.contains(&proof)) {
+            return Err(Diagnostic::error(
+                "doc_output",
+                "qlirgo",
+                "The proof root must be separate from declared qrate roots.",
+            ));
+        }
         let root = identities.last().expect("nonempty declared root");
         if resolved_roots
             .iter()
@@ -306,11 +342,27 @@ fn validate_manifest(
 }
 
 pub(super) fn capture(explicit: Option<&Path>) -> Result<CapturedQrate, Diagnostic> {
-    capture_with_hook(explicit, |_| {})
+    capture_inputs(explicit, false, |_| {})
 }
 
+pub(super) fn capture_document(
+    explicit: Option<&Path>,
+    include_proofs: bool,
+) -> Result<CapturedQrate, Diagnostic> {
+    capture_inputs(explicit, include_proofs, |_| {})
+}
+
+#[cfg(test)]
 fn capture_with_hook(
     explicit: Option<&Path>,
+    after_validation: impl FnOnce(&Path),
+) -> Result<CapturedQrate, Diagnostic> {
+    capture_inputs(explicit, false, after_validation)
+}
+
+fn capture_inputs(
+    explicit: Option<&Path>,
+    include_proofs: bool,
     after_validation: impl FnOnce(&Path),
 ) -> Result<CapturedQrate, Diagnostic> {
     let path = discover(explicit)?;
@@ -365,7 +417,8 @@ fn capture_with_hook(
             format!("Invalid Qlirgo.toml: {e}"),
         )
     })?;
-    let held_roots = validate_manifest(&manifest, &held_directory)?;
+    let proof_root = include_proofs.then(|| held_directory.child(OsStr::new("proofs"))).transpose()?;
+    let held_roots = validate_manifest(&manifest, &held_directory, proof_root.as_ref())?;
     after_validation(&directory);
     let mut files = manifests;
     let mut budget = snapshot::QrateInputBudget::with_manifests(&files)?;
@@ -400,6 +453,7 @@ fn capture_with_hook(
         .collect();
     let sources = FrozenSources::from_files(sources)?;
     let input_id = snapshot::digest_files("qlirgo.qrate.v1", &files);
+    let proofs = proof_root.map(|root| root.collect(Some("lean"))).transpose()?;
     Ok(CapturedQrate {
         manifest,
         manifest_name,
@@ -408,6 +462,7 @@ fn capture_with_hook(
         sources,
         held_directory: held_directory.clone(),
         held_source: held_roots[0].clone(),
+        proofs,
     })
     })
 }

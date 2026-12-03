@@ -6,7 +6,7 @@ engine, CLI and Rust tests are qrate inputs. Cargo configuration lives in the
 independent Rust workspace.
 
 ```text
-qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--format=json]
+qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]
 ```
 
 The default output is
@@ -14,8 +14,9 @@ The default output is
 working directory, with the `sha256:` prefix omitted from directory names.
 Specify an output outside the selected source root. Each complete output
 contains an index and a module page for each source file. Markdown is the
-default. HTML includes a local stylesheet. Selecting HTML or both adds
-`-html` or `-both` to the default output directory name. Output is published
+default. HTML includes a local stylesheet, client script, and All items page.
+Selecting HTML or both uses the documentation input identity in the directory
+path and adds `-html` or `-both` to the leaf name. Output is published
 atomically without replacement. Identical directories are reused. Conflicting
 contents, extra entries, symlinks, and special files cause an error.
 
@@ -29,9 +30,45 @@ qlidoc --stdlib --output-format=both --output=stdlib-api
 
 Open `stdlib-api/index.html` or `stdlib-api/index.md`. Prelude reexports link
 to their declarations. Declarations link to numbered listings of the bundled
-source under `source/std/`. HTML follows the system color scheme and uses
+source under `source/std/`. HTML offers System, Light, and Dark appearance
+settings and uses
 distinct colors for `qif`, `qfor`, and `qmatch` and for `if`, `for`, and
 `match`. The same highlighting applies to `qli` fences in doc comments.
+
+Open any generated `index.html` directly from disk, or serve the whole output
+directory on a static HTTPS host, including under a path prefix. Open Search
+or press `/` to find a declaration by name, qualified path, signature, or
+brief description. Put a phrase in double quotes or filter by language. Results link to declaration sections
+within reference pages. The complete All items list works without JavaScript.
+Copy path copies the qualified declaration name. Copy link uses a
+reference-root-relative destination on disk and a full URL on a web host.
+
+HTML and dual output also index supported QLT draft headers from the source
+root. Managed documentation scans `[source].root`, including nested files.
+The supported draft forms are `#[test]` and `#[test(n in 1..=3)]` as in the
+Qleisli 0.3.0 design fixtures. The attribute must sit immediately above a
+single-line `fn` header with an opening brace and either no parameters or
+comma-separated `name: Type` parameters. Descriptions come from adjoining
+`///` comments above the attribute. Unsupported test-header lines are
+reported on the file's reference page. QLT is draft syntax.
+
+To include proof declarations or full QLI and QLT source pages, select them
+explicitly.
+
+```sh
+qlidoc src --proofs=proofs --include-source --output-format=both --output=api
+qlirgo doc --include-proofs --include-source --output-format=html
+```
+
+The standalone `--proofs` path selects a separate directory. The managed
+`--include-proofs` flag selects the qrate's top-level `proofs/` directory.
+Lean extraction supports unindented, single-line `theorem`, `lemma`, and
+`def` headers with a written `:=`, including named namespaces and sections.
+It indexes qualified names and signatures. Lean comments, proof bodies and
+source listings are excluded. `--include-source` adds complete QLI and QLT
+listings, including private text, independently of declaration visibility.
+The additional options apply only to HTML. QLT tests and Lean proofs do not
+run during documentation generation.
 
 Module documentation and public declaration signatures and comments are
 included by default. `--document-private-items` also includes private
@@ -58,7 +95,10 @@ envelope. Documentation results contain `source_count`, `source_id`,
 selected, the format is recorded in `output_format`. The `--stdlib` result
 records the embedded library version, edition, and manifest digest under
 `bundled_std`. The checker step records `syntax_only` or `no_sources`.
-Parse failures retain the input and tool identity. A successful publication
+HTML results additionally record `documentation_input_id`, `include_source`,
+and `include_proofs`. This identity binds the documentation settings and the
+exact captured QLI, QLT, and selected Lean inputs. Parse failures retain the
+input and tool identity. A successful publication
 or reuse sets `artifact_path`. Exit codes are 0 for success, 1 for execution
 errors and 2 for usage errors.
 

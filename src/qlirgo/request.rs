@@ -55,6 +55,8 @@ pub(super) enum Request {
         executable: Option<PathBuf>,
         include_private: bool,
         output_format: Option<OutputFormat>,
+        include_source: bool,
+        include_proofs: bool,
     },
 }
 

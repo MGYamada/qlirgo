@@ -118,13 +118,13 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
-- `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both]` generates documentation for the qrate source root through qlidoc on frozen sources. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
+- `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates documentation for the qrate source root through qlidoc on frozen sources. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
 - qlinties <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlinties --explain ID (also --explain=ID): explain an exact, case-sensitive qlinties rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
 - qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
-- `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
+- `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
 All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlinties=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
@@ -649,11 +649,59 @@ Markdown remains the default. Select `--output-format=html` or
 `--output-format=both` using either equality or space-separated syntax. Each
 format writes an index and `modules/<relative-source-path-without-.qli>` pages
 with the corresponding `.md` or `.html` extension. HTML also writes
-`assets/qlidoc.css`. Markdown for ordinary source roots retains the v0.2.6
+`assets/qlidoc.css`, `assets/qlidoc.js`, and `search.html`. The search
+page lists declarations and links to their existing module-page anchors even
+with JavaScript disabled. On that page, search matches names, qualified paths,
+signatures, and brief attached comment text. Double quotes search for a
+phrase. The search page and its local
+assets work from a directly opened file and from a static site below an HTTPS
+path prefix. No server-side search, network index request, or external assets
+are needed. The header links to search from every page, and the slash key
+opens or focuses it outside editing controls and input-method composition.
+The appearance settings offer System, Light, and Dark, with storage used
+where available. Declaration controls copy the qualified path or a deep link.
+On a file URL the copied link is relative to the generated reference root. On a
+hosted page it is absolute. A manual text selection is available if copying is
+unavailable.
+
+Markdown for ordinary source roots retains the v0.2.6
 output bytes for the same sources and visibility. The output leaf is `public`
 for public declarations or `all` when private declarations are requested. HTML
 adds the suffix `-html` and dual output adds `-both`. Bundled std output prefixes
 the leaf with `stdlib-`.
+
+HTML indexes QLT draft declarations under the selected source root. For qrate
+documentation this is `[source].root`, independently of `[tests].root`. Each
+QLT file has a reference page under `tests/`. The draft indicator describes
+syntax extraction from the Qleisli 0.3.0 design fixtures. Supported headers
+are a single-line `#[test]` or `#[test(name in start..=end)]` immediately
+followed by `fn name(parameters) { … }`, with decimal range bounds. Ordinary
+`///` comments before the attribute supply a brief description. Pages identify
+unsupported test headers. No QLT test is executed.
+
+For HTML and dual output, `--include-source` adds complete selected
+`.qli` and `.qlt` source pages with line anchors under `source/` and
+`test-source/`, respectively. These pages include the
+written source, including private material, and are not part of the search
+index. The option is independent of `--document-private-items`. Bundled std
+always includes its source listings. For managed documentation,
+`--include-proofs` selects the qrate's separate `proofs/` directory. For
+standalone documentation, `--proofs=PATH` or `--proofs PATH` selects a
+separate proof directory explicitly. Lean reference pages under `proofs/`
+include supported written declaration headers and qualified names. Proof
+bodies and comments are omitted. No Lean process or proof verification runs.
+Both opt-ins are rejected for Markdown-only output. Proof selection does not
+apply to bundled std.
+
+HTML results also report `documentation_input_id`, which binds the exact
+source, QLT and explicitly selected Lean inputs by role, and the visibility,
+full-source and output-format settings. The standalone default address uses
+this identity for HTML and dual output. Managed HTML combines it with the
+ordinary qrate input identity for the address. The Qleisli source count and
+source identity still describe only the captured `.qli` inputs. The ordinary
+qrate input identity still covers the manifest and declared roots. The result
+records `include_source` and `include_proofs` for HTML output. Markdown
+retains its previous result fields and addresses.
 
 The standard library reference uses the modules from the linked Qleisli 0.3.0
 bundle. Prelude reexports link to their declarations, and declarations link to

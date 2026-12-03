@@ -1,5 +1,12 @@
 # Changelog
 
+## qlirgo 0.2.8 — 2026-12-04
+
+- Redesign the HTML reference with a searchable declaration index, language filters, appearance settings and controls for copying declaration paths and links.
+- Index supported QLT draft headers in source roots and optionally include Lean declaration headers from a separately selected proof directory.
+- Add complete QLI and QLT source listings as an explicit option and bind HTML artifacts to captured documentation inputs.
+- Add the opt-in qlinties complexity rules `redundant_repeat_zero`, `bit_complement`, and `empty_static_fold`.
+
 ## qlirgo 0.2.7 — 2026-12-03
 
 - Generate Markdown and HTML API references from the linked Qleisli 0.3.0 standard library, with declaration links and source listings. Highlight quantum and ordinary control flow separately in HTML.

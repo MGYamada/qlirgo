@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::qlidoc_engine::{self, OutputFormat};
+use crate::qlidoc_engine::{self, HtmlInputs, OutputFormat};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
@@ -25,6 +25,12 @@ struct DocResult {
     document_private_items: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     output_format: Option<OutputFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    documentation_input_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    include_source: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    include_proofs: Option<bool>,
     artifact_path: Option<String>,
     files: Vec<OutputFile>,
 }
@@ -42,7 +48,7 @@ pub(crate) struct DocumentPlan {
     tool_digest: String,
 }
 
-fn stdout_limit(sources: &FrozenSources, format: OutputFormat) -> usize {
+fn stdout_limit(sources: &FrozenSources, format: OutputFormat, html: &HtmlInputs<'_>) -> usize {
     // Each format generates one inventory row per captured source. Allow 128
     // bytes per row for the path prefix, extension, digest and JSON framing.
     let module_rows: usize = sources
@@ -57,7 +63,23 @@ fn stdout_limit(sources: &FrozenSources, format: OutputFormat) -> usize {
         .sum();
     let formats = if format == OutputFormat::Both { 2 } else { 1 };
     // Reserve space for the envelope, diagnostics and fixed index and asset rows.
-    DEFAULT_STDOUT_LIMIT.max(64 * 1024 + formats * module_rows)
+    let extra_rows = html
+        .qlt
+        .keys()
+        .chain(html.proofs.into_iter().flat_map(Files::keys))
+        .map(|path| {
+            serde_json::to_string(path)
+                .expect("serializable path")
+                .len()
+                + 128
+        })
+        .sum::<usize>();
+    let listing_rows = if html.include_source {
+        module_rows + extra_rows
+    } else {
+        0
+    };
+    DEFAULT_STDOUT_LIMIT.max(64 * 1024 + formats * module_rows + extra_rows + listing_rows)
 }
 
 pub(crate) fn prepare(
@@ -65,6 +87,7 @@ pub(crate) fn prepare(
     explicit: Option<&Path>,
     include_private: bool,
     output_format: Option<OutputFormat>,
+    html: &HtmlInputs<'_>,
     orchestrator: &ToolIdentity,
 ) -> Result<DocumentPlan, Diagnostic> {
     let stage_parent = tempfile::Builder::new()
@@ -104,27 +127,55 @@ pub(crate) fn prepare(
         fields.push("output_format");
     }
     let format = output_format.unwrap_or_default();
-    super::execute(
-        "qlidoc",
-        explicit,
-        sources,
+    let documentation_id = (format != OutputFormat::Markdown)
+        .then(|| html.identity(sources.source_id(), include_private, format));
+    if documentation_id.is_some() {
+        fields.extend(["documentation_input_id", "include_source", "include_proofs"]);
+    }
+    if html.include_source {
+        args.push("--include-source".into());
+    }
+    let proof_stage = html.proofs.map(snapshot::materialize).transpose()?;
+    let proof_root = proof_stage
+        .as_ref()
+        .map(|stage| std::fs::canonicalize(stage.path()))
+        .transpose()
+        .map_err(|_| transport("Cannot resolve staged proof inputs."))?;
+    if let Some(path) = &proof_root {
+        let path = path
+            .to_str()
+            .ok_or_else(|| transport("Staged proof path must be UTF-8."))?;
+        args.push(format!("--proofs={path}"));
+    }
+    let tool = super::executable::SelectedExecutable::capture(&super::selection::find_tool(
+        "qlidoc", explicit,
+    )?)?;
+    let mut stage_files = sources.files().clone();
+    stage_files.extend(html.qlt.clone());
+    let source_directory = snapshot::materialize(&stage_files)?;
+    let source_root = std::fs::canonicalize(source_directory.path())
+        .map_err(|_| transport("Cannot resolve staged documentation sources."))?;
+    super::run_staged(
+        tool,
+        &source_root,
         Invocation {
             args: &args,
-            stdout_limit: stdout_limit(sources, format),
+            stdout_limit: stdout_limit(sources, format, html),
         },
         orchestrator,
         |bytes, status, digest, source_stage| {
             let mut envelope = syntax_response::<DocResult>(
                 bytes, status, sources, "qlidoc", "doc", digest, &fields,
             )?;
-            redact(
-                &mut envelope,
-                &[
-                    source_stage,
-                    stage_parent.path(),
-                    stage.parent().expect("stage parent"),
-                ],
-            );
+            let mut staged_paths = vec![
+                source_stage,
+                stage_parent.path(),
+                stage.parent().expect("stage parent"),
+            ];
+            if let Some(proof) = &proof_root {
+                staged_paths.push(proof);
+            }
+            redact(&mut envelope, &staged_paths);
             let result = envelope.result.as_mut().expect("validated result");
             if result["document_private_items"] != include_private {
                 return Err(transport(
@@ -135,6 +186,16 @@ pub(crate) fn prepare(
                 return Err(transport(
                     "The document tool used a different output format.",
                 ));
+            }
+            if let Some(id) = &documentation_id {
+                if result["documentation_input_id"] != *id
+                    || result["include_source"] != html.include_source
+                    || result["include_proofs"] != html.proofs.is_some()
+                {
+                    return Err(transport(
+                        "The document tool used different reference inputs or settings.",
+                    ));
+                }
             }
             let inventory = result["files"].as_array().expect("typed file inventory");
             let mut previous: Option<&str> = None;
@@ -168,12 +229,11 @@ pub(crate) fn prepare(
                         "Document tool wrote to an unexpected artifact path.",
                     ));
                 }
-                let expected = qlidoc_engine::render_files_with_format(
-                    sources.files(),
-                    include_private,
-                    format,
-                )
-                .map_err(|_| transport("Document tool reported success for invalid syntax."))?;
+                let expected =
+                    qlidoc_engine::render_reference(sources.files(), include_private, format, html)
+                        .map_err(|_| {
+                            transport("Document tool reported success for invalid syntax.")
+                        })?;
                 let directories: BTreeSet<_> = expected
                     .keys()
                     .flat_map(|label| {

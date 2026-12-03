@@ -1,0 +1,154 @@
+(() => {
+    const storageKey = 'qlidoc.color-scheme';
+    const scheme = document.querySelector('meta[name="color-scheme"]');
+    const setScheme = (value) => {
+        const setting = value === 'light' || value === 'dark' ? value : 'system';
+        scheme.content = setting === 'system' ? 'light dark' : setting;
+        const select = document.querySelector('#color-scheme');
+        if (select) select.value = setting;
+    };
+
+    try {
+        setScheme(localStorage.getItem(storageKey));
+    } catch {
+        // The system setting still applies if storage is unavailable.
+    }
+
+    function setupTheme() {
+        const select = document.querySelector('#color-scheme');
+        setScheme(scheme.content);
+        select.addEventListener('change', () => {
+            setScheme(select.value);
+            try {
+                if (select.value === 'system') {
+                    localStorage.removeItem(storageKey);
+                } else {
+                    localStorage.setItem(storageKey, select.value);
+                }
+            } catch {
+                // Keep the selected scheme for this page.
+            }
+        });
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        const refresh = () => {
+            select.options[0].textContent = system.matches ? 'System (dark)' : 'System (light)';
+        };
+        refresh();
+        system.addEventListener('change', refresh);
+        window.addEventListener('storage', (event) => {
+            if (event.key === storageKey || event.key === null) setScheme(event.newValue);
+        });
+    }
+
+    function setupSearch() {
+        const searchLink = document.querySelector('[data-search-link]');
+        const input = document.querySelector('#query');
+        searchLink.setAttribute('aria-keyshortcuts', '/');
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== '/' || event.defaultPrevented || event.repeat || event.isComposing ||
+                event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) {
+                return;
+            }
+            event.preventDefault();
+            if (input) input.focus();
+            else location.assign(searchLink.href + '#query');
+        });
+
+        if (!input) return;
+        const form = input.form;
+        const language = form.elements.language;
+        const status = document.querySelector('.search-status');
+        const normalize = (text) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+        const entries = Array.from(document.querySelectorAll('.result'), (row) => ({
+            row,
+            text: normalize(Array.from(row.querySelectorAll('a, .result-signature, p'),
+                (element) => element.textContent).join(' ')),
+        }));
+
+        function update() {
+            const query = normalize(input.value.trim());
+            const terms = (query.match(/"[^"]+"|[^ "\s]+/g) ?? [])
+                .map((term) => term.replace(/^"|"$/g, ''));
+            let matches = 0;
+            for (const { row, text } of entries) {
+                const visible = (!language.value || row.dataset.language === language.value) &&
+                    terms.every((term) => text.includes(term));
+                row.hidden = !visible;
+                if (visible) matches += 1;
+            }
+            status.textContent = matches === 0 ? 'No matching declarations.' :
+                `${matches} ${matches === 1 ? 'declaration' : 'declarations'}`;
+        }
+
+        input.addEventListener('input', (event) => {
+            if (!event.isComposing) update();
+        });
+        input.addEventListener('compositionend', update);
+        language.addEventListener('change', update);
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            update();
+        });
+        update();
+    }
+
+    function setupCopy() {
+        const timers = new WeakMap();
+        async function copy(button) {
+            const actions = button.closest('.item-actions');
+            if (!actions) return;
+            const pageLink = actions.dataset.itemLink;
+            let text = actions.dataset.itemPath;
+            if (button.getAttribute('command') === '--copy-link') {
+                const fragment = pageLink.slice(pageLink.indexOf('#'));
+                text = location.protocol === 'file:' ? pageLink : new URL(fragment, location.href).href;
+            }
+            const status = button.nextElementSibling;
+            const manual = actions.querySelector('.manual-copy');
+            const input = manual.querySelector('input');
+            clearTimeout(timers.get(button));
+            status.textContent = '';
+            try {
+                await navigator.clipboard.writeText(text);
+                if (manual.contains(document.activeElement)) button.focus({ preventScroll: true });
+                manual.hidden = true;
+                status.textContent = 'Copied';
+            } catch {
+                manual.hidden = false;
+                input.value = text;
+                input.focus({ preventScroll: true });
+                input.select();
+                status.textContent = 'Text selected for copying';
+            }
+            timers.set(button, setTimeout(() => { status.textContent = ''; }, 2400));
+        }
+
+        if ('CommandEvent' in window) {
+            document.addEventListener('command', (event) => {
+                if (event.command === '--copy-path' || event.command === '--copy-link') copy(event.source);
+            }, true);
+        } else {
+            document.addEventListener('click', (event) => {
+                if (event.defaultPrevented) return;
+                const button = event.target.closest('.item-actions button[command]');
+                if (button) copy(button);
+            });
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        setupTheme();
+        setupSearch();
+        setupCopy();
+        for (const element of document.querySelectorAll('[data-enhance]')) element.hidden = false;
+        const modules = document.querySelector('.module-disclosure');
+        if (modules) {
+            const narrow = matchMedia('(max-width: 46rem)');
+            const update = () => { modules.open = !narrow.matches; };
+            update();
+            narrow.addEventListener('change', update);
+        }
+        if (location.hash === '#query') document.querySelector('#query')?.focus();
+    });
+})();
