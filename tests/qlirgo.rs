@@ -491,7 +491,12 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         enum Choice{First,Second}\n\
         fn fixed_arm()->Bit{match Choice::First {Choice::First=>1, Choice::Second=>0}}\n\
         classical fn same_arms(c:Choice)->Bit{match c {Choice::First=>1, Choice::Second=>1}}\n\
-        fn self_compare[const n:Nat](bit:Bit)->Bit{if static n < n {bit} else {not bit}}";
+        fn self_compare[const n:Nat](bit:Bit)->Bit{if static n < n {bit} else {not bit}}\n\
+        static fn constant_size()->Nat{7 * 6}\n\
+        enum Only{Item}\n\
+        fn single(selector:Only)->Bit{match selector{Only::Item=>1}}\n\
+        fn repeated(flag:Bit,b:Bit)->Bit{if flag{if flag{b}else{1}}else{0}}\n\
+        fn spare(extra:Bit)->Bit{1}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -502,7 +507,8 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         "version": 1,
         "settings": [
             {"kind":"group", "id":"complexity", "level":"deny"},
-            {"kind":"rule", "id":"absolute_paths", "level":"warn"}
+            {"kind":"rule", "id":"absolute_paths", "level":"warn"},
+            {"kind":"rule", "id":"unused_classical_parameter", "level":"warn"}
         ],
         "scopes": [
             {"module":"main.qli", "reason":"Examples are advisory.",
@@ -563,6 +569,10 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("literal_match_scrutinee", "warning"),
             ("match_same_arms", "warning"),
             ("redundant_static_comparison", "warning"),
+            ("literal_static_arithmetic", "warning"),
+            ("single_arm_match", "warning"),
+            ("if_repeated_condition", "warning"),
+            ("unused_classical_parameter", "warning"),
             ("double_negation", "error"),
         ]
     );

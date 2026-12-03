@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in qlinties diagnostics for repeated Bit conditions, literal static natural arithmetic, single-arm ordinary matches, and unused classical parameters.
+
 ## qlirgo 0.2.6 — 2026-12-03
 
 - Make the standard layout the default in qlifmt and qlirgo fmt. Select `--style=legacy` to retain the previous layout.

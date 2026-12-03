@@ -1,5 +1,6 @@
 //! Advisory linting of the same frozen sources accepted by the ordinary checker.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -19,11 +20,12 @@ use super::adapter;
 use super::policy::{CapturedPolicy, Policy, ScopeReporting};
 use super::rules::{
     self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_IDENTITY, BIT_XOR_ONE, DOUBLE_INVERSE,
-    DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED,
-    LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_MATCH_SCRUTINEE,
-    LITERAL_STATIC_IF_CONDITION, MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS,
-    REDUNDANT_REPEAT_ONE, REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, UNIT_ARG,
-    UNUSED_IMPORT,
+    DOUBLE_NEGATION, EQ_OP, IF_NOT_ELSE, IF_REPEATED_CONDITION, IF_SAME_THEN_ELSE, LET_AND_RETURN,
+    LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION,
+    LITERAL_MATCH_SCRUTINEE, LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION,
+    MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE,
+    REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH, UNIT_ARG,
+    UNUSED_CLASSICAL_PARAMETER, UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
@@ -454,7 +456,7 @@ fn lint_project(
             emit(
                 finding.rule,
                 finding.span,
-                finding.message.to_owned(),
+                finding.message.into_owned(),
                 finding.suggestion,
             );
         }
@@ -543,16 +545,16 @@ fn lint_diagnostic(
 struct Finding {
     rule: &'static Rule,
     span: Span,
-    message: &'static str,
+    message: Cow<'static, str>,
     suggestion: Option<&'static str>,
 }
 
 impl Finding {
-    fn new(rule: &'static Rule, span: Span, message: &'static str) -> Self {
+    fn new(rule: &'static Rule, span: Span, message: impl Into<Cow<'static, str>>) -> Self {
         Self {
             rule,
             span,
-            message,
+            message: message.into(),
             suggestion: None,
         }
     }
@@ -608,6 +610,43 @@ fn has_commutative_identity<T: Eq>(operands: [Option<T>; 2], identity: T) -> boo
     matches!(operands, [Some(value), None] | [None, Some(value)] if value == identity)
 }
 
+fn literal_static_arithmetic(natural: &Natural, left: i128, right: i128) -> Option<Finding> {
+    // Concrete Qleisli Naturals use unsigned 32-bit checked arithmetic.
+    let (left, right) = (u32::try_from(left).ok()?, u32::try_from(right).ok()?);
+    let value = match natural.kind {
+        NatKind::Add(..) => left.checked_add(right),
+        NatKind::Sub(..) => left.checked_sub(right),
+        NatKind::Mul(..) => left.checked_mul(right),
+        _ => return None,
+    }?;
+    Some(Finding::new(
+        &LITERAL_STATIC_ARITHMETIC,
+        natural.span,
+        format!("This static natural operation evaluates to {value}."),
+    ))
+}
+
+fn repeated_bit_condition(outer: &Ident, branch: &Block, established: bool) -> Option<Finding> {
+    if !branch.statements.is_empty() || branch.implicit_result {
+        return None;
+    }
+    let ExprKind::If { condition, .. } = &branch.result.kind else {
+        return None;
+    };
+    if !matches!(&condition.kind, ExprKind::Name(inner) if inner.text == outer.text) {
+        return None;
+    }
+    Some(Finding::new(
+        &IF_REPEATED_CONDITION,
+        condition.span,
+        if established {
+            "The enclosing branch already establishes this Bit as 1."
+        } else {
+            "The enclosing branch already establishes this Bit as 0."
+        },
+    ))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BindingKind {
     Static,
@@ -618,6 +657,7 @@ enum BindingKind {
 struct Visitor<'a> {
     names: BTreeSet<String>,
     active_binders: BTreeMap<&'a str, BindingKind>,
+    unused_parameters: BTreeMap<&'a str, Span>,
     binding_undo: Vec<(&'a str, Option<BindingKind>)>,
     qualified_calls: Vec<&'a Ident>,
     bare_observation_primitives: BTreeSet<&'static str>,
@@ -728,7 +768,7 @@ impl<'a> Visitor<'a> {
         Some(Finding {
             rule,
             span,
-            message,
+            message: message.into(),
             suggestion,
         })
     }
@@ -755,6 +795,8 @@ impl<'a> Visitor<'a> {
 
     fn name(&mut self, name: &Ident) {
         self.names.insert(name.text.clone());
+        // A reference or shadowing binder with this spelling can suppress the lint.
+        self.unused_parameters.remove(name.text.as_str());
     }
 
     fn binder(&mut self, name: &'a Ident, kind: BindingKind) {
@@ -843,6 +885,18 @@ impl<'a> Visitor<'a> {
             self.ty(domain);
         }
         self.ty(&decl.return_type);
+        if matches!(decl.body, FnBody::Basis(_) | FnBody::Quantum(_)) {
+            self.unused_parameters
+                .extend(decl.params.iter().filter_map(|parameter| {
+                    match (&parameter.pattern.kind, &parameter.ty.kind) {
+                        (
+                            PatternKind::Name(name),
+                            TypeKind::Bit | TypeKind::Bits(_) | TypeKind::Unit,
+                        ) if !name.text.starts_with('_') => Some((name.text.as_str(), name.span)),
+                        _ => None,
+                    }
+                }));
+        }
         match &decl.body {
             FnBody::Natural(natural) => self.natural(natural),
             FnBody::Meaning { function, .. } | FnBody::MeaningReference { function } => {
@@ -859,6 +913,15 @@ impl<'a> Visitor<'a> {
             FnBody::Basis(expression) => self.basis(expression),
             FnBody::Quantum(block) => self.block(block),
         }
+        self.findings
+            .extend(self.unused_parameters.values().map(|&span| {
+                Finding::new(
+                    &UNUSED_CLASSICAL_PARAMETER,
+                    span,
+                    "This classical parameter has no possible use in the function body.",
+                )
+            }));
+        self.unused_parameters.clear();
         self.restore_binders(checkpoint);
     }
 
@@ -906,6 +969,9 @@ impl<'a> Visitor<'a> {
                         natural.span,
                         "This static natural operation combines an expression with its identity literal.",
                     ));
+                } else if let [Some(left), Some(right)] = operands {
+                    self.findings
+                        .extend(literal_static_arithmetic(natural, left, right));
                 }
                 self.natural(left);
                 self.natural(right);
@@ -1038,12 +1104,18 @@ impl<'a> Visitor<'a> {
                 "This enum variant selects its matching arm directly.",
             ));
         }
-        if let [first, rest @ ..] = arms {
-            if !rest.is_empty()
-                && result(&first.body).is_some_and(|first| {
-                    rest.iter()
-                        .all(|arm| result(&arm.body).as_ref() == Some(&first))
-                })
+        match arms {
+            [_] if literal.is_none() => self.findings.push(Finding::new(
+                &SINGLE_ARM_MATCH,
+                span,
+                "The only arm handles every possible value of the selector.",
+            )),
+            [first, rest @ ..]
+                if !rest.is_empty()
+                    && result(&first.body).is_some_and(|first| {
+                        rest.iter()
+                            .all(|arm| result(&arm.body).as_ref() == Some(&first))
+                    }) =>
             {
                 self.findings.push(Finding::new(
                     &MATCH_SAME_ARMS,
@@ -1051,6 +1123,7 @@ impl<'a> Visitor<'a> {
                     "All arms of this match return the same simple result.",
                 ));
             }
+            _ => {}
         }
     }
 
@@ -1465,6 +1538,15 @@ impl<'a> Visitor<'a> {
                         "The conditional branches return the same simple result.",
                     ));
                 }
+                if let ExprKind::Name(name) = &condition.kind {
+                    if self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value) {
+                        self.findings.extend(
+                            repeated_bit_condition(name, then_branch, true)
+                                .into_iter()
+                                .chain(repeated_bit_condition(name, else_branch, false)),
+                        );
+                    }
+                }
                 self.expr(condition);
                 self.block(then_branch);
                 self.block(else_branch);
@@ -1791,7 +1873,11 @@ fn expressions(q: Q<Bit>) -> Q<Bit> {
         let syntax = qleisli::frontend::parser::parse_module(nonliteral).unwrap();
         let mut visitor = Visitor::default();
         visitor.decl(&syntax.decls[0]);
-        assert!(visitor.findings.is_empty());
+        let [finding] = visitor.findings.as_slice() else {
+            panic!("Expected only the literal arithmetic advisory");
+        };
+        assert_eq!(finding.rule.id, LITERAL_STATIC_ARITHMETIC.id);
+        assert_eq!(&nonliteral[finding.span.start..finding.span.end], "1 + 0");
     }
 
     #[test]
