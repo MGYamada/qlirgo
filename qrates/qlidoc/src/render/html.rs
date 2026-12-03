@@ -1,6 +1,10 @@
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{
+    BrokenLink, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html,
+};
 use qleisli::frontend::lexer::{TokenKind, lex};
 
 use crate::support::snapshot::Files;
@@ -10,8 +14,10 @@ use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
 
 const STYLESHEET: &str = "assets/qlidoc.css";
 const STYLES: &str = include_str!("style.css");
+const PROSE_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
 
 pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&StdIdentity>) {
+    let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let brand = if std.is_some() {
         "Qleisli std"
     } else {
@@ -50,7 +56,26 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
             )
             .unwrap();
             if let Some(summary) = module.docs.lines().find(|line| !line.trim().is_empty()) {
-                render_prose(&mut index, summary, Some(&module_url));
+                let module_parser = Parser::new_ext(&module.docs, PROSE_OPTIONS);
+                let references = module_parser.reference_definitions();
+                let parser = Parser::new_with_broken_link_callback(
+                    summary,
+                    PROSE_OPTIONS,
+                    Some(|link: BrokenLink<'_>| {
+                        references.get(&link.reference).map(|definition| {
+                            (
+                                definition.dest.clone(),
+                                definition.title.clone().unwrap_or(CowStr::Borrowed("")),
+                            )
+                        })
+                    }),
+                );
+                let links = ModuleLinks {
+                    stem: module.stem,
+                    module_stems: &module_stems,
+                    summary_url: Some(&module_url),
+                };
+                render_prose(&mut index, parser, &links);
             }
             index.push_str("</li>");
         }
@@ -63,7 +88,12 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
     output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec());
     for module in &document.modules {
         let path = module.path("html");
-        let content = module_page(document, module, std.is_some());
+        let links = ModuleLinks {
+            stem: module.stem,
+            module_stems: &module_stems,
+            summary_url: None,
+        };
+        let content = module_page(document, module, std.is_some(), &links);
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
@@ -143,10 +173,19 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
     page
 }
 
-fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) -> String {
+fn module_page(
+    document: &Document<'_>,
+    module: &Module<'_>,
+    show_source: bool,
+    links: &ModuleLinks<'_>,
+) -> String {
     let path = module.path("html");
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
-    render_prose(&mut page, &module.docs, None);
+    render_prose(
+        &mut page,
+        Parser::new_ext(&module.docs, PROSE_OPTIONS),
+        links,
+    );
     if module.no_implicit_prelude {
         page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
     }
@@ -198,7 +237,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
             }
         }
         page.push_str(&code_block(item.signature.trim_end()));
-        render_prose(&mut page, &item.docs, None);
+        render_prose(&mut page, Parser::new_ext(&item.docs, PROSE_OPTIONS), links);
         if let Declaration::Type {
             members,
             omitted_fields,
@@ -213,7 +252,11 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
                 )
                 .unwrap();
                 page.push_str(&code_block(member.signature));
-                render_prose(&mut page, &member.docs, None);
+                render_prose(
+                    &mut page,
+                    Parser::new_ext(&member.docs, PROSE_OPTIONS),
+                    links,
+                );
             }
             if *omitted_fields {
                 page.push_str(r#"<p class="metadata">Private fields are omitted.</p>"#);
@@ -224,11 +267,11 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
     page
 }
 
-fn render_prose(output: &mut String, source: &str, summary_module_url: Option<&str>) {
-    let parser = Parser::new_ext(
-        source,
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
-    );
+fn render_prose<'a>(
+    output: &mut String,
+    parser: impl Iterator<Item = Event<'a>>,
+    links: &ModuleLinks<'_>,
+) {
     let mut events = Vec::new();
     let mut code: Option<String> = None;
     for event in parser {
@@ -256,21 +299,9 @@ fn render_prose(output: &mut String, source: &str, summary_module_url: Option<&s
                 title,
                 id,
             }) => {
-                let dest_url = match summary_module_url {
-                    _ if !allowed_link(&dest_url) => "#".into(),
-                    Some(module_url) if !web_link(&dest_url) => {
-                        if dest_url.is_empty() || dest_url.starts_with(['#', '?']) {
-                            format!("{module_url}{dest_url}").into()
-                        } else {
-                            let (directory, _) = module_url.rsplit_once('/').expect("module URL");
-                            format!("{directory}/{dest_url}").into()
-                        }
-                    }
-                    _ => dest_url,
-                };
                 events.push(Event::Start(Tag::Link {
                     link_type,
-                    dest_url,
+                    dest_url: links.destination(dest_url),
                     title,
                     id,
                 }));
@@ -283,15 +314,100 @@ fn render_prose(output: &mut String, source: &str, summary_module_url: Option<&s
     html::push_html(output, events.into_iter());
 }
 
+struct ModuleLinks<'a> {
+    stem: &'a str,
+    module_stems: &'a BTreeSet<&'a str>,
+    summary_url: Option<&'a str>,
+}
+
+impl ModuleLinks<'_> {
+    fn destination<'a>(&self, mut url: CowStr<'a>) -> CowStr<'a> {
+        if !allowed_link(&url) {
+            return "#".into();
+        }
+        if web_link(&url) {
+            return url;
+        }
+        let split = url.find(['?', '#']).unwrap_or(url.len());
+        let (path, suffix) = url.split_at(split);
+        if let Some(markdown_stem) = path.strip_suffix(".md") {
+            if self.is_module_page(path) {
+                url = format!("{markdown_stem}.html{suffix}").into();
+            }
+        }
+        if let Some(module_url) = self.summary_url {
+            if url.is_empty() || url.starts_with(['#', '?']) {
+                return format!("{module_url}{url}").into();
+            }
+            let (directory, _) = module_url.rsplit_once('/').expect("module URL");
+            return format!("{directory}/{url}").into();
+        }
+        url
+    }
+
+    fn is_module_page(&self, path: &str) -> bool {
+        let mut components = vec![Cow::Borrowed("modules")];
+        if let Some((directory, _)) = self.stem.rsplit_once('/') {
+            components.extend(directory.split('/').map(Cow::Borrowed));
+        }
+        for part in path.split('/') {
+            let Some(part) = decode_path_segment(part) else {
+                return false;
+            };
+            match part.as_ref() {
+                "." => {}
+                ".." => {
+                    if components.pop().is_none() {
+                        return false;
+                    }
+                }
+                "" => return false,
+                _ => components.push(part),
+            }
+        }
+        let Some((root, tail)) = components.split_first() else {
+            return false;
+        };
+        *root == "modules"
+            && tail
+                .join("/")
+                .strip_suffix(".md")
+                .is_some_and(|stem| self.module_stems.contains(stem))
+    }
+}
+
+// The captured paths use file names rather than URL encoding. Decode within
+// each segment for the lookup and keep the author's URL spelling for output.
+fn decode_path_segment(part: &str) -> Option<Cow<'_, str>> {
+    if !part.contains('%') {
+        return Some(Cow::Borrowed(part));
+    }
+    let mut bytes = Vec::with_capacity(part.len());
+    let mut remaining = part.as_bytes();
+    while let Some((&byte, rest)) = remaining.split_first() {
+        remaining = rest;
+        if byte == b'%' {
+            let [high, low, tail @ ..] = rest else {
+                return None;
+            };
+            let byte = (char::from(*high).to_digit(16)? << 4) | char::from(*low).to_digit(16)?;
+            bytes.push(byte as u8);
+            remaining = tail;
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let decoded = String::from_utf8(bytes).ok()?;
+    (!decoded.contains(['/', '\\', '\0'])).then_some(Cow::Owned(decoded))
+}
+
 fn allowed_link(url: &str) -> bool {
-    if url.starts_with('/')
-        || url.contains('\\')
-        || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
-    {
+    if url.starts_with('/') || url.contains('\\') || url.chars().any(char::is_control) {
         return false;
     }
     let first = url.split(['/', '?', '#']).next().unwrap_or_default();
-    !first.contains(':') || web_link(url)
+    // The HTML writer percent-encodes spaces in relative paths.
+    !first.contains(':') || (web_link(url) && !url.chars().any(char::is_whitespace))
 }
 
 fn web_link(url: &str) -> bool {

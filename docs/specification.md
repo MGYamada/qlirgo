@@ -499,7 +499,8 @@ be formatted independently of type or ownership checking.
   exit status. Invalid syntax uses the compiler diagnostic `parse`.
   Invalid settings use `invalid_format_config`.
 - `--files-with-diff` (or `-l`) previews changed paths in sorted order.
-  Combining it with `--check` keeps the check exit status. `--color=auto`
+  Combining it with `--check` keeps the check exit status. Combining it with
+  `--emit=diff` is a usage error. `--color=auto`
   colors a human check diff only on a terminal. `always` and `never`
   override it. Unified patches contain no terminal color codes.
   `--verbose` (or `-v`) reports the source count on stderr. `--quiet`
@@ -655,7 +656,12 @@ listings are part of `--stdlib` output. HTML syntax colors distinguish
 `qif`, `qfor`, and `qmatch` from `if`, contextual `for`, and `match` in
 bundled source and in `qli` code fences. The local stylesheet supports light and
 dark system settings and keeps long code lines scrollable on narrow displays.
-Relative links in HTML index summaries resolve from their module pages.
+Relative links in HTML index summaries resolve from their module pages,
+including reference-style links defined later in the module comment. In both
+HTML modes, a relative `.md` link to a generated module is redirected to its
+`.html` page. The link retains its query and fragment, so a link such as
+`peer.md#decl-identity` can use the generated HTML declaration anchor.
+Other relative Markdown links and external URLs retain their destinations.
 
 Managed documentation sizes its child stdout budget from the captured source
 paths and the requested formats. It validates the complete inventory and
