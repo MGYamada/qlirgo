@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, require, sha256
+from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, require, sha256, verify_editor_format
 
 
 BASELINE_VERSION = "0.2.3"
@@ -133,7 +133,37 @@ def candidate_buffer_observations(binary, root, environment):
     return observations
 
 
-def compare(baseline, candidate, rustfmt):
+def nightly_range_observations(binary, root, environment):
+    def run(*arguments):
+        output = subprocess.run([str(binary), *arguments], cwd=root, env=environment,
+                                capture_output=True, timeout=60)
+        require(output.returncode == 0 and not output.stderr,
+                f"Unexpected nightly rustfmt result: {arguments} {output.stderr!r}")
+        return output.stdout
+
+    version = run("--version").decode("utf-8").strip()
+    require("nightly" in version, f"Expected nightly rustfmt, got {version}")
+    source = (b"fn before(b:bool)->bool{b}\r\n"
+              b"fn selected(b:bool)->bool{\r\nb}\r\n"
+              b"fn after(b:bool)->bool{b}\r\n")
+    path = root / "range.rs"
+    path.write_bytes(source)
+    observations = []
+    for first, last in ((3, 3), (2, 3)):
+        selection = json.dumps([{"file": str(path), "range": [first, last]}])
+        options = ("--quiet", "--edition", "2024", "--style-edition", "2024",
+                   "--unstable-features", "--file-lines", selection)
+        changes = json.loads(run(*options, "--emit", "json", str(path)))
+        formatted = run(*options, "--emit", "stdout", str(path))
+        require(isinstance(changes, list) and path.read_bytes() == source,
+                "Rustfmt returned an invalid preview or changed its input file")
+        observations.append({"requested": [first, last], "json": changes,
+                             "formatted": formatted.decode("utf-8"), "formatted_sha256": sha256(formatted)})
+    return {"version": version, "executable_sha256": sha256(binary.read_bytes()),
+            "source": source.decode("utf-8"), "source_sha256": sha256(source), "observations": observations}
+
+
+def compare(baseline, candidate, rustfmt, nightly=None):
     with tempfile.TemporaryDirectory(prefix="qlifmt-comparison-") as directory:
         root = Path(directory).resolve()
         environment = dict(os.environ, QLEISLI_KERNEL=str(root / "absent-kernel"))
@@ -151,6 +181,9 @@ def compare(baseline, candidate, rustfmt):
                 evidence["default_behavior"].append(dict(case=case, entry_point=name, observations=updated))
         evidence["rustfmt"] = rustfmt_observations(rustfmt, root, environment)
         evidence["candidate_buffers"] = candidate_buffer_observations(candidate / "qlifmt", root, environment)
+        evidence["candidate_editor"] = verify_editor_format(candidate / "qlifmt", environment, candidate_tools["qlifmt"])
+        if nightly is not None:
+            evidence["nightly_ranges"] = nightly_range_observations(nightly, root, environment)
     return evidence
 
 
@@ -159,10 +192,12 @@ def main():
     parser.add_argument("--baseline-bin-dir", required=True, type=Path)
     parser.add_argument("--candidate-bin-dir", required=True, type=Path)
     parser.add_argument("--rustfmt", required=True, type=Path)
+    parser.add_argument("--nightly-rustfmt", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     evidence = compare(args.baseline_bin_dir.resolve(strict=True), args.candidate_bin_dir.resolve(strict=True),
-                       args.rustfmt.resolve(strict=True))
+                       args.rustfmt.resolve(strict=True),
+                       args.nightly_rustfmt.resolve(strict=True) if args.nightly_rustfmt else None)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(evidence, stream, indent=2, sort_keys=True)
         stream.write("\n")

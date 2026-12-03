@@ -37,7 +37,7 @@ pub(super) enum Request {
         input: SourceSelection,
         executable: Option<PathBuf>,
         lint_config: Option<PathBuf>,
-        report_unmatched_scopes: bool,
+        scope_reporting: crate::qlinties_engine::policy::ScopeReporting,
         deny_warnings: bool,
     },
     Format {

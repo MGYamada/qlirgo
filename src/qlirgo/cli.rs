@@ -4,11 +4,12 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::qlifmt_engine::{FormatStyle, style_argument};
+use crate::qlinties_engine::policy::ScopeReporting;
 use crate::report::{Diagnostic, path_argument};
 
 use super::request::{QrateOperation, Request, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -17,7 +18,7 @@ struct Options {
     source: Option<PathBuf>,
     qlinties: Option<PathBuf>,
     lint_config: Option<PathBuf>,
-    report_unmatched_scopes: bool,
+    scope_reporting: ScopeReporting,
     qlifmt: Option<PathBuf>,
     style: Option<FormatStyle>,
     qlidoc: Option<PathBuf>,
@@ -93,13 +94,15 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(usage("--document-private-items may only be supplied once."));
             }
             options.document_private_items = true;
-        } else if arg == "--report-unmatched-scopes" {
-            if options.report_unmatched_scopes {
-                return Err(usage(
-                    "--report-unmatched-scopes may only be supplied once.",
-                ));
+        } else if matches!(arg, "--report-unmatched-scopes" | "--deny-unmatched-scopes") {
+            if options.scope_reporting != ScopeReporting::Ignore {
+                return Err(usage("Select one unmatched-scope option only once."));
             }
-            options.report_unmatched_scopes = true;
+            options.scope_reporting = if arg == "--deny-unmatched-scopes" {
+                ScopeReporting::Deny
+            } else {
+                ScopeReporting::Report
+            };
         } else if arg == "--deny-warnings" {
             if options.deny_warnings {
                 return Err(usage("--deny-warnings may only be supplied once."));
@@ -138,15 +141,18 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     if options.command != "lint"
         && (options.qlinties.is_some()
             || options.lint_config.is_some()
-            || options.report_unmatched_scopes
+            || options.scope_reporting != ScopeReporting::Ignore
             || options.deny_warnings)
     {
         return Err(usage(
-            "--qlinties, --lint-config, --report-unmatched-scopes, and --deny-warnings apply only to lint.",
+            "--qlinties, --lint-config, --report-unmatched-scopes, --deny-unmatched-scopes, and --deny-warnings apply only to lint.",
         ));
     }
-    if options.report_unmatched_scopes && options.lint_config.is_none() {
-        return Err(usage("--report-unmatched-scopes requires --lint-config."));
+    if options.scope_reporting != ScopeReporting::Ignore && options.lint_config.is_none() {
+        return Err(usage(format!(
+            "{} requires --lint-config.",
+            options.scope_reporting.flag()
+        )));
     }
     if options.command != "fmt"
         && (options.qlifmt.is_some() || options.style.is_some() || options.check)
@@ -182,7 +188,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             input,
             executable: options.qlinties,
             lint_config: options.lint_config,
-            report_unmatched_scopes: options.report_unmatched_scopes,
+            scope_reporting: options.scope_reporting,
             deny_warnings: options.deny_warnings,
         },
         "fmt" => Request::Format {

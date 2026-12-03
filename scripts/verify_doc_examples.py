@@ -57,7 +57,7 @@ def annotation(line, document, number):
 
 def closes_fence(line, opening):
     delimiter = FENCE.match(line.rstrip("\r\n"))
-    return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip()
+    return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip(" \t")
 
 
 def examples_from(document, content):

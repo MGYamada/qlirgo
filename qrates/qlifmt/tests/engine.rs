@@ -86,6 +86,26 @@ fn standard_style_lays_out_members_arms_and_grouped_imports() {
 }
 
 #[test]
+fn static_comparisons_do_not_change_type_delimiter_indentation() {
+    let source = concat!(
+        "/// Check sizes.\n",
+        "fn f[const n:Nat](b:Bit)->Bit requires n > 0 {",
+        "if static n /* bound */ < 2 {b}else{not b}}\n",
+        "fn g(q:Q<Bits<2>>)->Q<Bits<2>>{q}\n",
+    );
+    let original = files(source);
+    for style in [FormatStyle::Legacy, FormatStyle::Standard] {
+        let formatted = format_files_with_style(&original, style).unwrap();
+        let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+        assert!(text.contains("requires n > 0 {\n    if static n\n"), "{text}");
+        assert!(text.contains("    /* bound */\n    < 2 {\n        b\n"), "{text}");
+        assert!(text.contains("}\nfn g(q: Q<Bits<2>>) -> Q<Bits<2>> {\n    q\n}"), "{text}");
+        validate_formatted(&original, &formatted).unwrap();
+        assert_eq!(format_files_with_style(&formatted, style).unwrap(), formatted);
+    }
+}
+
+#[test]
 fn standard_style_starts_full_width_imports_on_a_new_line_after_declarations() {
     for (declaration, prefix) in [
         ("struct R{field:Bit}", "use std::gate::{"),
@@ -205,6 +225,321 @@ fn buffer_failures_emit_no_candidate_and_empty_buffers_succeed() {
     assert!(empty.stdout.is_empty());
     assert!(empty.stderr.is_empty());
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn editor_range_expands_to_documented_item_and_replays_against_utf8_crlf() {
+    let root = root(&[]);
+    let prefix = "fn before(x:Bit)->Bit{x}\r\n";
+    let suffix = "fn after(x:Bit)->Bit{x}\n";
+    let source = format!("{prefix}/// 雪😀\r\nfn selected(x:Bit)->Bit{{\r\nx\r\n}}\r\n{suffix}");
+    let expected = format!(
+        "{prefix}/// 雪😀\r\nfn selected(x: Bit) -> Bit {{\r\n    x\r\n}}\r\n{suffix}"
+    );
+    let source_id = |source: &str| {
+        digest_files("qleisli.source.v1", &Files::from([("stdin.qli".into(), source.as_bytes().to_vec())]))
+    };
+    let captured_id = source_id(&source);
+    let output = buffer(
+        root.path(),
+        source.as_bytes(),
+        &["--style=standard", "--line-range", "4:4", "--edits", "--expect-source-id", &captured_id, "--format=json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    assert_eq!(envelope.command, "fmt-buffer");
+    assert_eq!(result["source_id"], captured_id);
+    assert_eq!(result["formatted_source_id"], source_id(&expected));
+    assert_eq!(result["formatted"], expected);
+    assert_eq!(result["line_range"], serde_json::json!({"requested":{"start":4,"end":4},"expanded":{"start":2,"end":5}}));
+    let [edit] = result["edits"].as_array().unwrap().as_slice() else {
+        panic!("expected one replacement: {:?}", result["edits"]);
+    };
+    let start = edit["start"].as_u64().unwrap() as usize;
+    let end = edit["end"].as_u64().unwrap() as usize;
+    assert!(start >= prefix.len() && end <= source.len() - suffix.len());
+    for boundary in [start, end] {
+        assert!(source.is_char_boundary(boundary));
+        assert_ne!(source.as_bytes().get(boundary.saturating_sub(1)..boundary + 1), Some(b"\r\n".as_slice()));
+    }
+    let mut replayed = source.clone();
+    replayed.replace_range(start..end, edit["replacement"].as_str().unwrap());
+    assert_eq!(replayed, expected);
+
+    let stale = buffer(
+        root.path(), expected.as_bytes(),
+        &["--line-range=4:4", "--edits", "--expect-source-id", &captured_id, "--format=json"],
+    );
+    assert_eq!(stale.status.code(), Some(1));
+    let envelope: Envelope = serde_json::from_slice(&stale.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "source_changed");
+    assert_eq!(result["source_id"], source_id(&expected));
+    assert!(result["edits"].is_null());
+    assert!(result["formatted_source_id"].is_null());
+    assert!(result["formatted"].is_null());
+
+    let raw = buffer(root.path(), source.as_bytes(), &["--line-range=4:4"]);
+    assert!(raw.status.success(), "{raw:?}");
+    assert_eq!(raw.stdout, expected.as_bytes());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn editor_range_keeps_layout_endings_stable_after_removing_leading_whitespace() {
+    let root = root(&[]);
+    let arguments = ["--line-range=1:4", "--edits", "--format=json"];
+    for (layout, comment_ending) in [("\n", "\r\n"), ("\r\n", "\n")] {
+        let comment = format!("/* first{comment_ending}second */");
+        let source = format!("{layout}{comment}{layout}fn f(b:Bit)->Bit{{b}}{layout}");
+        let expected =
+            format!("{comment}{layout}fn f(b: Bit) -> Bit {{{layout}    b{layout}}}{layout}");
+
+        let first = buffer(root.path(), source.as_bytes(), &arguments);
+        assert!(first.status.success(), "{first:?}");
+        let result = serde_json::from_slice::<Envelope>(&first.stdout)
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(result["formatted"], expected);
+        assert!(!result["edits"].as_array().unwrap().is_empty());
+
+        let second = buffer(root.path(), expected.as_bytes(), &arguments);
+        assert!(second.status.success(), "{second:?}");
+        let result = serde_json::from_slice::<Envelope>(&second.stdout)
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(result["formatted"], expected);
+        assert_eq!(result["edits"], serde_json::json!([]));
+        assert_eq!(format_files(&files(&expected)).unwrap(), files(&expected));
+    }
+}
+
+#[test]
+fn editor_range_merges_items_sharing_lines_and_check_keeps_the_candidate() {
+    let root = root(&[]);
+    let source = "use std::gate::{x,\nz};fn f(b:Bit)->Bit{\nb}\nfn untouched(b:Bit)->Bit{b}";
+    let expected = "use std::gate::{x, z};\nfn f(b: Bit) -> Bit {\n    b\n}\nfn untouched(b:Bit)->Bit{b}";
+    let output = buffer(
+        root.path(), source.as_bytes(),
+        &["--line-range=3:3", "--style=standard", "--edits", "--check", "--format=json"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "formatting_required");
+    let result = envelope.result.unwrap();
+    assert_eq!(result["formatted"], expected);
+    assert_eq!(result["line_range"]["expanded"], serde_json::json!({"start":1,"end":3}));
+    assert!(!result["edits"].as_array().unwrap().is_empty());
+    assert_eq!(result["updated_files"], serde_json::json!([]));
+
+    let stable = buffer(
+        root.path(), expected.as_bytes(), &["--line-range=3:3", "--style=standard", "--edits", "--check", "--format=json"],
+    );
+    assert!(stable.status.success(), "{stable:?}");
+    let envelope: Envelope = serde_json::from_slice(&stable.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    assert_eq!(result["formatted"], expected);
+    assert_eq!(result["edits"], serde_json::json!([]));
+}
+
+#[test]
+fn editor_replacement_covers_an_entire_crlf_pair() {
+    let root = root(&[]);
+    let source = "// outside\n// inside\r\n";
+    let output = buffer(
+        root.path(), source.as_bytes(), &["--line-range=2:2", "--edits", "--format=json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    assert_eq!(result["formatted"], "// outside\n// inside\n");
+    assert_eq!(
+        result["edits"],
+        serde_json::json!([{"start":source.len() - 2,"end":source.len(),"replacement":"\n"}])
+    );
+}
+
+#[test]
+fn file_editor_preview_and_stale_identity_keep_sources_unchanged() {
+    let source = "fn preserve(b:Bit)->Bit{b}\r\nfn selected(b:Bit)->Bit{b}\r\nfn outside(b:Bit)->Bit{b}\n";
+    let expected = "fn preserve(b:Bit)->Bit{b}\r\nfn selected(b: Bit) -> Bit {\r\n    b\r\n}\r\nfn outside(b:Bit)->Bit{b}\n";
+    let root = root(&[("module.qli", source)]);
+    let file = root.path().join("module.qli");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(&file)
+            .args(args)
+            .arg("--format=json")
+            .output()
+            .unwrap()
+    };
+    let preview = run(&["--line-range=2:2", "--edits"]);
+    assert!(preview.status.success(), "{preview:?}");
+    let envelope: Envelope = serde_json::from_slice(&preview.stdout).unwrap();
+    let report = envelope.result.unwrap();
+    assert_eq!(envelope.command, "fmt");
+    assert_eq!(report["updated_files"], serde_json::json!([]));
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    let source_id = report["source_id"].as_str().unwrap();
+
+    let changed = source.replace("preserve", "changed");
+    fs::write(&file, &changed).unwrap();
+    let rejected = run(&["--line-range=2:2", "--expect-source-id", source_id]);
+    assert_eq!(rejected.status.code(), Some(1));
+    let rejected: Envelope = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(rejected.diagnostics[0].id, "source_changed");
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+
+    fs::write(&file, source).unwrap();
+    let applied = run(&["--line-range=2:2", "--expect-source-id", source_id]);
+    assert!(applied.status.success(), "{applied:?}");
+    let applied: Envelope = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(applied.result.unwrap()["formatted_source_id"], report["formatted_source_id"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+}
+
+#[test]
+fn editor_range_usage_and_empty_source_are_explicit() {
+    let root = root(&[]);
+    for arguments in [
+        vec!["--line-range=0:1"],
+        vec!["--line-range=2:1"],
+        vec!["--line-range=+1:2"],
+        vec!["--line-range=1:2:3"],
+        vec!["--line-range=1:1", "--line-range", "1:1"],
+        vec!["--expect-source-id=invalid"],
+        vec!["--edits"],
+    ] {
+        assert_eq!(buffer(root.path(), b"", &arguments).status.code(), Some(2), "{arguments:?}");
+    }
+    let directory = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+        .arg(root.path())
+        .args(["--line-range=1:1", "--format=json"])
+        .output().unwrap();
+    assert_eq!(directory.status.code(), Some(2), "{directory:?}");
+
+    let empty = buffer(root.path(), b"", &["--line-range=1:1", "--edits", "--format=json"]);
+    assert!(empty.status.success(), "{empty:?}");
+    let result = serde_json::from_slice::<Envelope>(&empty.stdout).unwrap().result.unwrap();
+    assert_eq!(result["edits"], serde_json::json!([]));
+    assert_eq!(result["formatted"], "");
+    let off_end = buffer(root.path(), b"\r\n", &["--line-range=3:3", "--edits", "--format=json"]);
+    assert_eq!(off_end.status.code(), Some(1));
+    let envelope: Envelope = serde_json::from_slice(&off_end.stdout).unwrap();
+    assert_eq!(envelope.diagnostics[0].id, "invalid_line_range");
+    let result = envelope.result.unwrap();
+    assert!(result["line_range"]["expanded"].is_null());
+    assert!(result["edits"].is_null());
+}
+
+#[test]
+fn editor_range_checks_line_count_before_parsing_an_incomplete_buffer() {
+    let root = root(&[]);
+    for (range, diagnostic) in [
+        ("--line-range=2:2", "invalid_line_range"),
+        ("--line-range=1:1", "parse"),
+    ] {
+        let output = buffer(
+            root.path(),
+            b"fn incomplete(",
+            &[range, "--edits", "--format=json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(envelope.diagnostics[0].id, diagnostic);
+        let result = envelope.result.unwrap();
+        assert!(result["line_range"]["expanded"].is_null());
+        assert!(result["edits"].is_null());
+    }
+}
+
+#[test]
+fn directory_rejects_single_source_options_before_capture() {
+    let dir = root(&[]);
+    let oversized = dir.path().join("large.qli");
+    fs::write(&oversized, vec![b' '; FILE_BYTES as usize + 1]).unwrap();
+    let expected_id = format!("--expect-source-id=sha256:{}", "0".repeat(64));
+    for option in ["--line-range=1:1", "--edits", expected_id.as_str()] {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(dir.path())
+            .args([option, "--format=json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(envelope.diagnostics[0].id, "invalid_arguments");
+        assert!(envelope.result.is_none());
+    }
+}
+
+#[test]
+fn input_and_candidate_byte_limits_are_distinct_without_writes() {
+    let dir = root(&[("a.qli", SOURCE)]);
+    let source = format!("/*{}*/", "a".repeat(FILE_BYTES as usize - 4));
+    let path = dir.path().join("large.qli");
+    fs::write(&path, &source).unwrap();
+    let format_files = |input: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(input)
+            .args(["--style=standard", "--format=json"])
+            .output()
+            .unwrap()
+    };
+    let assert_limit = |output: Output, label, expected_id, bound| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        let diagnostic = &envelope.diagnostics[0];
+        assert_eq!(diagnostic.id, expected_id);
+        for value in [label, "1048577", "1048576", "per-file"] {
+            assert!(diagnostic.message.contains(value), "{diagnostic:?}");
+        }
+        assert_eq!(envelope.result.is_some(), bound);
+        if let Some(result) = envelope.result {
+            assert!(result["formatted_source_id"].is_null());
+            assert!(result["formatted"].is_null());
+            assert_eq!(result["updated_files"], serde_json::json!([]));
+        }
+    };
+    assert_limit(format_files(&path), "large.qli", "format_candidate_limit", true);
+    assert_limit(format_files(dir.path()), "large.qli", "format_candidate_limit", true);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    assert_eq!(fs::read_to_string(dir.path().join("a.qli")).unwrap(), SOURCE);
+
+    assert_limit(
+        buffer(dir.path(), source.as_bytes(), &["--style=standard", "--format=json"]),
+        "stdin.qli", "format_candidate_limit", true,
+    );
+    let raw = buffer(dir.path(), source.as_bytes(), &[]);
+    assert_eq!(raw.status.code(), Some(1));
+    assert!(raw.stdout.is_empty());
+
+    let oversized = source + "\n";
+    fs::write(&path, &oversized).unwrap();
+    assert_limit(format_files(&path), "large.qli", "limit", false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), oversized);
+    assert_limit(
+        buffer(dir.path(), oversized.as_bytes(), &["--format=json"]),
+        "stdin.qli", "limit", false,
+    );
+}
+
+#[test]
+fn aggregate_candidate_limit_is_distinct_from_the_file_limit() {
+    let original = (0..17).map(|i| (format!("{i:02}.qli"), Vec::new())).collect();
+    let oversized = (0..17)
+        .map(|i| (format!("{i:02}.qli"), vec![b' '; FILE_BYTES as usize]))
+        .collect();
+    let error = validate_formatted(&original, &oversized).unwrap_err();
+    assert_eq!(error.id, "format_candidate_limit");
+    assert!(error.message.contains("16 MiB aggregate"), "{error:?}");
+    assert!(error.message.contains("17825792"), "{error:?}");
+    let error = validate_formatted(&oversized, &oversized).unwrap_err();
+    assert_eq!(error.id, "limit");
+    assert!(error.message.contains("16 MiB aggregate"), "{error:?}");
 }
 
 #[test]
@@ -472,6 +807,11 @@ fn output_validation_accepts_preserved_line_endings_inside_comments() {
     );
     assert_eq!(formatted, files(&expected));
     validate_formatted(&original, &original).unwrap();
+
+    let comment_only = files("/* first\r\n   second */");
+    let expected = files("/* first\r\n   second */\n");
+    assert_eq!(format_files(&comment_only).unwrap(), expected);
+    validate_formatted(&comment_only, &expected).unwrap();
 }
 
 #[test]
@@ -529,6 +869,18 @@ fn diff_is_utf8_line_oriented_and_bounded() {
     let diff = diff(&original, &formatted);
     assert!(diff.len() <= 64 * 1024);
     assert!(diff.ends_with("... diff truncated ...\n"));
+}
+
+#[test]
+fn diff_realigns_repeated_unchanged_lines_after_an_insertion() {
+    let repeated = "// first\n// second\n".repeat(10_000);
+    let original = files(&format!("// old top\n{repeated}// old bottom\n"));
+    let formatted = files(&format!("// new top\n// inserted\n{repeated}// new bottom\n"));
+    let changes = diff(&original, &formatted);
+    assert!(changes.contains("+// new top\n+// inserted\n"), "{changes}");
+    assert!(changes.contains("+// new bottom\n"), "{changes}");
+    assert!(!changes.contains("// second"), "{changes}");
+    assert!(!changes.contains("truncated"), "{changes}");
 }
 
 #[test]

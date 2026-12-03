@@ -16,10 +16,26 @@ contains only the candidate. Use `--format=json` to also read the input identity
 effective style, and diagnostics under the label `stdin.qli`. Close stdin
 after supplying the buffer and use the completed candidate after exit 0.
 
+For editor integration, select an inclusive, one-based line range and
+request a JSON preview with UTF-8 byte offsets.
+
+```sh
+qlifmt - --style=standard --line-range=4:4 --edits --format=json < buffer.qli
+```
+
+The result records the requested and expanded lines in `line_range`.
+Expansion covers complete source items and attached documentation.
+`edits` contains the replacement slice when formatting is needed.
+Compare the current buffer with `source_id` before applying the replacement.
+Pass an expected identity with `--expect-source-id` to reject an outdated
+request. The same options accept a single .qli file. A file preview with
+`--edits` leaves the file untouched. See the [editor contract](../../../docs/specification.md#editor-selections-and-byte-edits).
+
 Both styles use four spaces and a target line width of 100 Unicode scalar
 characters. Long indivisible tokens and comments may exceed that target. All
-syntax token spellings, comment bodies and comment order are preserved. LF and
-CRLF are retained; files containing both retain their first line-ending style.
+syntax token spellings, comment bodies and comment order are preserved. The
+first newline in layout whitespace selects LF or CRLF for the formatted
+layout. If there is no layout newline, formatting uses LF.
 The default `legacy` style reproduces v0.2.3 layout. The opt-in `standard`
 style keeps short, uncommented grouped imports together and gives nominal
 members, record fields and coherent arms their own lines. Choose it for managed

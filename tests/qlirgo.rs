@@ -88,16 +88,9 @@ fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
             "settings":[{"kind":"rule","id":"double_negation","level":"allow"}]
         })
     };
-    fs::write(
-        &policy,
-        json!({"version":1, "scopes":[
-            scope("lib.qli", "quiet"),
-            scope("lib.qli", "typo"),
-            scope("library/lib.qli", "quiet")
-        ]})
-        .to_string(),
-    )
-    .unwrap();
+    let configured = |scopes| json!({"version":1, "scopes":scopes}).to_string();
+    let write_policy = |scopes| fs::write(&policy, configured(scopes)).unwrap();
+    let module = source.join("lib.qli");
     let options = [
         concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
         "--lint-config=lint.json", // The subprocess runs from the qrate directory.
@@ -121,6 +114,12 @@ fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
                 .output()
                 .unwrap()
         };
+        fs::write(&module, "fn quiet(b:Bit)->Bit{b}").unwrap();
+        write_policy(vec![
+            scope("lib.qli", "quiet"),
+            scope("lib.qli", "typo"),
+            scope("library/lib.qli", "quiet"),
+        ]);
         let ordinary = run(&["--format=json"]);
         assert!(ordinary.status.success(), "{ordinary:?}");
         let ordinary: Value = serde_json::from_slice(&ordinary.stdout).unwrap();
@@ -130,6 +129,54 @@ fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
         let reported: Value = serde_json::from_slice(&reported.stdout).unwrap();
         assert_eq!(reported["result"]["unmatched_scopes"], expected);
         assert_eq!(reported["diagnostics"], json!([]));
+
+        let strict = run(&[
+            "--deny-unmatched-scopes",
+            "--deny-warnings",
+            "--format=json",
+        ]);
+        assert_eq!(strict.status.code(), Some(1), "{strict:?}");
+        let strict: Value = serde_json::from_slice(&strict.stdout).unwrap();
+        assert_eq!(strict["result"]["unmatched_scopes"], expected);
+        assert_eq!(strict["result"]["qleisli_check"]["status"], "passed");
+        assert_eq!(strict["diagnostics"][0]["id"], "unmatched_lint_scopes");
+        if args[0] == "lint" {
+            assert_eq!(strict["result"]["steps"][2]["reason"], "unmatched_scopes");
+        }
+
+        write_policy(vec![scope("lib.qli", "quiet")]);
+        let matched = run(&["--deny-unmatched-scopes", "--format=json"]);
+        assert!(matched.status.success(), "{matched:?}");
+        let matched: Value = serde_json::from_slice(&matched.stdout).unwrap();
+        assert_eq!(matched["result"]["unmatched_scopes"], json!([]));
+        assert_eq!(matched["diagnostics"], json!([]));
+
+        fs::remove_file(&module).unwrap();
+        let empty = run(&["--deny-unmatched-scopes", "--format=json"]);
+        assert_eq!(empty.status.code(), Some(1), "{empty:?}");
+        let empty: Value = serde_json::from_slice(&empty.stdout).unwrap();
+        assert_eq!(
+            empty["result"]["qleisli_check"],
+            json!({"status":"not_run","reason":"no_sources"})
+        );
+        assert_eq!(
+            empty["result"]["unmatched_scopes"][0]["reason"],
+            "missing_module"
+        );
+
+        fs::write(&module, "fn incomplete(").unwrap();
+        let rejected = run(&["--deny-unmatched-scopes", "--format=json"]);
+        assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+        let rejected: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+        assert_eq!(rejected["diagnostics"][0]["category"], "compiler");
+        assert_eq!(rejected["result"]["qleisli_check"]["status"], "failed");
+        assert!(rejected["result"].get("unmatched_scopes").is_none());
+        assert_eq!(
+            run(&["--deny-unmatched-scopes", "--report-unmatched-scopes"])
+                .status
+                .code(),
+            Some(2)
+        );
     }
 }
 
@@ -322,7 +369,11 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         fn same(bit:Bit)->Bit{if bit {0} else {0}}\n\
         fn literal_if(bit:Bit)->Bit{if 1 {bit} else {not bit}}\n\
         fn identity_bit(bit:Bit)->Bit{bit and 1}\n\
-        static fn identity_nat[const n:Nat]()->Nat{n + 0}";
+        static fn identity_nat[const n:Nat]()->Nat{n + 0}\n\
+        fn constant_bit()->Bit{not 1}\n\
+        fn ann_bit(bit:Bit)->Bit{bit and 0}\n\
+        classical fn toggle_bit(bit:Bit)->Bit{bit xor 1}\n\
+        fn static_branch(bit:Bit)->Bit{if static 1 < 2 {bit} else {not bit}}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -387,6 +438,10 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("literal_if_condition", "warning"),
             ("bit_identity", "warning"),
             ("redundant_static_arithmetic", "warning"),
+            ("literal_bit_expression", "warning"),
+            ("bit_annihilator", "warning"),
+            ("bit_xor_one", "warning"),
+            ("literal_static_if_condition", "warning"),
             ("double_negation", "error"),
         ]
     );
@@ -428,7 +483,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         ],
     );
     assert_eq!(warning_denial.exit_code, 1, "{:?}", warning_denial.envelope);
-    assert_eq!(warning_denial.envelope.diagnostics.len(), 7);
+    assert_eq!(warning_denial.envelope.diagnostics.len(), diagnostics.len());
     assert!(
         warning_denial
             .envelope

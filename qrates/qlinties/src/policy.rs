@@ -145,6 +145,48 @@ pub struct Policy {
     modules: BTreeMap<String, ModuleSettings>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScopeReporting {
+    #[default]
+    Ignore,
+    Report,
+    Deny,
+}
+
+impl ScopeReporting {
+    pub(crate) fn flag(self) -> &'static str {
+        match self {
+            Self::Ignore => "",
+            Self::Report => "--report-unmatched-scopes",
+            Self::Deny => "--deny-unmatched-scopes",
+        }
+    }
+
+    pub(crate) fn record(
+        self,
+        policy: &Policy,
+        sources: &FrozenSources,
+        result: &mut serde_json::Value,
+    ) -> Result<Option<Diagnostic>, Diagnostic> {
+        if self == Self::Ignore {
+            return Ok(None);
+        }
+        let scopes = policy.unmatched_scopes(sources)?;
+        let denied = self == Self::Deny && !scopes.is_empty();
+        result["unmatched_scopes"] = serde_json::json!(scopes);
+        Ok(denied.then(|| {
+            Diagnostic::error(
+                "unmatched_lint_scopes",
+                "qlirgo",
+                format!(
+                    "{} lint policy scope(s) did not match a source module or function.",
+                    scopes.len()
+                ),
+            )
+        }))
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct UnmatchedScope<'a> {
     module: &'a str,
@@ -241,7 +283,7 @@ impl Policy {
     }
 
     /// Compare selectors with declarations in the same frozen sources used for linting.
-    pub(crate) fn unmatched_scopes(
+    fn unmatched_scopes(
         &self,
         sources: &FrozenSources,
     ) -> Result<Vec<UnmatchedScope<'_>>, Diagnostic> {

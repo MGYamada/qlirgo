@@ -39,6 +39,12 @@ class DocumentationExamples(unittest.TestCase):
             [("sample", "illustrative"), ("must-check", "syntax")],
         )
 
+    def test_nonbreaking_space_does_not_close_an_ordinary_fence(self):
+        hidden = EXAMPLE.replace('"id":"sample"', '"id":"hidden"')
+        text = "\n".join(("~~~~md", "~~~~\u00a0", hidden, "~~~~", EXAMPLE))
+        example, = examples_from("example.md", text.encode("utf-8"))
+        self.assertEqual(example.id, "sample")
+
     def test_longer_closing_fence_leaves_the_next_check_example_separate(self):
         check = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"check"').replace(

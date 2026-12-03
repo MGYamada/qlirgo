@@ -68,6 +68,17 @@ pub fn apply_captured_with_verifier(
 ) -> Result<Vec<String>, ApplyFailure> {
     root.verify().map_err(|error| failure(error, &[]))?;
     validate_formatted(original, formatted).map_err(|diagnostic| failure(diagnostic, &[]))?;
+    apply_prepared(root, original, formatted, verify)
+}
+
+/// Apply a candidate validated by this formatter invocation.
+pub(super) fn apply_prepared(
+    root: &InputDirectory,
+    original: &Files,
+    formatted: &Files,
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<Vec<String>, ApplyFailure> {
+    root.verify().map_err(|error| failure(error, &[]))?;
     if original.is_empty() {
         return Ok(Vec::new());
     }

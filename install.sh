@@ -139,7 +139,7 @@ main() {
         case "$version" in *-*) fail "Latest release must be formal; select a beta with --version." ;; esac
     fi
     case "$version" in
-        0.2.0|0.2.1|0.2.2|0.2.3|0.2.4) qleisli_version=0.3.0 ;;
+        0.2.0|0.2.1|0.2.2|0.2.3|0.2.4|0.2.5) qleisli_version=0.3.0 ;;
         0.2.0-beta) qleisli_version=0.3.0-beta ;;
         *) fail "Unsupported release v$version for this installer. Download install.sh from $repository/releases/tag/v$version and use the same --prefix to update." ;;
     esac
