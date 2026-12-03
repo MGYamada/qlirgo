@@ -4,6 +4,8 @@ use std::process::Command;
 
 use crate::report::Diagnostic;
 
+pub(super) const DEFAULT_STDOUT_LIMIT: usize = 4 * 1024 * 1024;
+
 #[derive(Debug)]
 pub(super) struct ToolOutput {
     pub(super) stdout: Vec<u8>,
@@ -20,14 +22,17 @@ impl ToolOutput {
     }
 }
 
-pub(super) fn bounded_output(command: &mut Command) -> Result<ToolOutput, Diagnostic> {
+pub(super) fn bounded_output(
+    command: &mut Command,
+    stdout_limit: usize,
+) -> Result<ToolOutput, Diagnostic> {
     #[cfg(unix)]
     {
-        unix::capture(command, std::time::Duration::from_secs(30))
+        unix::capture(command, std::time::Duration::from_secs(30), stdout_limit)
     }
     #[cfg(not(unix))]
     {
-        let _ = command;
+        let _ = (command, stdout_limit);
         Err(Diagnostic::error(
             "tool_execution",
             "tool",
@@ -130,6 +135,7 @@ mod unix {
     pub(super) fn capture(
         command: &mut Command,
         timeout: Duration,
+        stdout_limit: usize,
     ) -> Result<ToolOutput, Diagnostic> {
         command
             .process_group(0)
@@ -162,11 +168,7 @@ mod unix {
             threads: Vec::new(),
         };
         for (is_stdout, stream, limit) in [
-            (
-                true,
-                Box::new(stdout) as Box<dyn Read + Send>,
-                4 * 1024 * 1024,
-            ),
+            (true, Box::new(stdout) as Box<dyn Read + Send>, stdout_limit),
             (false, Box::new(stderr) as Box<dyn Read + Send>, 64 * 1024),
         ] {
             let sender = sender.clone();
@@ -257,7 +259,8 @@ mod unix {
             let mut command = Command::new("sh");
             command.arg(&script).arg(&pid_path);
             let started = Instant::now();
-            let error = capture(&mut command, Duration::from_secs(2)).unwrap_err();
+            let error =
+                capture(&mut command, Duration::from_secs(2), DEFAULT_STDOUT_LIMIT).unwrap_err();
             assert_eq!(error.id, expected_id, "{}", error.message);
             assert!(started.elapsed() < Duration::from_secs(5));
             let pid = fs::read_to_string(pid_path).unwrap();
@@ -308,7 +311,8 @@ mod unix {
         fn normal_tool_stdout_and_exit_status_are_preserved() {
             let mut command = Command::new("sh");
             command.args(["-c", "printf response; exit 1"]);
-            let output = capture(&mut command, Duration::from_secs(2)).unwrap();
+            let output =
+                capture(&mut command, Duration::from_secs(2), DEFAULT_STDOUT_LIMIT).unwrap();
             assert_eq!(output.stdout, b"response");
             assert_eq!(output.status, 1);
             output.accept();

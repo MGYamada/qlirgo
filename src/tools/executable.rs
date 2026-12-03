@@ -283,7 +283,11 @@ mod tests {
         fs::rename(&original, root.path().join("A")).unwrap();
         fs::write(&original, "#!/bin/sh\nprintf 'B'\n").unwrap();
         fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
-        let output = crate::tools::process::bounded_output(&mut command).unwrap();
+        let output = crate::tools::process::bounded_output(
+            &mut command,
+            crate::tools::process::DEFAULT_STDOUT_LIMIT,
+        )
+        .unwrap();
         fs::remove_file(&original).unwrap();
         fs::rename(root.path().join("A"), &original).unwrap();
         tool.verify().unwrap();
@@ -322,7 +326,11 @@ mod tests {
         fs::rename(&tool.path, stage.join("A")).unwrap();
         fs::write(&tool.path, "#!/bin/sh\nprintf 'B'\n").unwrap();
         fs::set_permissions(&tool.path, fs::Permissions::from_mode(0o500)).unwrap();
-        let output = crate::tools::process::bounded_output(&mut command).unwrap();
+        let output = crate::tools::process::bounded_output(
+            &mut command,
+            crate::tools::process::DEFAULT_STDOUT_LIMIT,
+        )
+        .unwrap();
         fs::remove_file(&tool.path).unwrap();
         fs::rename(stage.join("A"), &tool.path).unwrap();
         tool.stage

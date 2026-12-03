@@ -57,7 +57,9 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
     }
     let path = module.path("md");
     for item in &module.items {
-        writeln!(page, "<a id=\"{}\"></a>\n", html::escaped(&item.anchor)).unwrap();
+        if show_source {
+            writeln!(page, "<a id=\"{}\"></a>\n", html::escaped(&item.anchor)).unwrap();
+        }
         writeln!(
             page,
             "## {} ({})\n",
@@ -70,11 +72,11 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
             let location = format!("L{}", item.line);
             let link = relative_link(&path, &source_path, Some(&location));
             writeln!(page, "[Source, line {}]({link})\n", item.line).unwrap();
-        }
-        if let Declaration::Reexport(target) = &item.declaration {
-            if let Some((module, target_item)) = document.resolve(target) {
-                let link = relative_link(&path, &module.path("md"), Some(&target_item.anchor));
-                writeln!(page, "[Declaration: {}]({link})\n", markdown_text(target)).unwrap();
+            if let Declaration::Reexport(target) = &item.declaration {
+                if let Some((module, target_item)) = document.resolve(target) {
+                    let link = relative_link(&path, &module.path("md"), Some(&target_item.anchor));
+                    writeln!(page, "[Declaration: {}]({link})\n", markdown_text(target)).unwrap();
+                }
             }
         }
         render_source(&mut page, &item.signature);

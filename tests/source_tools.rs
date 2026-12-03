@@ -360,6 +360,42 @@ fn managed_documentation_validates_and_publishes_the_selected_formats() {
 }
 
 #[test]
+fn managed_documentation_publishes_both_formats_for_a_large_qrate() {
+    let root = qrate();
+    let nested = ["a", "b", "c", "d"]
+        .map(|component| component.repeat(180))
+        .join("/");
+    let directory = root.path().join("src").join(&nested);
+    fs::create_dir_all(&directory).unwrap();
+    for index in 0..2_650 {
+        fs::write(
+            directory.join(format!("module{index:04}.qli")),
+            "//! Module documentation.\n",
+        )
+        .unwrap();
+    }
+
+    let report = run(root.path(), "doc", &["--output-format=both".into()]);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let result = result(&report);
+    assert_eq!(result["source_count"], 2_651);
+    assert_eq!(result["output_format"], "both");
+    let files = result["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2 * 2_651 + 3);
+    assert!(serde_json::to_vec(files).unwrap().len() > 4 * 1024 * 1024);
+    let output = root.path().join(result["artifact_path"].as_str().unwrap());
+    for extension in ["md", "html"] {
+        assert!(output.join(format!("index.{extension}")).is_file());
+        let label = format!("modules/{nested}/module2649.{extension}");
+        let published = files.iter().find(|file| file["path"] == label).unwrap();
+        assert_eq!(
+            digest_path(&output.join(label)).unwrap(),
+            published["sha256"]
+        );
+    }
+}
+
+#[test]
 fn failed_document_output_creation_has_no_artifact_path() {
     let root = qrate();
     // An ordinary file cannot serve as the publication parent.

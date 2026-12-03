@@ -31,6 +31,74 @@ fn command_args(input: &Path, output: &Path) -> Vec<OsString> {
 }
 
 #[test]
+fn default_markdown_matches_v026_bytes() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir_all(input.join("nested")).unwrap();
+    fs::write(
+        input.join("facade.qli"),
+        r#"//! Facade.
+#![no_implicit_prelude]
+/// An alias for the gate.
+pub use nested::core::id;
+/// Public label.
+pub enum Label {
+    /// First variant.
+    First,
+}
+pub struct Pair {
+    /// Public field.
+    pub exposed: Bit,
+    /// Private field.
+    hidden: Bit,
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        input.join("nested/core.qli"),
+        "//! Definitions.\npub unitary fn id(q: Q<Bit>) -> Q<Bit> { q }\nunitary fn hidden(q: Q<Bit>) -> Q<Bit> { q }\n",
+    )
+    .unwrap();
+    // File digests captured from the v0.2.6 executable for these same inputs.
+    for (visibility, facade, core) in [
+        (
+            "public",
+            "cac4d487c0c89d395ef1ea33e153220bdb2914322ca38cee87b01d5417cff2bf",
+            "09afe172c273bcd9b35f92c36761b9f15147476139c759c0014f55ac4a086726",
+        ),
+        (
+            "all",
+            "358931d8fa715b2438df4510090cfc0eedd0d947a8d009ab8414efecb6ccad33",
+            "6a910219971fd97cd978bcb08f4c33340bd54b42ba4372422c4fa0611b123ad7",
+        ),
+    ] {
+        let output = root.join(visibility);
+        let mut args = command_args(&input, &output);
+        if visibility == "all" {
+            args.push("--document-private-items".into());
+        }
+        let report = run(&args);
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+        let result = report.envelope.result.unwrap();
+        assert!(result.get("output_format").is_none());
+        assert_eq!(result["files"].as_array().unwrap().len(), 3);
+        for (path, sha256) in [
+            (
+                "index.md",
+                "b87f354b6004dc51ef1696b758911628cc518c3e337b72fef857fca2b63b907c",
+            ),
+            ("modules/facade.md", facade),
+            ("modules/nested/core.md", core),
+        ] {
+            assert_eq!(digest_path(&output.join(path)).unwrap(), format!("sha256:{sha256}"), "{path}");
+        }
+        args.push("--output-format=markdown".into());
+        assert_eq!(run(&args).exit_code, 0);
+    }
+}
+
+#[test]
 fn linked_stdlib_produces_matching_markdown_and_html_references() {
     let (_temp, root) = canonical_temp();
     let output = root.join("api");
@@ -158,6 +226,32 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!html.contains("<script>") && !html.contains("javascript:"));
     assert!(html.contains("href=\"guide.html\""));
+}
+
+#[test]
+fn html_index_preserves_relative_links_from_module_summaries() {
+    let input = sources(
+        "nested path/雪.qli",
+        r#"//! See [identity](#decl-identity), [peer](peer.html#decl-other), [parent](../parent.html), [query](?view=api#decl-identity), [this page](), and [reference](https://example.com/).
+pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
+"#,
+    );
+    let rendered = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    let index = page(&rendered, "index.html");
+    let module = page(&rendered, "modules/nested path/雪.html");
+    for (original, rebased) in [
+        ("#decl-identity", "modules/nested%20path/%E9%9B%AA.html#decl-identity"),
+        ("peer.html#decl-other", "modules/nested%20path/peer.html#decl-other"),
+        ("../parent.html", "modules/nested%20path/../parent.html"),
+        ("?view=api#decl-identity", "modules/nested%20path/%E9%9B%AA.html?view=api#decl-identity"),
+        ("", "modules/nested%20path/%E9%9B%AA.html"),
+        ("https://example.com/", "https://example.com/"),
+    ] {
+        assert!(index.contains(&format!(r#"href="{rebased}""#)), "{rebased}");
+        assert!(module.contains(&format!(r#"href="{original}""#)), "{original}");
+    }
+    assert!(module.contains(r#"id="decl-identity""#));
+    assert!(!index.contains(r##"href="#decl-identity""##));
 }
 
 #[test]

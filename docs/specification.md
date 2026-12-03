@@ -642,10 +642,11 @@ Markdown remains the default. Select `--output-format=html` or
 `--output-format=both` using either equality or space-separated syntax. Each
 format writes an index and `modules/<relative-source-path-without-.qli>` pages
 with the corresponding `.md` or `.html` extension. HTML also writes
-`assets/qlidoc.css`. The output leaf is `public` for public declarations or
-`all` when private declarations are requested. HTML adds the suffix `-html`
-and dual output adds `-both`. Bundled std output prefixes the leaf with
-`stdlib-`.
+`assets/qlidoc.css`. Markdown for ordinary source roots retains the v0.2.6
+output bytes for the same sources and visibility. The output leaf is `public`
+for public declarations or `all` when private declarations are requested. HTML
+adds the suffix `-html` and dual output adds `-both`. Bundled std output prefixes
+the leaf with `stdlib-`.
 
 The standard library reference uses the modules from the linked Qleisli 0.3.0
 bundle. Prelude reexports link to their declarations, and declarations link to
@@ -654,6 +655,11 @@ listings are part of `--stdlib` output. HTML syntax colors distinguish
 `qif`, `qfor`, and `qmatch` from `if`, contextual `for`, and `match` in
 bundled source and in `qli` code fences. The local stylesheet supports light and
 dark system settings and keeps long code lines scrollable on narrow displays.
+Relative links in HTML index summaries resolve from their module pages.
+
+Managed documentation sizes its child stdout budget from the captured source
+paths and the requested formats. It validates the complete inventory and
+rendered bytes before publication.
 
 Nominal type pages render the original type header followed by member signatures and attached comments in written member order. Enum variants follow their type's visibility; private record fields and their comments require --document-private-items. Public output explicitly notes omitted private fields. Empty types still appear as declarations. These are source excerpts, not a complete constructor interface or a checked privacy/type contract. Function bodies, including ordinary `match` and coherent `qmatch`, remain outside the generated signatures. Formatting preserves nominal type/member documentation attachments and exact arm order as well as tokens and comments; it does not canonicalize labels or field order.
 

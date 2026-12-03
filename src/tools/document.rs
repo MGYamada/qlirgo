@@ -11,6 +11,8 @@ use crate::qlidoc_engine::{self, OutputFormat};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
+use super::Invocation;
+use super::process::DEFAULT_STDOUT_LIMIT;
 use super::response::{Step, Tool, redact, syntax_response, transport, valid_digest};
 
 #[derive(Deserialize, Serialize)]
@@ -38,6 +40,24 @@ pub(crate) struct DocumentPlan {
     report: Report,
     files: Option<Files>,
     tool_digest: String,
+}
+
+fn stdout_limit(sources: &FrozenSources, format: OutputFormat) -> usize {
+    // Each format generates one inventory row per captured source. Allow 128
+    // bytes per row for the path prefix, extension, digest and JSON framing.
+    let module_rows: usize = sources
+        .files()
+        .keys()
+        .map(|path| {
+            serde_json::to_string(path)
+                .expect("serializable path")
+                .len()
+                + 128
+        })
+        .sum();
+    let formats = if format == OutputFormat::Both { 2 } else { 1 };
+    // Reserve space for the envelope, diagnostics and fixed index and asset rows.
+    DEFAULT_STDOUT_LIMIT.max(64 * 1024 + formats * module_rows)
 }
 
 pub(crate) fn prepare(
@@ -83,11 +103,15 @@ pub(crate) fn prepare(
         args.push(format!("--output-format={}", format.name()));
         fields.push("output_format");
     }
+    let format = output_format.unwrap_or_default();
     super::execute(
         "qlidoc",
         explicit,
         sources,
-        &args,
+        Invocation {
+            args: &args,
+            stdout_limit: stdout_limit(sources, format),
+        },
         orchestrator,
         |bytes, status, digest, source_stage| {
             let mut envelope = syntax_response::<DocResult>(
@@ -147,7 +171,7 @@ pub(crate) fn prepare(
                 let expected = qlidoc_engine::render_files_with_format(
                     sources.files(),
                     include_private,
-                    output_format.unwrap_or_default(),
+                    format,
                 )
                 .map_err(|_| transport("Document tool reported success for invalid syntax."))?;
                 let directories: BTreeSet<_> = expected

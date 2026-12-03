@@ -42,15 +42,15 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
     } else {
         index.push_str(r#"<h2>Modules</h2><ul class="module-grid">"#);
         for module in &document.modules {
+            let module_url = url_path(&module.path("html"));
             write!(
                 index,
-                r#"<li><a href="{}"><code>{}</code></a>"#,
-                url_path(&module.path("html")),
+                r#"<li><a href="{module_url}"><code>{}</code></a>"#,
                 escaped(&module.name),
             )
             .unwrap();
             if let Some(summary) = module.docs.lines().find(|line| !line.trim().is_empty()) {
-                render_prose(&mut index, summary);
+                render_prose(&mut index, summary, Some(&module_url));
             }
             index.push_str("</li>");
         }
@@ -146,7 +146,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) -> String {
     let path = module.path("html");
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
-    render_prose(&mut page, &module.docs);
+    render_prose(&mut page, &module.docs, None);
     if module.no_implicit_prelude {
         page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
     }
@@ -198,7 +198,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
             }
         }
         page.push_str(&code_block(item.signature.trim_end()));
-        render_prose(&mut page, &item.docs);
+        render_prose(&mut page, &item.docs, None);
         if let Declaration::Type {
             members,
             omitted_fields,
@@ -213,7 +213,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
                 )
                 .unwrap();
                 page.push_str(&code_block(member.signature));
-                render_prose(&mut page, &member.docs);
+                render_prose(&mut page, &member.docs, None);
             }
             if *omitted_fields {
                 page.push_str(r#"<p class="metadata">Private fields are omitted.</p>"#);
@@ -224,7 +224,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
     page
 }
 
-fn render_prose(output: &mut String, source: &str) {
+fn render_prose(output: &mut String, source: &str, summary_module_url: Option<&str>) {
     let parser = Parser::new_ext(
         source,
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
@@ -256,10 +256,17 @@ fn render_prose(output: &mut String, source: &str) {
                 title,
                 id,
             }) => {
-                let dest_url = if allowed_link(&dest_url) {
-                    dest_url
-                } else {
-                    "#".into()
+                let dest_url = match summary_module_url {
+                    _ if !allowed_link(&dest_url) => "#".into(),
+                    Some(module_url) if !web_link(&dest_url) => {
+                        if dest_url.is_empty() || dest_url.starts_with(['#', '?']) {
+                            format!("{module_url}{dest_url}").into()
+                        } else {
+                            let (directory, _) = module_url.rsplit_once('/').expect("module URL");
+                            format!("{directory}/{dest_url}").into()
+                        }
+                    }
+                    _ => dest_url,
                 };
                 events.push(Event::Start(Tag::Link {
                     link_type,
@@ -284,7 +291,11 @@ fn allowed_link(url: &str) -> bool {
         return false;
     }
     let first = url.split(['/', '?', '#']).next().unwrap_or_default();
-    !first.contains(':') || url.starts_with("https://") || url.starts_with("http://")
+    !first.contains(':') || web_link(url)
+}
+
+fn web_link(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
 }
 
 fn code_block(source: &str) -> String {
