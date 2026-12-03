@@ -539,19 +539,69 @@ pub fn format_files_with_style(original: &Files, style: FormatStyle) -> Result<F
     Ok(formatted)
 }
 
+pub(super) struct RangeFormat {
+    pub candidate: Vec<u8>,
+    pub expanded: LineRange,
+    pub recovery: Option<Diagnostic>,
+}
+
 pub(super) fn format_selected_lines(
     label: &str,
     bytes: &[u8],
     style: FormatStyle,
     requested: LineRange,
-) -> Result<(Vec<u8>, LineRange), Diagnostic> {
+    allow_recovery: bool,
+) -> Result<RangeFormat, Diagnostic> {
     let source = source_text(label, bytes)?;
     let lines = SourceLines::new(source);
     lines.validate_range(requested)?;
-    let parsed = parse_documented_module(source)
-        .map_err(|failure| parse_diagnostic(label, source, &failure))?;
+    let (candidate, expanded, recovery) = match parse_documented_module(source) {
+        Ok(parsed) => {
+            let (candidate, expanded) =
+                format_parsed_selection(label, source, "", &parsed, &lines, style, requested)?;
+            (candidate, expanded, None)
+        }
+        Err(failure) => {
+            let diagnostic = parse_diagnostic(label, source, &failure);
+            if !allow_recovery {
+                return Err(diagnostic);
+            }
+            let Some((candidate, expanded)) =
+                recover_selection(label, source, &lines, style, requested, failure.span.start)?
+            else {
+                return Err(diagnostic);
+            };
+            let warning = Diagnostic {
+                id: "format_selection_recovered".into(),
+                category: "qlirgo".into(),
+                severity: "warning".into(),
+                message: format!(
+                    "Only the validated selection was formatted. The unchanged suffix has a syntax error: {}",
+                    diagnostic.message
+                ),
+                ..diagnostic
+            };
+            (candidate, expanded, Some(warning))
+        }
+    };
+    Ok(RangeFormat {
+        candidate: candidate.into_bytes(),
+        expanded,
+        recovery,
+    })
+}
+
+fn format_parsed_selection(
+    label: &str,
+    source: &str,
+    suffix: &str,
+    parsed: &DocumentedModule,
+    lines: &SourceLines,
+    style: FormatStyle,
+    requested: LineRange,
+) -> Result<(String, LineRange), Diagnostic> {
     let original = pieces(source)?;
-    let expanded = lines.expand(requested, range_units(&parsed, &original.items));
+    let expanded = lines.expand(requested, range_units(parsed, &original.items));
     let selected = lines.bytes(expanded);
     let first = original
         .items
@@ -594,13 +644,109 @@ pub(super) fn format_selected_lines(
     }
     candidate.push_str(&source[selected.end..]);
     let mut candidate_total = 0;
-    FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
+    FileSet::Candidate.account(label, candidate.len() + suffix.len(), &mut candidate_total)?;
     // Untouched lines can retain mixed line endings. Only the selected bytes
     // come from the canonical layout or its line-ending convention.
     if candidate != source {
-        validate_source_candidate(label, &parsed, &original.items, &candidate)?;
+        validate_source_candidate(label, parsed, &original.items, &candidate)?;
     }
-    Ok((candidate.into_bytes(), expanded))
+    candidate.push_str(suffix);
+    Ok((candidate, expanded))
+}
+
+fn recover_selection(
+    label: &str,
+    source: &str,
+    lines: &SourceLines,
+    style: FormatStyle,
+    requested: LineRange,
+    error_offset: usize,
+) -> Result<Option<(String, LineRange)>, Diagnostic> {
+    let Ok(original) = pieces(source) else {
+        return Ok(None);
+    };
+    let Some(cut_line) = recovery_boundary(&original.items, lines, error_offset) else {
+        return Ok(None);
+    };
+    if requested.end >= cut_line {
+        return Ok(None);
+    }
+    let (prefix, suffix) = source.split_at(lines.start(cut_line));
+    let Ok(parsed) = parse_documented_module(prefix) else {
+        return Ok(None);
+    };
+    let (candidate, expanded) =
+        format_parsed_selection(label, prefix, suffix, &parsed, lines, style, requested)?;
+    let selection = lines.bytes(expanded);
+    let contains_decl = parsed
+        .syntax
+        .decls
+        .iter()
+        .map(|item| item.span)
+        .chain(parsed.syntax.type_decls.iter().map(|item| item.span))
+        .any(|span| selection.start <= span.start && span.end <= selection.end);
+    if !contains_decl {
+        return Ok(None);
+    }
+    let formatted = pieces(&candidate)?;
+    Ok(same_pieces(&original.items, &formatted.items).then_some((candidate, expanded)))
+}
+
+fn recovery_boundary(
+    items: &[SpannedPiece<'_>],
+    lines: &SourceLines,
+    error_offset: usize,
+) -> Option<usize> {
+    use TokenKind::*;
+    let mut delimiters = Vec::new();
+    let mut boundary = None;
+    for (index, item) in items
+        .iter()
+        .enumerate()
+        .take_while(|(_, item)| item.start < error_offset)
+    {
+        let Piece::Token(kind, _) = &item.piece else {
+            continue;
+        };
+        match kind {
+            LParen => delimiters.push(RParen),
+            LBracket => delimiters.push(RBracket),
+            LBrace => delimiters.push(RBrace),
+            RParen | RBracket | RBrace => {
+                delimiters.pop().filter(|expected| expected == kind)?;
+            }
+            _ => {}
+        }
+        if delimiters.is_empty() && matches!(kind, RBrace | Semicolon) {
+            boundary = Some(index);
+        }
+    }
+    let previous = boundary?;
+    let trailing = &items[previous + 1..];
+    let first = trailing.first()?;
+    let next_token = trailing.iter().find_map(|item| match &item.piece {
+        Piece::Token(kind, _) => Some(kind),
+        Piece::Comment(_) => None,
+    })?;
+    if !matches!(
+        next_token,
+        Pub | Fn
+            | Classical
+            | Static
+            | Isometry
+            | Unitary
+            | Observe
+            | Meaning
+            | Enum
+            | Struct
+            | Use
+    ) {
+        return None;
+    }
+    // Keep inter-item comments with the suffix, where they may document its
+    // first declaration. A shared physical line leaves no safe splice.
+    let line = lines.line_at(first.start);
+    (lines.line_at(items[previous].span().end - 1) < line).then_some(line)
 }
 
 fn range_units(module: &DocumentedModule, items: &[SpannedPiece<'_>]) -> Vec<Span> {
@@ -763,8 +909,8 @@ fn unique_line_positions<'a>(lines: &[&'a str]) -> HashMap<&'a str, Option<usize
 }
 
 // Match equal lines in order. Unique lines can reestablish alignment after an
-// insertion or deletion. A small window also realigns repeated lines without
-// searching every pair of lines for a minimum edit.
+// insertion or deletion. Nearby matches and indexed pairs realign repeated
+// lines without searching for a minimum edit.
 fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<usize>)> {
     let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let suffix = before[prefix..]
@@ -781,6 +927,7 @@ fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<us
     let mut hunks = Vec::new();
     let mut before_start = prefix;
     let mut after_start = prefix;
+    let mut after_pairs = None;
     for (offset, &line) in before[prefix..before_end].iter().enumerate() {
         let before_index = prefix + offset;
         let aligned = after_start + (before_index - before_start);
@@ -798,13 +945,35 @@ fn changed_hunks(before: &[&str], after: &[&str]) -> Vec<(Range<usize>, Range<us
             const WINDOW: usize = 4;
             let lower = after_start.max(aligned.saturating_sub(WINDOW));
             let upper = after_end.min(aligned + WINDOW + 1);
-            let Some(offset) = after
+            let nearby = after
                 .get(lower..upper)
                 .and_then(|nearby| nearby.iter().position(|&candidate| candidate == line))
-            else {
+                .map(|offset| lower + offset);
+            let matched = nearby.or_else(|| {
+                if !after_positions.contains_key(line) {
+                    return None;
+                }
+                let next = *before[..before_end].get(before_index + 1)?;
+                // Require a run of equal lines before jumping past the local window.
+                let positions = after_pairs.get_or_insert_with(|| {
+                    let mut positions = HashMap::<_, Vec<_>>::new();
+                    for (offset, pair) in after[prefix..after_end].windows(2).enumerate() {
+                        positions
+                            .entry((pair[0], pair[1]))
+                            .or_default()
+                            .push(prefix + offset);
+                    }
+                    positions
+                });
+                let indexes = positions.get(&(line, next))?;
+                indexes
+                    .get(indexes.partition_point(|&index| index < after_start))
+                    .copied()
+            });
+            let Some(index) = matched else {
                 continue;
             };
-            lower + offset
+            index
         };
         if before_start != before_index || after_start != after_index {
             hunks.push((before_start..before_index, after_start..after_index));

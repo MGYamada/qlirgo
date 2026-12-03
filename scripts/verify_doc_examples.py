@@ -61,8 +61,8 @@ def closes_fence(line, opening):
 
 
 def examples_from(document, content):
-    # Retain the actual line endings for the bytes passed to the tools.
-    lines = content.decode("utf-8").splitlines(keepends=True)
+    # Split on Markdown line endings and retain them in the captured examples.
+    lines = [line.decode("utf-8") for line in content.splitlines(keepends=True)]
     cursor = 0
     fence = None
     while cursor < len(lines):

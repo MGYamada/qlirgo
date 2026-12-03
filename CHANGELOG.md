@@ -1,6 +1,14 @@
 # Changelog
 
-## qlirgo 0.2.5 — Unreleased
+## Unreleased
+
+- Keep distant formatting changes visible when an insertion shifts repeated lines.
+- Preserve Markdown fence boundaries when documentation contains Unicode line separators.
+- Prefer the specific Bit literal diagnostic when overlapping lint levels agree.
+- Recover editor byte-edit previews for complete declarations before isolated trailing syntax errors.
+- Require a dated changelog entry for release candidates.
+
+## qlirgo 0.2.5 — 2026-12-03
 
 - Format editor selections in a single file or buffer and preview source-bound UTF-8 byte edits.
 - Keep mixed line endings stable across repeated selections, validate line ranges before parsing, and reject single-source options on directories before traversal.

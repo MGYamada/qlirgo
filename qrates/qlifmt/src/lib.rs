@@ -322,8 +322,17 @@ fn prepare(
     }
     let prepared = if let Some(requested) = options.line_range {
         let (label, bytes) = sources.files().first_key_value().expect("single source");
-        formatter::format_selected_lines(label, bytes, style, requested).map(
-            |(candidate, expanded)| (Files::from([(label.clone(), candidate)]), Some(expanded)),
+        let allow_recovery = options.edits && !options.check;
+        formatter::format_selected_lines(label, bytes, style, requested, allow_recovery).map(
+            |selection| {
+                if let Some(warning) = selection.recovery {
+                    report.envelope.diagnostics.push(warning);
+                }
+                (
+                    Files::from([(label.clone(), selection.candidate)]),
+                    Some(selection.expanded),
+                )
+            },
         )
     } else {
         format_files_with_style(sources.files(), style).map(|files| (files, None))

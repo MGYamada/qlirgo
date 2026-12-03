@@ -203,7 +203,7 @@ not an independently measured child std inventory. The exact new metadata keys/t
 
 Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. Tool selection for all three children uses explicit path, executable sibling of qlirgo, then PATH, with no fallback after a selected tool fails.
 
-Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. All candidate bytes must pass syntax, token/comment preservation, and doc-comment attachment validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
+Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. Candidates must pass syntax, token/comment preservation, and doc-comment attachment validation, subject to the editor-only recovery scope below. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
 File formatting adds the exact selected `style` string when `--style` is supplied. Qlirgo passes the same selection to the child and validates that the candidate bytes agree with the requested style before applying changes. Requests without `--style` retain the existing result fields.
 
@@ -377,9 +377,10 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 
 The human rule catalog shows each rule's default level. Eighteen rules default
-to `allow` and can be enabled individually or by group. Both `eq_op` and
-`literal_bit_expression` can report the same operation on equal literal Bits
-when enabled together.
+to `allow` and can be enabled individually or by group. For an operation on
+equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
+when their effective levels match. At different levels each rule applies
+independently. Repeated names remain eligible for `eq_op`.
 When both `unused_import` and `absolute_paths` are reported for the same
 import, both suggestions recommend using the import's short name in the
 reported calls. Their configured levels still apply independently.
@@ -475,6 +476,19 @@ token and comment preservation, and documentation attachment.
 whole file. Combining it with `--check` retains the validated edits on exit 1
 when formatting is needed. A file range without either preview flag uses
 the existing atomic file replacement and stale-input checks.
+
+With `--line-range` and `--edits`, a preview can recover when a complete
+selected declaration belongs to a syntactically valid prefix and the parse
+error belongs to a later item beginning on a separate physical line. The
+whole input must lex successfully. The formatter validates the prefix's
+candidate for syntax, documentation attachment, and token and comment
+preservation, rejoins the untouched suffix, and verifies the complete
+candidate's tokens and comments. Source IDs still cover the full original
+and candidate bytes. A successful recovery includes a
+`format_selection_recovered` warning at the original error location.
+If the selection reaches the faulty item or the boundary is ambiguous, the
+original parse error is returned. Whole-file formatting, `--check`, and
+source writes require the complete source to parse.
 
 `--expect-source-id=ID` (also `--expect-source-id ID`) takes a
 `qleisli.source.v1` identity with `sha256:` followed by 64 lowercase

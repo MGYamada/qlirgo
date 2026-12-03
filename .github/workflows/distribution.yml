@@ -30,6 +30,13 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Require a dated changelog entry for the release candidate
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=("${GITHUB_REF_NAME#v}"); fi
+          python3 scripts/release_version.py "${args[@]}" --check-changelog .
       - name: Prepare native Rust and musl toolchains
         shell: bash
         run: |

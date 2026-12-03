@@ -71,6 +71,120 @@ fn lint_recovers_in_both_entry_points_with_an_explicit_native_checker() {
 }
 
 #[test]
+fn bit_literal_overlap_uses_the_effective_levels_on_both_lint_entry_points() {
+    let qrate = qrate();
+    let source = "fn literal()->Bit{1 and 1}\nclassical fn literal_basis()->Bit{0 xor 0}\nfn names(b:Bit)->Bit{b xor b}\n";
+    fs::write(qrate.path().join("src/control.qli"), source).unwrap();
+    let policy = qrate.path().join("lint.json");
+    let cases = [
+        (
+            "warn",
+            "warn",
+            false,
+            0,
+            vec![("literal_bit_expression", "warning")],
+        ),
+        (
+            "warn",
+            "warn",
+            true,
+            1,
+            vec![("literal_bit_expression", "warning")],
+        ),
+        ("warn", "allow", false, 0, vec![("eq_op", "warning")]),
+        (
+            "deny",
+            "deny",
+            false,
+            1,
+            vec![("literal_bit_expression", "error")],
+        ),
+        (
+            "forbid",
+            "warn",
+            false,
+            1,
+            vec![("eq_op", "error"), ("literal_bit_expression", "warning")],
+        ),
+        (
+            "forbid",
+            "deny",
+            false,
+            1,
+            vec![("eq_op", "error"), ("literal_bit_expression", "error")],
+        ),
+        (
+            "warn",
+            "deny",
+            false,
+            1,
+            vec![("eq_op", "warning"), ("literal_bit_expression", "error")],
+        ),
+    ];
+    for (equal, literal, deny_warnings, exit, overlapping) in cases {
+        fs::write(
+            &policy,
+            json!({"version": 1, "settings": [
+                {"kind":"group", "id":"complexity", "level": equal},
+                {"kind":"rule", "id":"literal_bit_expression", "level": literal},
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        for (binary, args) in [
+            (
+                env!("CARGO_BIN_EXE_qlirgo"),
+                vec![
+                    "lint",
+                    concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+                ],
+            ),
+            (env!("CARGO_BIN_EXE_qlinties"), vec!["src"]),
+        ] {
+            let mut command = Command::new(binary);
+            command
+                .current_dir(qrate.path())
+                .args(args)
+                .args(["--lint-config=lint.json", "--format=json"]);
+            if deny_warnings {
+                command.arg("--deny-warnings");
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(exit), "{output:?}");
+            let report: qlirgo_tools::report::Envelope =
+                serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report.result.unwrap()["qleisli_check"]["status"], "passed");
+            let actual: Vec<_> = report
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    let span = diagnostic.primary.as_ref().unwrap();
+                    (
+                        &source[span.start..span.end],
+                        diagnostic.id.as_str(),
+                        diagnostic.severity.as_str(),
+                    )
+                })
+                .collect();
+            let mut expected: Vec<_> = ["1 and 1", "0 xor 0"]
+                .into_iter()
+                .flat_map(|expression| {
+                    overlapping
+                        .iter()
+                        .map(move |&(id, severity)| (expression, id, severity))
+                })
+                .collect();
+            expected.push((
+                "b xor b",
+                "eq_op",
+                if equal == "warn" { "warning" } else { "error" },
+            ));
+            assert_eq!(actual, expected, "{equal}/{literal}");
+        }
+    }
+}
+
+#[test]
 fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
     let qrate = qrate();
     let source = qrate.path().join("library");

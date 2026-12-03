@@ -319,6 +319,141 @@ fn editor_range_keeps_layout_endings_stable_after_removing_leading_whitespace() 
 }
 
 #[test]
+fn editor_edits_recover_before_an_isolated_trailing_syntax_error() {
+    let root = root(&[]);
+    let plain = "fn okay(b:Bit)->Bit{b}\nfn incomplete(\n";
+    let plain_output = buffer(
+        root.path(),
+        plain.as_bytes(),
+        &[
+            "--style=standard",
+            "--line-range=1:1",
+            "--edits",
+            "--format=json",
+        ],
+    );
+    assert!(plain_output.status.success(), "{plain_output:?}");
+    let plain_report: Envelope = serde_json::from_slice(&plain_output.stdout).unwrap();
+    assert_eq!(
+        plain_report.result.unwrap()["formatted"],
+        "fn okay(b: Bit) -> Bit {\n    b\n}\nfn incomplete(\n"
+    );
+
+    let prefix = "fn untouched(b:Bit)->Bit{b}\r\n";
+    let suffix = "/// 雪: documentation for the unfinished item\nfn incomplete(\n";
+    let source =
+        format!("{prefix}/// 😀 Selected declaration\r\nfn okay(b:Bit)->Bit{{b}}\r\n{suffix}");
+    let expected = format!(
+        "{prefix}/// 😀 Selected declaration\r\nfn okay(b: Bit) -> Bit {{\r\n    b\r\n}}\r\n{suffix}"
+    );
+    let source_id = |text: &str| {
+        digest_files(
+            "qleisli.source.v1",
+            &Files::from([("stdin.qli".into(), text.as_bytes().to_vec())]),
+        )
+    };
+    let output = buffer(
+        root.path(),
+        source.as_bytes(),
+        &[
+            "--line-range=3:3",
+            "--edits",
+            "--expect-source-id",
+            &source_id(&source),
+            "--format=json",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    let [warning] = envelope.diagnostics.as_slice() else {
+        panic!("expected a recovery warning: {:?}", envelope.diagnostics);
+    };
+    assert_eq!(warning.id, "format_selection_recovered");
+    assert_eq!(warning.severity, "warning");
+    assert_eq!(warning.primary.as_ref().unwrap().start, source.len());
+    let report = envelope.result.unwrap();
+    assert_eq!(report["source_id"], source_id(&source));
+    assert_eq!(report["formatted_source_id"], source_id(&expected));
+    assert_eq!(
+        report["line_range"],
+        serde_json::json!({"requested":{"start":3,"end":3},"expanded":{"start":2,"end":3}})
+    );
+    assert_eq!(report["formatted"], expected);
+    assert_eq!(report["updated_files"], serde_json::json!([]));
+    let [edit] = report["edits"].as_array().unwrap().as_slice() else {
+        panic!("expected a byte edit: {:?}", report["edits"]);
+    };
+    let start = edit["start"].as_u64().unwrap() as usize;
+    let end = edit["end"].as_u64().unwrap() as usize;
+    assert!(start >= prefix.len() && end <= source.len() - suffix.len());
+    let mut replay = source.clone();
+    replay.replace_range(start..end, edit["replacement"].as_str().unwrap());
+    assert_eq!(replay, expected);
+}
+
+#[test]
+fn editor_recovery_refuses_ambiguous_boundaries_and_non_editor_modes() {
+    let root = root(&[]);
+    let valid_selection = "fn okay(b:Bit)->Bit{b}\nfn incomplete(\n";
+    for (source, arguments) in [
+        (valid_selection, vec!["--line-range=2:2", "--edits"]),
+        (
+            "fn okay(b:Bit)->Bit{b} fn incomplete(\n",
+            vec!["--line-range=1:1", "--edits"],
+        ),
+        (
+            "fn okay(b:Bit)->Bit{b} /// Documentation for the next item\nfn incomplete(\n",
+            vec!["--line-range=1:1", "--edits"],
+        ),
+        (
+            "fn outer(b:Bit)->Bit{\nif b { b } else { b }\nfn incomplete(\n",
+            vec!["--line-range=2:2", "--edits"],
+        ),
+        (
+            "fn okay(b:Bit)->Bit{b}\n/* unclosed\nfn incomplete(\n",
+            vec!["--line-range=1:1", "--edits"],
+        ),
+        (
+            "fn okay(b:Bit)->Bit{b}\nelse {\n",
+            vec!["--line-range=1:1", "--edits"],
+        ),
+        (
+            valid_selection,
+            vec!["--line-range=1:1", "--edits", "--check"],
+        ),
+        (valid_selection, vec!["--line-range=1:1"]),
+        (valid_selection, vec!["--edits"]),
+    ] {
+        let mut args = arguments;
+        args.push("--format=json");
+        let output = buffer(root.path(), source.as_bytes(), &args);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{source:?} {args:?} {output:?}"
+        );
+        let report: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report.diagnostics[0].id, "parse", "{source:?} {args:?}");
+        let result = report.result.unwrap();
+        assert!(result["formatted"].is_null());
+        assert!(result["edits"].is_null());
+    }
+
+    let path = root.path().join("editor.qli");
+    fs::write(&path, valid_selection).unwrap();
+    for (flags, exit) in [(&["--edits"][..], 0), (&[][..], 1)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(&path)
+            .args(["--line-range=1:1", "--format=json"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(exit), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), valid_selection);
+    }
+}
+
+#[test]
 fn editor_range_merges_items_sharing_lines_and_check_keeps_the_candidate() {
     let root = root(&[]);
     let source = "use std::gate::{x,\nz};fn f(b:Bit)->Bit{\nb}\nfn untouched(b:Bit)->Bit{b}";
@@ -881,6 +1016,31 @@ fn diff_realigns_repeated_unchanged_lines_after_an_insertion() {
     assert!(changes.contains("+// new bottom\n"), "{changes}");
     assert!(!changes.contains("// second"), "{changes}");
     assert!(!changes.contains("truncated"), "{changes}");
+}
+
+#[test]
+fn check_keeps_distant_changes_after_large_shifts_of_repeated_lines() {
+    let root = root(&[]);
+    let comment = format!("// {}\n", "x".repeat(4096));
+    let source = format!(
+        "fn first(b:Bit)->Bit{{{}x}}\n{}fn last(b:Bit)->Bit{{b}}\n",
+        "let x=b;".repeat(30),
+        comment.repeat(32),
+    );
+    let output = buffer(
+        root.path(),
+        source.as_bytes(),
+        &["--check", "--format=json"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report.diagnostics[0].id, "formatting_required");
+    let result = report.result.unwrap();
+    let diff = result["diff"].as_str().unwrap();
+    assert!(diff.contains("+fn first(b: Bit) -> Bit {"));
+    assert!(diff.contains("+fn last(b: Bit) -> Bit {"));
+    assert!(!diff.contains("// "));
+    assert!(!diff.contains("truncated"));
 }
 
 #[test]

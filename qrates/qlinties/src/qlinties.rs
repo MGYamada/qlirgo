@@ -332,11 +332,9 @@ fn lint_project(
         }
         let mut visitor = Visitor::for_checked_module(module);
         visitor.module(&module.ast);
+        let level = |rule: &Rule, span| policy.level(rule, &path, span, Some(&module.ast));
         let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
-            let Some(severity) = policy
-                .level(rule, &path, span, Some(&module.ast))
-                .severity()
-            else {
+            let Some(severity) = level(rule, span).severity() else {
                 return false;
             };
             diagnostics.push(lint_diagnostic(
@@ -438,7 +436,19 @@ fn lint_project(
                 );
             }
         }
+        let literal_spans: BTreeSet<_> = visitor
+            .findings
+            .iter()
+            .filter(|finding| finding.rule.id == LITERAL_BIT_EXPRESSION.id)
+            .map(|finding| (finding.span.start, finding.span.end))
+            .collect();
         for finding in visitor.findings {
+            if finding.rule.id == EQ_OP.id
+                && literal_spans.contains(&(finding.span.start, finding.span.end))
+                && level(&EQ_OP, finding.span) == level(&LITERAL_BIT_EXPRESSION, finding.span)
+            {
+                continue;
+            }
             emit(
                 finding.rule,
                 finding.span,
