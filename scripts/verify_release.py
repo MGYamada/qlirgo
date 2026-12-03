@@ -112,7 +112,7 @@ def invoke(binary, args, environment, expected_tool, expected_exit=0, *, source=
 def verify_buffer_format(binary, environment, tool):
     source = b"pub use std::gate::{z,x};\r\n"
     expected = b"pub use std::gate::{z, x};\r\n"
-    arguments = ["-", "--style=standard"]
+    arguments = ["-"]
     raw = subprocess.run([str(binary), *arguments], input=source, env=environment,
                          capture_output=True, timeout=60)
     require(raw.returncode == 0 and raw.stdout == expected and not raw.stderr,

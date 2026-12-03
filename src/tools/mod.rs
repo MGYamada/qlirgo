@@ -16,7 +16,7 @@ mod response;
 mod selection;
 
 pub(crate) use document::prepare as prepare_document;
-pub(crate) use format::prepare as prepare_format;
+pub(crate) use format::{FormatterInvocation, prepare as prepare_format};
 
 /// The callback must validate response identity, semantics, and all output bytes.
 /// It returns an accepted report or effect plan while cleanup remains armed.

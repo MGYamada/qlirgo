@@ -147,6 +147,12 @@ impl InputDirectory {
             "Descriptor-anchored input capture is unavailable on this platform.",
         ))
     }
+    pub fn read_regular_if_exists(
+        &self,
+        name: &std::ffi::OsStr,
+    ) -> Result<Option<Vec<u8>>, Diagnostic> {
+        self.read_regular(name).map(Some)
+    }
     pub fn collect_source_context(&self) -> Result<Files, Diagnostic> {
         self.collect(None)
     }
@@ -462,6 +468,19 @@ mod anchored {
                 return Err(input_error("Expected one portable file component."));
             }
             self.read_checked(name, &label, &self.stat(name)?, None)
+        }
+
+        pub fn read_regular_if_exists(&self, name: &OsStr) -> Result<Option<Vec<u8>>, Diagnostic> {
+            let label = portable_relative(Path::new(name))?;
+            if Path::new(name).components().count() != 1 {
+                return Err(input_error("Expected one portable file component."));
+            }
+            self.validate()?;
+            match fs::statat(&self.0.fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => self.read_checked(name, &label, &stat, None).map(Some),
+                Err(rustix::io::Errno::NOENT) => Ok(None),
+                Err(error) => Err(io_error(error)),
+            }
         }
 
         fn manifest_entries(&self) -> Result<[Option<Stat>; 2], Diagnostic> {

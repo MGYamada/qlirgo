@@ -9,7 +9,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{QrateOperation, Request, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -21,6 +21,9 @@ struct Options {
     scope_reporting: ScopeReporting,
     qlifmt: Option<PathBuf>,
     style: Option<FormatStyle>,
+    config: Option<PathBuf>,
+    format_overrides: Vec<String>,
+    backup: bool,
     qlidoc: Option<PathBuf>,
     deny_warnings: bool,
     check: bool,
@@ -79,6 +82,28 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(usage("--qlidoc requires one nonempty path."));
             }
             options.qlidoc = Some(path_argument("--qlidoc", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--config" || arg.starts_with("--config=") {
+            if options.config.is_some() {
+                return Err(usage("--config may only be supplied once."));
+            }
+            options.config = Some(path_argument("--config", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--config-option" || arg.starts_with("--config-option=") {
+            let value = if arg == "--config-option" {
+                remaining.next().and_then(|value| value.to_str())
+            } else {
+                arg.strip_prefix("--config-option=")
+            };
+            options.format_overrides.push(
+                value
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| usage("--config-option requires KEY=VALUE."))?
+                    .into(),
+            );
+        } else if arg == "--backup" {
+            if options.backup {
+                return Err(usage("--backup may only be supplied once."));
+            }
+            options.backup = true;
         } else if arg == "--style" || arg.starts_with("--style=") {
             if options.style.is_some() {
                 return Err(usage("--style may only be supplied once."));
@@ -155,9 +180,17 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         )));
     }
     if options.command != "fmt"
-        && (options.qlifmt.is_some() || options.style.is_some() || options.check)
+        && (options.qlifmt.is_some()
+            || options.style.is_some()
+            || options.check
+            || options.config.is_some()
+            || !options.format_overrides.is_empty()
+            || options.backup)
     {
-        return Err(usage("--qlifmt, --style, and --check apply only to fmt."));
+        return Err(usage("Formatter options apply only to fmt."));
+    }
+    if options.backup && options.check {
+        return Err(usage("--backup cannot be combined with --check."));
     }
     if options.command != "doc" && (options.qlidoc.is_some() || options.document_private_items) {
         return Err(usage(
@@ -195,7 +228,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             input,
             executable: options.qlifmt,
             style: options.style,
+            config: options.config,
+            overrides: options.format_overrides,
             check: options.check,
+            backup: options.backup,
         },
         "doc" => Request::Document {
             manifest: options.manifest,

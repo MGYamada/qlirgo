@@ -17,19 +17,19 @@ actual executable digests for the host under test.
 
 ## Capability inventory
 
-| rustfmt stable capability | qlifmt 0.2.4 | Later comparison |
-| --- | --- | --- |
-| Format files and emit files or stdout, read stdin, check and diff | One file or source root, bounded stdin and raw stdout, check and diff. JSON binds the exact buffer and candidate. | Explicit file lists and file stdout use the same candidate engine. |
-| Files with differences, backup, color, quiet and verbose output | Bound JSON has changed paths. | Compare human file lists, explicit backups and output controls. |
-| Config path, CLI overrides, default/current/minimal config and config help | Explicit independent style selection and command help. | Compare config precedence, discovery within an input boundary and effective option provenance. |
-| Parser `edition` and `style_edition` | Qrates explicitly declare the supported Qleisli edition. `legacy` and `standard` are independent layout selections. | Keep legacy selectable after switching the default in 0.2.6. |
-| `max_width`, `hard_tabs`, `tab_spaces`, `newline_style`, `use_small_heuristics` | Both layouts use four spaces, width 100 and the captured line-ending convention. | Compare the applicable width, indentation and line-ending choices. |
-| `fn_call_width`, `struct_lit_width`, `struct_variant_width`, `array_width`, `chain_width`, `short_array_element_width_threshold`, `attr_fn_like_width` | Standard style lays out record fields and uses the existing line-width target. | Verify the Qleisli equivalents for calls, records and access chains. Record grammar limits for Rust arrays, tuple variants with payloads and function-like attribute arguments. |
-| `single_line_if_else_max_width`, `single_line_let_else_max_width`, `fn_params_layout`, `fn_args_layout` | Existing layout wraps long signatures. | Compare applicable parameter layouts and short conditionals. Rust `let-else` has no Qleisli 0.3.0 form. |
-| `match_arm_leading_pipes`, `match_block_trailing_comma`, `use_field_init_shorthand` | Preserve the written syntax and member order. Standard style breaks coherent arms onto separate lines. | Leading pipes and field shorthand have no equivalent in the exact-label and record-value grammar. Check optional commas independently for each applicable arm form. |
-| `reorder_imports`, `remove_nested_parens` | Preserve import order and all parentheses. | Offer individually enabled changes after defining safe cases and a preview. |
-| `hex_literal_case`, `reorder_modules`, `merge_derives`, `use_try_shorthand`, `force_explicit_abi` | Qleisli 0.3.0 has no such Rust literal, module declaration, derive, try macro or ABI declaration. | Check against the fixed grammar when closing the comparison. |
-| `disable_all_formatting` and skip controls | A caller can omit a formatting request. | Compare a reproducible skip policy for applicable files and syntax. |
+| rustfmt stable capability | qlifmt 0.2.6 |
+| --- | --- |
+| File lists, stdout, stdin, check and diff | File lists, directory inputs and stdin share candidate validation. Stdout output accepts one source. |
+| Files with differences, backup, color, quiet and verbose output | Standalone qlifmt supports each. Managed formatting supports backups and checks. |
+| Configuration path, overrides and configuration views | Explicit TOML or discovery in one source directory, plus overrides and per-setting provenance. Views include default, current and minimal. |
+| Parser edition and style edition | Qrate manifests explicitly declare the Qleisli edition. The separate layout choices are standard and legacy. |
+| Maximum width, tabs, newline conventions and small heuristics | All are configurable. Width counts Unicode scalars and uses the configured tab width for indentation. |
+| Call, record literal and access chain widths | Optional widths apply to recognized named calls, simple record literals and named field accesses. Qleisli has no direct counterparts for Rust array expressions, payload variants or function-like attribute arguments. |
+| Parameter layout and short conditions | A vertical parameter layout and atomic runtime conditions are supported. Qleisli has no Rust let-else expression. |
+| Arm pipes, trailing commas and field initialization shorthand | Layout preserves all written tokens, including optional commas. Rust arm pipes and field shorthand have no counterpart in the linked grammar. |
+| Import ordering and nested parentheses | Independently enabled, with scope and validation defined below. |
+| Hex case, module reordering, derive merging, try shorthand and ABI | The corresponding literal, declaration, derive, macro and ABI constructs are absent from the linked grammar. |
+| Skip formatting | `disable_all_formatting` retains all captured bytes after syntax validation. There is no per-item skip attribute. |
 
 The 0.2.5 editor workflow compares expansion and machine-readable changes.
 Qlifmt's regular CLI reports the expanded lines and the exact UTF-8 byte
@@ -41,22 +41,18 @@ reports original and replacement line ranges.
 
 ## Syntax-changing operations
 
-Qleisli 0.3.0 parses grouping as the inner expression with an extended span.
-Unit and tuple parentheses construct different nodes. A candidate nested
-parenthesis removal needs whole-module parsing, a comparison that ignores only
-source spans, and preservation of comments and their attachments. The grammar
-and binding context must still agree across the changed boundary. See
-the [parser](https://github.com/MGYamada/Qleisli/blob/v0.3.0/src/frontend/parser.rs).
+Qleisli 0.3.0 parses grouping as the inner expression with an extended
+span. Unit and tuples have different nodes. The opt-in parenthesis
+transform is limited to uncommented atomic function results and preserves
+one grouping pair. It reparses the proposed module and checks the atom and
+documentation. See the [linked parser](https://github.com/MGYamada/Qleisli/blob/v0.3.0/src/frontend/parser.rs).
 
-Grouped imports expand to leaves in written order, sharing a statement span.
-Resolution looks up each qualified path, reports collisions and duplicate names,
-and records module edges in that order. An import reorder needs to account for
-visible bindings, public reexports and doc attachment. Even distinct leaf
-names can encounter unresolved targets in syntax-valid input and change the
-order of errors. Start by evaluating uncommented private imports with distinct
-names, one explicit module path and fully established bindings. The proof
-obligation for a syntax-only request remains open for each transform. See the
-[resolver](https://github.com/MGYamada/Qleisli/blob/v0.3.0/src/frontend/resolve.rs).
+Grouped imports expand to leaves in written order and share a statement
+span. The opt-in reorder covers a sole private group of distinct linked
+`std::gate` exports. It requires an explicit prelude opt-out, checks
+top-level names for collisions, and compares the reparsed import paths and
+documentation. The formatter emits a diagnostic when it skips an ineligible
+transform. See the [formatter specification](specification.md#opt-in-token-transformations).
 
 ## Reproduce the observations
 
@@ -67,6 +63,7 @@ Rust component installed with its corresponding Rust runtime libraries.
 python3 -B scripts/compare_qlifmt.py \
   --baseline-bin-dir /absolute/path/to/released-0.2.3/bin \
   --candidate-bin-dir /absolute/path/to/candidate/bin \
+  --reference-standard-bin-dir /absolute/path/to/released-0.2.5/bin \
   --rustfmt /absolute/path/to/rustfmt \
   --output /absolute/path/to/formatter-comparison.json
 ```
@@ -75,8 +72,11 @@ The evidence records rustfmt help, configuration help and an executable case
 with pinned editions. For the dirty stdin fixture, rustfmt emits a diff and
 exits 0. Qlifmt exits 1 with `formatting_required` when checking a dirty
 buffer, so editor and CI callers can detect a difference by status. The
-comparison checks default qlifmt and qlirgo fmt on empty,
-formatted, unformatted, CRLF and syntax-invalid input. It checks exit status,
+comparison checks the candidate's legacy mode against published 0.2.3 and
+the standard default against explicit standard on empty, formatted,
+unformatted, CRLF and syntax-invalid input. The optional published 0.2.5
+reference verifies its explicit standard mode on the shared fixtures. The
+comparison runs both qlifmt and qlirgo fmt and checks exit status,
 diagnostics, diffs, snapshot identity and the resulting file bytes. Tool
 identities are validated against their respective executables before comparison.
 It also records input size, output size and five timings for the new editor

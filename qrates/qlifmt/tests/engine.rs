@@ -77,11 +77,11 @@ fn standard_style_lays_out_members_arms_and_grouped_imports() {
         format_files_with_style(&formatted, FormatStyle::Standard).unwrap(),
         formatted
     );
-    let legacy = format_files(&original).unwrap();
+    let legacy = format_files_with_style(&original, FormatStyle::Legacy).unwrap();
     assert_ne!(legacy, formatted);
     assert_eq!(
-        format_files_with_style(&original, FormatStyle::Legacy).unwrap(),
-        legacy
+        format_files(&original).unwrap(),
+        formatted
     );
 }
 
@@ -196,7 +196,7 @@ fn buffer_formatting_uses_stdin_even_when_the_synthetic_path_exists() {
     let envelope: Envelope = serde_json::from_slice(&checked.stdout).unwrap();
     assert_eq!(envelope.diagnostics[0].id, "formatting_required");
     let result = envelope.result.unwrap();
-    assert_eq!(result["style"], "legacy");
+    assert_eq!(result["style"], "standard");
     assert!(result["diff"].as_str().unwrap().starts_with("--- a/stdin.qli\n"));
     assert_eq!(
         fs::read(root.path().join("stdin.qli")).unwrap(),
@@ -1115,7 +1115,7 @@ fn cli_rejects_repeated_unknown_and_conflicting_options() {
         vec!["--help", "--version"],
         vec!["--version", "--check"],
         vec!["--help", "source"],
-        vec!["source", "other"],
+        vec!["source", "other", "--line-range=1:1"],
         vec!["-", "source"],
         vec!["-", "-"],
         vec!["-", "--style=unknown"],
@@ -1134,4 +1134,209 @@ fn cli_rejects_repeated_unknown_and_conflicting_options() {
         assert_eq!(report.envelope.diagnostics[0].category, "usage");
         assert!(report.envelope.result.is_none());
     }
+}
+
+#[test]
+fn configuration_precedence_reports_effective_settings_and_exact_file_identity() {
+    let root = root(&[("nested/main.qli", "fn f(c:Bit,b:Bit)->Bit{if c {b}else{0}}")]);
+    let config = b"style = 'legacy'\ntab_spaces = 2\nnewline_style = 'crlf'\nhard_tabs = true\nsingle_line_if_else_max_width = 30\n";
+    fs::write(root.path().join("nested/.qlifmt.toml"), config).unwrap();
+    fs::write(root.path().join("qlifmt.toml"), "this is deliberately invalid").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let defaults = cli(&["--print-config=default"]);
+    assert!(defaults.status.success(), "{defaults:?}");
+    assert!(String::from_utf8(defaults.stdout).unwrap().contains("style = \"standard\""));
+    let current = cli(&[
+        "nested/main.qli", "--print-config=current", "--style=standard",
+        "--config-option=tab_spaces=3", "--format=json",
+    ]);
+    assert!(current.status.success(), "{current:?}");
+    let envelope: Envelope = serde_json::from_slice(&current.stdout).unwrap();
+    assert_eq!(envelope.command, "fmt-config");
+    let result = envelope.result.unwrap();
+    let resolved = &result["format_config"];
+    assert_eq!(resolved["settings"]["style"], "standard");
+    assert_eq!(resolved["settings"]["tab_spaces"], 3);
+    assert_eq!(resolved["origins"]["style"], "command_line");
+    assert_eq!(resolved["origins"]["hard_tabs"], "file");
+    assert_eq!(resolved["origins"]["max_width"], "default");
+    assert_eq!(resolved["config_id"], digest_files(
+        "qlifmt.configuration.v1",
+        &Files::from([("qlifmt.toml".into(), config.to_vec())]),
+    ));
+    let formatted = cli(&[
+        "nested/main.qli", "--style=standard", "--config-option=tab_spaces=3",
+        "--emit=stdout",
+    ]);
+    assert!(formatted.status.success(), "{formatted:?}");
+    assert_eq!(formatted.stdout, b"fn f(c: Bit, b: Bit) -> Bit {\r\n\tif c { b } else { 0 }\r\n}\r\n");
+    let minimal = cli(&["nested/main.qli", "--print-config=minimal", "--style=standard"]);
+    assert!(minimal.status.success(), "{minimal:?}");
+    let minimal = String::from_utf8(minimal.stdout).unwrap();
+    assert!(minimal.contains("hard_tabs = true"));
+    assert!(!minimal.lines().any(|line| line.starts_with("style = ")));
+    assert!(!minimal.lines().any(|line| line.starts_with("max_width = ")));
+
+    fs::write(root.path().join("nested/qlifmt.toml"), "").unwrap();
+    for args in [
+        vec!["nested/main.qli"],
+        vec!["nested/main.qli", "--config=qlifmt.toml"],
+        vec!["nested/main.qli", "--config=nested/qlifmt.toml", "--config-option=max_width=15"],
+        vec!["nested/main.qli", "--config=nested/qlifmt.toml", "--config-option=tab_spaces=4", "--config-option=tab_spaces=6"],
+    ] {
+        let mut args = args;
+        args.push("--format=json");
+        let failed = cli(&args);
+        assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+        let envelope: Envelope = serde_json::from_slice(&failed.stdout).unwrap();
+        assert_eq!(envelope.diagnostics[0].id, "invalid_format_config");
+        assert!(envelope.result.is_none());
+    }
+    assert_eq!(
+        fs::read(root.path().join("nested/main.qli")).unwrap(),
+        b"fn f(c:Bit,b:Bit)->Bit{if c {b}else{0}}"
+    );
+}
+
+#[test]
+fn explicit_files_are_captured_together_and_backups_keep_original_bytes() {
+    let root = root(&[("a/one.qli", SOURCE), ("b/two.qli", "fn incomplete(")]);
+    let run = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(root.path())
+            .args(["b/two.qli", "a/one.qli"])
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    let first = root.path().join("a/one.qli");
+    let second = root.path().join("b/two.qli");
+    let backup = root.path().join("b/two.qli.bk");
+    let failed = run(&["--backup"]);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert_eq!(fs::read(&first).unwrap(), SOURCE.as_bytes());
+    assert!(!root.path().join("a/one.qli.bk").exists());
+    fs::write(&second, SOURCE).unwrap();
+    let listed = run(&["--files-with-diff"]);
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(listed.stdout, b"a/one.qli\nb/two.qli\n");
+    let check = run(&["--check", "--files-with-diff", "--verbose"]);
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    assert_eq!(check.stdout, listed.stdout);
+    assert!(String::from_utf8_lossy(&check.stderr).contains("processed 2 source file(s)"));
+    let patch = run(&["--emit=diff", "--color=always"]);
+    assert!(patch.status.success(), "{patch:?}");
+    assert!(patch.stdout.starts_with(b"\x1b[31m--- a/a/one.qli"));
+    assert_eq!(fs::read(&first).unwrap(), SOURCE.as_bytes());
+    fs::write(&backup, b"preexisting").unwrap();
+    let conflict = run(&["--backup"]);
+    assert_eq!(conflict.status.code(), Some(1), "{conflict:?}");
+    assert_eq!(fs::read(&first).unwrap(), SOURCE.as_bytes());
+    assert_eq!(fs::read(&backup).unwrap(), b"preexisting");
+    fs::remove_file(&backup).unwrap();
+    let applied = run(&["--backup", "--quiet"]);
+    assert!(applied.status.success(), "{applied:?}");
+    assert!(applied.stdout.is_empty());
+    assert_eq!(fs::read(&first).unwrap(), FORMATTED.as_bytes());
+    assert_eq!(fs::read(&second).unwrap(), FORMATTED.as_bytes());
+    assert_eq!(fs::read(root.path().join("a/one.qli.bk")).unwrap(), SOURCE.as_bytes());
+    assert_eq!(fs::read(&backup).unwrap(), SOURCE.as_bytes());
+    assert!(run(&["--backup"]).status.success());
+}
+
+#[test]
+fn transforms_are_independent_opt_ins_and_keep_ineligible_tokens() {
+    let root = root(&[]);
+    let source = "#![no_implicit_prelude]\nuse std::gate::{z,x};\nfn id(b:Bit)->Bit{((b))}\n";
+    let plain = buffer(root.path(), source.as_bytes(), &[]);
+    assert!(plain.status.success(), "{plain:?}");
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("{z, x}"));
+    assert!(plain.contains("((b))"));
+    for (setting, imports, result) in [
+        ("reorder_imports=true", "{x, z}", "((b))"),
+        ("remove_nested_parens=true", "{z, x}", "(b)"),
+    ] {
+        let output = buffer(root.path(), source.as_bytes(), &["--config-option", setting]);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let formatted = String::from_utf8(output.stdout).unwrap();
+        assert!(formatted.contains(imports), "{formatted}");
+        assert!(formatted.contains(&format!("    {result}\n")), "{formatted}");
+        let again = buffer(root.path(), formatted.as_bytes(), &["--config-option", setting]);
+        assert_eq!(again.stdout, formatted.as_bytes());
+    }
+    let ineligible = b"#![no_implicit_prelude]\n/// Public gates\npub use std::gate::{z,x};\nfn id(b:Bit)->Bit{((/* retain */b))}\n";
+    let output = buffer(root.path(), ineligible, &[
+        "--config-option=reorder_imports=true", "--config-option=remove_nested_parens=true",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, buffer(root.path(), ineligible, &[]).stdout);
+    assert_eq!(String::from_utf8_lossy(&output.stderr).matches("format_transform_skipped").count(), 2);
+}
+
+#[test]
+fn editor_can_format_one_complete_statement_without_touching_its_function() {
+    let root = root(&[]);
+    let source = "fn f(b:Bit)->Bit{\r\nlet first=b;\r\nlet other=first;\nother\n}\n";
+    let expected = "fn f(b:Bit)->Bit{\r\n    let first = b;\r\nlet other=first;\nother\n}\n";
+    let output = buffer(root.path(), source.as_bytes(), &[
+        "--line-range=2:2", "--edits", "--format=json",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+    let result = envelope.result.unwrap();
+    assert_eq!(result["line_range"]["expanded"], serde_json::json!({"start":2,"end":2}));
+    assert_eq!(result["formatted"], expected);
+    let edit = &result["edits"][0];
+    let mut candidate = source.to_owned();
+    candidate.replace_range(
+        edit["start"].as_u64().unwrap() as usize..edit["end"].as_u64().unwrap() as usize,
+        edit["replacement"].as_str().unwrap(),
+    );
+    assert_eq!(candidate, expected);
+}
+
+#[test]
+fn standard_layout_supports_call_record_chain_and_parameter_settings() {
+    let root = root(&[]);
+    let source = concat!(
+        "struct R{first:Bit,second:Bit}\n",
+        "fn take(first:Bit,second:Bit)->R{R{first:first,second:second}}\n",
+        "fn use_record(record:R)->Bit{take(record.first,record.second).second}\n",
+    );
+    let options = [
+        "--config-option=fn_call_width=20",
+        "--config-option=fn_params_layout=\"vertical\"",
+        "--config-option=struct_lit_width=40",
+        "--config-option=chain_width=10",
+    ];
+    let output = buffer(root.path(), source.as_bytes(), &options);
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(text.contains("fn take(\n    first: Bit,\n    second: Bit\n) -> R"), "{text}");
+    assert!(text.contains("    R { first: first, second: second }"), "{text}");
+    assert!(text.contains("    take(\n"), "{text}");
+    assert!(text.contains("        .first,\n"), "{text}");
+    assert!(text.contains("        .second\n"), "{text}");
+    let again = buffer(root.path(), &output.stdout, &options);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(again.stdout, output.stdout);
+}
+
+#[test]
+fn standard_places_ordinary_match_arms_and_preserves_typed_syntax() {
+    let source = "enum Sign{Up,Down}\nfn pick(s:Sign)->Bit{match s{Sign::Up=>1,Sign::Down=>0}}";
+    let original = files(source);
+    let formatted = format_files(&original).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    assert!(text.contains("        Sign::Up => 1,\n        Sign::Down => 0\n"), "{text}");
+    validate_formatted(&original, &formatted).unwrap();
+    assert_eq!(format_files(&formatted).unwrap(), formatted);
 }

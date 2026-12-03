@@ -391,11 +391,20 @@ pub(super) fn syntax_response<R: DeserializeOwned + Serialize>(
     let diagnostics = value["diagnostics"]
         .as_array()
         .ok_or_else(|| transport("Invalid source-tool diagnostics."))?;
+    let mut has_error = false;
     for diagnostic in diagnostics {
+        let transform_warning = name == "qlifmt"
+            && fields.contains(&"format_config")
+            && diagnostic["severity"] == "warning"
+            && diagnostic["id"] == "format_transform_skipped"
+            && diagnostic["category"] == "qlifmt"
+            && diagnostic["primary"].is_null();
+        has_error |= diagnostic["severity"] == "error";
         if !closed_object(diagnostic, DIAGNOSTIC_FIELDS)
-            || diagnostic["severity"] != "error"
-            || !["qlirgo", "compiler", "tool"]
-                .contains(&diagnostic["category"].as_str().unwrap_or(""))
+            || (!transform_warning
+                && (diagnostic["severity"] != "error"
+                    || !["qlirgo", "compiler", "tool"]
+                        .contains(&diagnostic["category"].as_str().unwrap_or(""))))
             || diagnostic["id"].as_str().is_none_or(str::is_empty)
             || !diagnostic["primary"].is_null()
                 && !location_valid(&diagnostic["primary"], sources, false)
@@ -405,8 +414,8 @@ pub(super) fn syntax_response<R: DeserializeOwned + Serialize>(
             ));
         }
     }
-    if !(status == 0 && value["outcome"] == "ok" && diagnostics.is_empty()
-        || status == 1 && value["outcome"] == "error" && !diagnostics.is_empty())
+    if !(status == 0 && value["outcome"] == "ok" && !has_error
+        || status == 1 && value["outcome"] == "error" && has_error)
     {
         return Err(transport(
             "Source-tool exit code, outcome and diagnostics are inconsistent.",

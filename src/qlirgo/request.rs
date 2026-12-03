@@ -44,7 +44,10 @@ pub(super) enum Request {
         input: SourceSelection,
         executable: Option<PathBuf>,
         style: Option<FormatStyle>,
+        config: Option<PathBuf>,
+        overrides: Vec<String>,
         check: bool,
+        backup: bool,
     },
     Document {
         manifest: Option<PathBuf>,

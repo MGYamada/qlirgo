@@ -51,7 +51,7 @@ def read_sources(root):
             for path in sorted(root.rglob("*.qli")) if path.is_file()}
 
 
-def observe(directory, name, tools, root, files, check_exit, apply_exit, environment):
+def observe(directory, name, tools, root, files, check_exit, apply_exit, environment, style=None):
     root.mkdir()
     for label, content in files.items():
         destination = root / label
@@ -60,6 +60,8 @@ def observe(directory, name, tools, root, files, check_exit, apply_exit, environ
 
     arguments = ([str(root)] if name == "qlifmt"
                  else ["fmt", str(root), f"--qlifmt={directory / 'qlifmt'}"])
+    if style is not None:
+        arguments.append(f"--style={style}")
     steps = [("check", ["--check"], check_exit), ("apply", [], apply_exit)]
     if apply_exit == 0:
         steps.append(("check_again", ["--check"], 0))
@@ -68,6 +70,8 @@ def observe(directory, name, tools, root, files, check_exit, apply_exit, environ
         original = read_sources(root)
         report = invoke(directory / name, [*arguments, *options], environment, name, status)
         result = report["result"]
+        if style is not None:
+            require(result.pop("style", None) == style, f"Unexpected layout: {name}/{label}")
         require(result["source_id"] == input_id("qleisli.source.v1", original)
                 and result["source_count"] == len(original), f"Unexpected source identity: {name}/{label}")
         require(result["tool"] == tools["qlifmt"], "Incorrect formatter executable identity")
@@ -122,7 +126,7 @@ def candidate_buffer_observations(binary, root, environment):
         timings = []
         for _ in range(5):
             start = time.perf_counter()
-            output = subprocess.run([str(binary), "-", "--style=standard"], input=source,
+            output = subprocess.run([str(binary), "-"], input=source,
                                     cwd=root, env=environment, capture_output=True, timeout=60)
             timings.append(time.perf_counter() - start)
             require(output.returncode == 0 and not output.stderr and output.stdout == STYLE_EXPECTED,
@@ -163,22 +167,34 @@ def nightly_range_observations(binary, root, environment):
             "source": source.decode("utf-8"), "source_sha256": sha256(source), "observations": observations}
 
 
-def compare(baseline, candidate, rustfmt, nightly=None):
+def compare(baseline, candidate, rustfmt, nightly=None, reference_standard=None):
     with tempfile.TemporaryDirectory(prefix="qlifmt-comparison-") as directory:
         root = Path(directory).resolve()
         environment = dict(os.environ, QLEISLI_KERNEL=str(root / "absent-kernel"))
         baseline_tools = identities(baseline, BASELINE_VERSION, environment)
         candidate_tools = identities(candidate, PRODUCT_VERSION, environment)
+        standard_tools = identities(reference_standard, "0.2.5", environment) if reference_standard else None
         evidence = dict(platform=platform.platform(), baseline=baseline_tools, candidate=candidate_tools,
-                        default_behavior=[])
+                        reference_standard=standard_tools, legacy_behavior=[], default_behavior=[])
         for case, files, check_exit, apply_exit in CASES:
             for name in TOOLS:
                 previous = observe(baseline, name, baseline_tools, root / f"{case}-{name}-baseline",
                                    files, check_exit, apply_exit, environment)
-                updated = observe(candidate, name, candidate_tools, root / f"{case}-{name}-candidate",
+                legacy = observe(candidate, name, candidate_tools, root / f"{case}-{name}-legacy",
+                                 files, check_exit, apply_exit, environment, style="legacy")
+                require(previous == legacy, f"Legacy layout changed: {case}/{name}")
+                evidence["legacy_behavior"].append(dict(case=case, entry_point=name, observations=legacy))
+                default = observe(candidate, name, candidate_tools, root / f"{case}-{name}-default",
                                   files, check_exit, apply_exit, environment)
-                require(previous == updated, f"Default formatting changed: {case}/{name}")
-                evidence["default_behavior"].append(dict(case=case, entry_point=name, observations=updated))
+                standard = observe(candidate, name, candidate_tools, root / f"{case}-{name}-standard",
+                                   files, check_exit, apply_exit, environment, style="standard")
+                require(default == standard, f"Default and standard layouts differ: {case}/{name}")
+                if standard_tools:
+                    prior_standard = observe(reference_standard, name, standard_tools,
+                                             root / f"{case}-{name}-prior-standard", files,
+                                             check_exit, apply_exit, environment, style="standard")
+                    require(default == prior_standard, f"Standard regression: {case}/{name}")
+                evidence["default_behavior"].append(dict(case=case, entry_point=name, observations=default))
         evidence["rustfmt"] = rustfmt_observations(rustfmt, root, environment)
         evidence["candidate_buffers"] = candidate_buffer_observations(candidate / "qlifmt", root, environment)
         evidence["candidate_editor"] = verify_editor_format(candidate / "qlifmt", environment, candidate_tools["qlifmt"])
@@ -191,17 +207,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-bin-dir", required=True, type=Path)
     parser.add_argument("--candidate-bin-dir", required=True, type=Path)
+    parser.add_argument("--reference-standard-bin-dir", type=Path)
     parser.add_argument("--rustfmt", required=True, type=Path)
     parser.add_argument("--nightly-rustfmt", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     evidence = compare(args.baseline_bin_dir.resolve(strict=True), args.candidate_bin_dir.resolve(strict=True),
                        args.rustfmt.resolve(strict=True),
-                       args.nightly_rustfmt.resolve(strict=True) if args.nightly_rustfmt else None)
+                       args.nightly_rustfmt.resolve(strict=True) if args.nightly_rustfmt else None,
+                       args.reference_standard_bin_dir.resolve(strict=True) if args.reference_standard_bin_dir else None)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(evidence, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print(f"Matched {len(evidence['default_behavior'])} formatter cases against released qlirgo {BASELINE_VERSION}.")
+    print(f"Matched {len(evidence['legacy_behavior'])} legacy cases and {len(evidence['default_behavior'])} standard-default cases.")
 
 
 if __name__ == "__main__":
