@@ -1,6 +1,6 @@
 # Changelog
 
-## qlirgo 0.2.5 — Unreleased
+## qlirgo 0.2.5 — 2026-12-03
 
 - Format editor selections in a single file or buffer and preview source-bound UTF-8 byte edits.
 - Keep mixed line endings stable across repeated selections, validate line ranges before parsing, and reject single-source options on directories before traversal.
