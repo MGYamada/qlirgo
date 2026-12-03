@@ -1066,6 +1066,34 @@ fn mixed_line_endings_show_the_affected_line() {
 }
 
 #[test]
+fn patch_and_file_list_modes_conflict_in_human_and_json_output() {
+    let root = root(&[("main.qli", SOURCE)]);
+    for (args, json) in [
+        (vec!["--emit=diff", "-l"], false),
+        (vec!["--files-with-diff", "--emit", "diff", "--format=json"], true),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(root.path())
+            .arg("main.qli")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let message = "--emit=diff cannot be combined with --files-with-diff.";
+        if json {
+            let report: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report.diagnostics[0].category, "usage");
+            assert_eq!(report.diagnostics[0].message, message);
+            assert!(report.result.is_none());
+        } else {
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+        }
+    }
+    assert_eq!(fs::read_to_string(root.path().join("main.qli")).unwrap(), SOURCE);
+}
+
+#[test]
 fn emitted_patches_replay_exactly_with_git_apply() {
     let large = format!(
         "{}fn f(b:Bit)->Bit{{b}}\r\n",

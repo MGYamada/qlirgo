@@ -40,6 +40,12 @@ Ordinary comments inside signatures are retained. Module pages exist even
 when they have no visible declarations. Source filenames determine module
 names and links; relative paths and file bytes determine source identity.
 
+Use relative Markdown links to refer to another generated module. For example,
+`[Peer](peer.md)` links to the sibling module page in either output format.
+In HTML, `peer.md#decl-identity` uses the generated declaration anchor. Links
+to other Markdown files keep their extension, and links copied into the HTML
+index are resolved from the module page.
+
 Only syntax is parsed. Generating documentation does not establish typing,
 ownership, contract validity or mathematical correctness. Documentation
 examples are never executed. Author-written qrate documentation is a separate

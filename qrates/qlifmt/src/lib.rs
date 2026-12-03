@@ -42,7 +42,8 @@ Use - to format a buffer from stdin and write the formatted source to stdout.\n\
 The default style is standard. Use --style=legacy for the previous layout.\n\
 Use --config=PATH and --config-option=KEY=VALUE to select and override TOML settings.\n\
 Use --emit=files|stdout|diff, --files-with-diff, --backup, --quiet, --verbose or --color=auto|always|never to control output.\n\
---emit=diff writes a complete unified patch. --color controls the human check diff.\n\
+--emit=diff writes a complete unified patch and cannot be combined with --files-with-diff.\n\
+--color controls the human check diff.\n\
 --line-range selects inclusive, one-based lines and expands to complete source items.\n\
 --expect-source-id requires the captured sha256: source identity to match.\n\
 --edits reports UTF-8 byte replacements without writing source files.\n\
@@ -304,6 +305,11 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     if options.emit == Some(EmitMode::Stdout) && (options.check || options.files_with_diff) {
         return Err(Box::new(usage(
             "--emit=stdout cannot be combined with --check or --files-with-diff.",
+        )));
+    }
+    if options.emit == Some(EmitMode::Diff) && options.files_with_diff {
+        return Err(Box::new(usage(
+            "--emit=diff cannot be combined with --files-with-diff.",
         )));
     }
     Ok(options)

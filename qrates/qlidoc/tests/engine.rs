@@ -255,6 +255,68 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
 }
 
 #[test]
+fn html_links_follow_generated_modules_and_keep_other_markdown_destinations() {
+    let mut input = sources(
+        "nested/a.qli",
+        r#"//! See [module b](b.md) and [its declaration][peer]. Also see [the guide](<雪 guide.html>), [the guide declaration](%E9%9B%AA%20guide.md#decl-guide), [project notes](../../notes.md) and [remote notes](https://example.com/b.md).
+//!
+//! [peer]: b.md?view=api#decl-b "Sibling module"
+/// See [top](../top.md#decl-top).
+pub fn a(b: Bit) -> Bit { b }
+"#,
+    );
+    for (label, name) in [
+        ("nested/b.qli", "b"),
+        ("nested/雪 guide.qli", "guide"),
+        ("top.qli", "top"),
+    ] {
+        input.insert(
+            label.into(),
+            format!("pub fn {name}(b: Bit) -> Bit {{ b }}\n").into_bytes(),
+        );
+    }
+
+    let markdown = render_files(&input, false).unwrap();
+    let markdown_page = page(&markdown, "modules/nested/a.md");
+    assert!(markdown_page.contains("[module b](b.md)"));
+    assert!(markdown_page.contains("[peer]: b.md?view=api#decl-b"));
+    for format in [OutputFormat::Html, OutputFormat::Both] {
+        let rendered = render_files_with_format(&input, false, format).unwrap();
+        let index = page(&rendered, "index.html");
+        let module = page(&rendered, "modules/nested/a.html");
+        for (href, index_href, label) in [
+            ("b.html", "modules/nested/b.html", "module b"),
+            ("b.html?view=api#decl-b", "modules/nested/b.html?view=api#decl-b", "its declaration"),
+            ("%E9%9B%AA%20guide.html", "modules/nested/%E9%9B%AA%20guide.html", "the guide"),
+            ("%E9%9B%AA%20guide.html#decl-guide", "modules/nested/%E9%9B%AA%20guide.html#decl-guide", "the guide declaration"),
+            ("../../notes.md", "modules/nested/../../notes.md", "project notes"),
+            ("https://example.com/b.md", "https://example.com/b.md", "remote notes"),
+        ] {
+            for (contents, target) in [(&module, href), (&index, index_href)] {
+                assert!(contents.contains(&format!(r#"href="{target}""#)), "{target}");
+                assert!(contents.contains(&format!(">{label}</a>")), "{label}");
+            }
+        }
+        assert!(index.contains(r#"title="Sibling module""#));
+        assert!(module.contains(r##"href="../top.html#decl-top""##));
+        for (label, anchor) in [
+            ("modules/nested/b.html", "decl-b"),
+            ("modules/nested/雪 guide.html", "decl-guide"),
+            ("modules/top.html", "decl-top"),
+        ] {
+            assert!(page(&rendered, label).contains(&format!(r#"id="{anchor}""#)));
+        }
+        if format == OutputFormat::Both {
+            for (label, bytes) in &markdown {
+                assert_eq!(&rendered[label], bytes, "{label}");
+            }
+        } else {
+            assert!(rendered.keys().all(|label| !label.ends_with(".md")));
+        }
+    }
+}
+
+#[test]
 fn public_reexports_retain_paths_comments_and_explicit_prelude_mode() {
     let input = sources(
         "facade.qli",
