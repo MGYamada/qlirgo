@@ -225,7 +225,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             && options
                 .source
                 .as_ref()
-                .is_some_and(|path| !path.extension().is_some_and(|extension| extension == "md"))
+                .is_some_and(|path| path.extension().is_none_or(|extension| extension != "md"))
         {
             return Err(usage("qlirgo doc --test expects a .md file."));
         }
