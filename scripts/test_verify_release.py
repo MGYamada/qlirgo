@@ -352,6 +352,12 @@ class ProductReleaseVersionTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 qrate_version(invalid)
 
+    def test_release_order_covers_all_three_stages(self):
+        from release_version import release_order
+        releases = ["0.2.9", "0.3.0-alpha", "0.3.0-alpha.2", "0.3.0-alpha.11",
+                    "0.3.0-beta", "0.3.0-beta.1", "0.3.0"]
+        self.assertEqual(sorted(reversed(releases), key=release_order), releases)
+
 
 if __name__ == "__main__":
     unittest.main()
