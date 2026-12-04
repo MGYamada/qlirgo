@@ -24,10 +24,10 @@ use super::rules::{
     IF_KNOWN_BIT_BRANCH, IF_NOT_ELSE, IF_REPEATED_CONDITION, IF_SAME_THEN_ELSE, LET_AND_RETURN,
     LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION,
     LITERAL_MATCH_SCRUTINEE, LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION,
-    MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_REPEAT_ZERO,
-    REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH,
-    STATIC_MULTIPLY_ZERO, STATIC_SELF_SUBTRACTION, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER,
-    UNUSED_IMPORT,
+    MATCH_SAME_ARMS, NEEDLESS_BOOL, NESTED_BIT_REPETITION, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE,
+    REDUNDANT_REPEAT_ZERO, REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule,
+    SINGLE_ARM_MATCH, STATIC_MULTIPLY_ZERO, STATIC_NAT_ZERO_COMPARISON, STATIC_SELF_SUBTRACTION,
+    UNCHANGED_STATIC_FOLD_CARRY, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER, UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
@@ -628,6 +628,36 @@ fn literal_static_arithmetic(natural: &Natural, left: i128, right: i128) -> Opti
     ))
 }
 
+fn static_fold_finding(
+    start: &Natural,
+    end: &Natural,
+    carry: &Pattern,
+    body: &Block,
+) -> Option<Finding> {
+    let (NatKind::Number(first), NatKind::Number(last)) = (&start.kind, &end.kind) else {
+        return None;
+    };
+    let (first, last) = (u32::try_from(*first).ok()?, u32::try_from(*last).ok()?);
+    match first.cmp(&last) {
+        Ordering::Equal => Some(Finding::new(
+            &EMPTY_STATIC_FOLD,
+            start.span.cover(end.span),
+            "This static fold has an empty range and returns the initial carry.",
+        )),
+        Ordering::Less
+            if matches!((&carry.kind, SimpleResult::block(body)),
+                (PatternKind::Name(name), Some(SimpleResult::Name(result))) if name.text == result) =>
+        {
+            Some(Finding::new(
+                &UNCHANGED_STATIC_FOLD_CARRY,
+                body.result.span,
+                "Every iteration of this static fold yields its carry unchanged.",
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn repeated_bit_condition(outer: &Ident, branch: &Block, established: bool) -> Option<Finding> {
     if !branch.statements.is_empty() || branch.implicit_result {
         return None;
@@ -1036,19 +1066,39 @@ impl<'a> Visitor<'a> {
     }
 
     fn static_if_condition(&self, predicate: &Predicate) -> Option<Finding> {
-        let (order, rule, first, second) = match (&predicate.left.kind, &predicate.right.kind) {
-            (NatKind::Number(left), NatKind::Number(right)) => (
+        let (order, rule, first, second) = match (
+            &predicate.left.kind,
+            predicate.comparison,
+            &predicate.right.kind,
+        ) {
+            (NatKind::Number(left), _, NatKind::Number(right)) => (
                 left.cmp(right),
                 &LITERAL_STATIC_IF_CONDITION,
                 "The literal comparison selects the first static branch.",
                 "The literal comparison selects the second static branch.",
             ),
-            (NatKind::Name(left), NatKind::Name(right)) if self.same_static_name(left, right) => (
-                Ordering::Equal,
-                &REDUNDANT_STATIC_COMPARISON,
-                "Comparing this static natural name with itself selects the first branch.",
-                "Comparing this static natural name with itself selects the second branch.",
-            ),
+            (NatKind::Name(left), _, NatKind::Name(right))
+                if self.same_static_name(left, right) =>
+            {
+                (
+                    Ordering::Equal,
+                    &REDUNDANT_STATIC_COMPARISON,
+                    "Comparing this static natural name with itself selects the first branch.",
+                    "Comparing this static natural name with itself selects the second branch.",
+                )
+            }
+            (NatKind::Name(name), Compare::Ge | Compare::Lt, NatKind::Number(0))
+            | (NatKind::Number(0), Compare::Le | Compare::Gt, NatKind::Name(name))
+                if self.active_binders.get(name.as_str()) == Some(&BindingKind::Static) =>
+            {
+                // Equality and a positive natural give the same result for these comparisons.
+                (
+                    Ordering::Equal,
+                    &STATIC_NAT_ZERO_COMPARISON,
+                    "This natural is at least zero, so the comparison selects the first static branch.",
+                    "This natural is at least zero, so the comparison selects the second static branch.",
+                )
+            }
             _ => return None,
         };
         let selects_first = match predicate.comparison {
@@ -1256,6 +1306,19 @@ impl<'a> Visitor<'a> {
                         "This Bit operation has the same operand on both sides.",
                     ));
                 }
+                for (outer, nested) in [(a, b), (b, a)] {
+                    let (left, right) = match (&nested.kind, is_and) {
+                        (BasisExprKind::And(left, right), true)
+                        | (BasisExprKind::Xor(left, right), false) => (left, right),
+                        _ => continue,
+                    };
+                    self.nested_bit_repetition(
+                        expression.span,
+                        SimpleResult::basis(outer),
+                        [SimpleResult::basis(left), SimpleResult::basis(right)],
+                        is_and,
+                    );
+                }
                 self.basis(a);
                 self.basis(b);
             }
@@ -1311,6 +1374,42 @@ impl<'a> Visitor<'a> {
                 },
             ));
         }
+    }
+
+    fn nested_bit_repetition(
+        &mut self,
+        span: Span,
+        outer: Option<SimpleResult<'_>>,
+        nested: [Option<SimpleResult<'_>>; 2],
+        is_and: bool,
+    ) {
+        let (
+            Some(SimpleResult::Name(repeated)),
+            [
+                Some(SimpleResult::Name(left)),
+                Some(SimpleResult::Name(right)),
+            ],
+        ) = (outer, nested)
+        else {
+            return;
+        };
+        // Equal inner operands already have their own diagnostic.
+        if left == right || (repeated != left && repeated != right) {
+            return;
+        }
+        if [left, right]
+            .into_iter()
+            .any(|name| self.active_binders.get(name) != Some(&BindingKind::Value))
+        {
+            return;
+        }
+        let message = if is_and {
+            format!("This conjunction tests the same Bit `{repeated}` twice.")
+        } else {
+            format!("The two occurrences of Bit `{repeated}` cancel in this xor.")
+        };
+        self.findings
+            .push(Finding::new(&NESTED_BIT_REPETITION, span, message));
     }
 
     fn static_op(&mut self, operation: &'a StaticOp) {
@@ -1511,16 +1610,8 @@ impl<'a> Visitor<'a> {
                 body,
                 ..
             } => {
-                if matches!((&start.kind, &end.kind),
-                    (NatKind::Number(first), NatKind::Number(last))
-                        if first == last && u32::try_from(*first).is_ok())
-                {
-                    self.findings.push(Finding::new(
-                        &EMPTY_STATIC_FOLD,
-                        start.span.cover(end.span),
-                        "This static fold has an empty range and returns the initial carry.",
-                    ));
-                }
+                self.findings
+                    .extend(static_fold_finding(start, end, carry, body));
                 self.natural(start);
                 self.natural(end);
                 self.expr(initial);
@@ -1569,6 +1660,22 @@ impl<'a> Visitor<'a> {
                         expression.span,
                         "This Bit operation has the same operand on both sides.",
                     ));
+                }
+                for (outer, nested) in [(a, b), (b, a)] {
+                    let (left, right) = match (&nested.kind, is_and) {
+                        (ExprKind::And(left, right), true)
+                        | (ExprKind::Xor(left, right), false) => (left, right),
+                        _ => continue,
+                    };
+                    self.nested_bit_repetition(
+                        expression.span,
+                        SimpleResult::runtime(&outer.kind),
+                        [
+                            SimpleResult::runtime(&left.kind),
+                            SimpleResult::runtime(&right.kind),
+                        ],
+                        is_and,
+                    );
                 }
                 self.expr(a);
                 self.expr(b);

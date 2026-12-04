@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 9;
+pub const CATALOG_VERSION: u32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,6 +170,16 @@ pub const NEEDLESS_BOOL: Rule = Rule {
     description: "A runtime conditional has statement-free branches with opposite literal Bit results.",
     rationale: "The conditional can be expressed using its Bit condition and, if needed, one negation.",
     suggestion: "Use the condition when the first branch yields 1, or negate it when the first branch yields 0.",
+};
+
+pub const NESTED_BIT_REPETITION: Rule = Rule {
+    id: "nested_bit_repetition",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A nested Bit conjunction or xor repeats a bare local operand across both operations.",
+    rationale: "A repeated Bit can be written once in a conjunction and cancels in xor.",
+    suggestion: "Review the repeated name. If intentional, retain one occurrence in a conjunction or use the remaining Bit in xor.",
 };
 
 pub const EQ_OP: Rule = Rule {
@@ -362,6 +372,16 @@ pub const STATIC_MULTIPLY_ZERO: Rule = Rule {
     suggestion: "Review whether zero is intended. Preserve the other operand's checked evaluation if it is required.",
 };
 
+pub const STATIC_NAT_ZERO_COMPARISON: Rule = Rule {
+    id: "static_nat_zero_comparison",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An if static compares a local natural name with zero and selects a fixed branch.",
+    rationale: "A static natural is always greater than or equal to zero.",
+    suggestion: "Review the comparison and preserve the selected branch's statements and bindings if simplifying.",
+};
+
 pub const STATIC_SELF_SUBTRACTION: Rule = Rule {
     id: "static_self_subtraction",
     group: Group::Complexity,
@@ -370,6 +390,16 @@ pub const STATIC_SELF_SUBTRACTION: Rule = Rule {
     description: "A static natural subtraction uses the same local natural name on both sides.",
     rationale: "Subtracting a natural from itself gives zero and can indicate an unintended repeated operand.",
     suggestion: "Use literal zero if it is intentional, or check whether one operand should refer to a different natural.",
+};
+
+pub const UNCHANGED_STATIC_FOLD_CARRY: Rule = Rule {
+    id: "unchanged_static_fold_carry",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static fold with a nonempty literal range yields its single carry unchanged and has no statements.",
+    rationale: "Each iteration returns the original carry, which may already have required evaluation or a quantum operation.",
+    suggestion: "Review whether the fold is needed. Preserve evaluation of the initial carry and any ownership transitions if simplifying.",
 };
 
 pub const UNIT_ARG: Rule = Rule {
@@ -383,7 +413,7 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 35] = [
+pub const RULES: [Rule; 38] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
@@ -408,6 +438,7 @@ pub const RULES: [Rule; 35] = [
     LITERAL_STATIC_IF_CONDITION,
     MATCH_SAME_ARMS,
     NEEDLESS_BOOL,
+    NESTED_BIT_REPETITION,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_REPEAT_ZERO,
@@ -415,7 +446,9 @@ pub const RULES: [Rule; 35] = [
     REDUNDANT_STATIC_COMPARISON,
     SINGLE_ARM_MATCH,
     STATIC_MULTIPLY_ZERO,
+    STATIC_NAT_ZERO_COMPARISON,
     STATIC_SELF_SUBTRACTION,
+    UNCHANGED_STATIC_FOLD_CARRY,
     UNIT_ARG,
     UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,

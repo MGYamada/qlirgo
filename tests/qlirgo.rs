@@ -504,7 +504,10 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         fn known_branch(bit:Bit, fallback:Bit)->Bit{if bit {bit} else {fallback}}\n\
         static fn zero_size[const n:Nat]()->Nat{0 * n}\n\
         static fn difference[const n:Nat]()->Nat{n - n}\n\
-        unitary fn same_operations(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>flip,1=>flip}}";
+        unitary fn same_operations(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>flip,1=>flip}}\n\
+        fn repeated_operand(a:Bit,b:Bit)->Bit{a xor (b xor a)}\n\
+        fn nonnegative[const n:Nat](b:Bit)->Bit{if static n >= 0 {b}else{not b}}\n\
+        unitary fn unchanged_carry(q:Q<Bit>)->Q<Bit>{qfor static k in 0..1 carry r=flip(q) {yield r;}}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -589,6 +592,9 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("static_multiply_zero", "warning"),
             ("static_self_subtraction", "warning"),
             ("coherent_same_arms", "warning"),
+            ("nested_bit_repetition", "warning"),
+            ("static_nat_zero_comparison", "warning"),
+            ("unchanged_static_fold_carry", "warning"),
             ("double_negation", "error"),
             ("bit_complement", "error"),
         ]

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the opt-in qlinties rules `nested_bit_repetition`, `static_nat_zero_comparison`, and `unchanged_static_fold_carry`.
+
 ## qlirgo 0.2.9 — 2026-12-04
 
 - Render standalone Markdown and include guides from the qrate's documentation root in the HTML reference.

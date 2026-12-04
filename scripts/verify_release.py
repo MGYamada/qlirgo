@@ -641,7 +641,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 9 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 10 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
@@ -652,12 +652,13 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
             "literal_bit_expression": "allow", "literal_if_condition": "allow", "literal_match_scrutinee": "allow",
             "literal_static_arithmetic": "allow", "literal_static_if_condition": "allow",
-            "match_same_arms": "allow", "needless_bool": "allow",
+            "match_same_arms": "allow", "needless_bool": "allow", "nested_bit_repetition": "allow",
             "redundant_locals": "allow",
             "redundant_repeat_one": "warning", "redundant_repeat_zero": "allow",
             "redundant_static_arithmetic": "allow",
             "redundant_static_comparison": "allow", "single_arm_match": "allow",
-            "static_multiply_zero": "allow", "static_self_subtraction": "allow",
+            "static_multiply_zero": "allow", "static_nat_zero_comparison": "allow", "static_self_subtraction": "allow",
+            "unchanged_static_fold_carry": "allow",
             "unit_arg": "allow", "unused_classical_parameter": "allow", "unused_import": "warning",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
