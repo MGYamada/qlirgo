@@ -31,7 +31,7 @@ pub(crate) struct SelectedExecutable {
 enum Snapshot {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     Anonymous,
-    Private(PrivateStage),
+    Private(Box<PrivateStage>),
 }
 
 impl SelectedExecutable {
@@ -150,7 +150,7 @@ impl SelectedExecutable {
                 digest,
                 path: executable,
                 file,
-                snapshot: Snapshot::Private(stage),
+                snapshot: Snapshot::Private(Box::new(stage)),
             };
             captured.verify()?;
             Ok(captured)
