@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Publish the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) with mdBook and GitHub Pages.
+
 ## qlirgo 0.2.9 — 2026-12-04
 
 - Render standalone Markdown and include guides from the qrate's documentation root in the HTML reference.
