@@ -42,3 +42,26 @@ the exact function name, and supply a reason. Run with
 require an explicit policy file. The
 [lint specification](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#lint-settings-and-rules)
 defines scope precedence and the policy schema.
+
+## Catalog 11
+
+The catalog includes 54 rules. The 16 additions default to `allow`, so
+you can enable them gradually in an existing policy. For example, use
+`qlinties --explain static_repeated_addend` to inspect the rule for `n + n`.
+Try a policy that enables static binding and Bit algebra diagnostics.
+
+```json
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "unused_static_parameter", "level": "warn"},
+    {"kind": "rule", "id": "unused_static_local", "level": "warn"},
+    {"kind": "rule", "id": "bit_factor_common_operand", "level": "warn"}
+  ]
+}
+```
+
+Use `qlirgo lint --lint-config=lint.json` with the saved policy, or
+`qlinties --list-rules --format=json` to inspect the entire catalog.
+The additional rules cover Bit simplifications, static branches and folds,
+checked natural arithmetic, record projection, and unused static bindings.

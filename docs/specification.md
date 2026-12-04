@@ -506,7 +506,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (10), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (11), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -554,6 +554,37 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
 Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.
+
+#### Catalog 11 additions
+
+The 16 rules below are opt-in advisory rules. The three existing default
+warnings keep their levels. Bit algebra rules that repeat or remove a
+reference require a visible local Bit name at each relevant occurrence.
+Runtime and basis expressions share the same Bit operation tests.
+
+| Rule | Finding |
+| --- | --- |
+| `bit_factor_common_operand` | An xor of two conjunctions with one common local Bit and two distinct other local Bits. It is equivalent to one conjunction with the xor of the other Bits. |
+| `bit_mixed_absorption` | `a and (a xor b)` or `a xor (a and b)` with distinct local Bits, in either operand order. The result is `a and not b`. |
+| `bit_nested_complement` | `a and (not a and b)` with distinct local Bits, in either operand order. The result is zero. |
+| `bit_xor_negated_operands` | An xor with two directly negated operands. Preserve both inputs and their left-to-right evaluation. |
+| `if_bit_xor` | A local Bit condition chooses between a different local Bit and its negation in statement-free runtime branches. |
+| `if_fixed_bit_result` | Statement-free runtime branches return the same fixed Bit because they read or negate the local Bit condition. A branch can also return a literal. |
+| `immediate_record_projection` | A field is read directly from a record whose written field values are names or Bit or Unit literals. Preserve all evaluated fields and ownership transfers when revising the expression. |
+| `nested_literal_static_arithmetic` | An arithmetic tree of literals includes a nested operation and every intermediate step succeeds in checked unsigned 32-bit arithmetic. It reports the resulting value. |
+| `single_iteration_static_fold` | A `for static` or `qfor static` has literal bounds with upper equal to lower plus one. Point to the range. An unchanged carry is reported by its own rule. |
+| `static_affine_comparison` | An `if static` compares two sums of the same visible Nat name and literal offsets. The selected branch is conditional on both sums being defined. Preserve overflow checks. |
+| `static_if_same_result` | Both statement-free static branches return the same name, Bit literal, or Unit. Preserve evaluation of the predicate and its checks. |
+| `static_nat_upper_bound_comparison` | An `if static` compares a visible Nat name with `4294967295` using `n <= max`, `max >= n`, `n > max`, or `max < n`. Other operators can depend on `n`. |
+| `static_repeated_addend` | A visible Nat name is added to itself. Multiplication by two retains the checked overflow boundary. |
+| `unused_static_fold_index` | The index has no possible use in its fold body. Point to the index name. |
+| `unused_static_local` | A `static let` name has no possible use before its scope ends. Point to the declared name. |
+| `unused_static_parameter` | A static parameter has no possible use in the declaration's signature, requirements, or body. Point to the parameter name. |
+
+The unused static rules belong to the idiom group. They accept an underscore
+prefix as an explicit indication of disuse and conservatively suppress
+findings when another binding or reference with the same spelling is visited.
+The other new rules belong to the complexity group.
 
 ## Formatting and documentation
 

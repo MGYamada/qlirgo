@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 10;
+pub const CATALOG_VERSION: u32 = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -412,22 +412,189 @@ pub const UNIT_ARG: Rule = Rule {
     suggestion: "Keep this argument and its evaluation order. Review whether the callee needs a classical Unit argument.",
 };
 
+pub const BIT_FACTOR_COMMON_OPERAND: Rule = Rule {
+    id: "bit_factor_common_operand",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An xor combines two conjunctions that share one of three distinct local Bit operands.",
+    rationale: "Factoring the shared Bit makes the common condition explicit and saves one conjunction.",
+    suggestion: "Factor the common Bit into one conjunction with the xor of the other two Bits.",
+};
+
+pub const BIT_MIXED_ABSORPTION: Rule = Rule {
+    id: "bit_mixed_absorption",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A local Bit occurs in both an xor and a conjunction with the same second local Bit.",
+    rationale: "These two-level forms return the repeated Bit only when the other Bit is zero.",
+    suggestion: "Consider a conjunction of the repeated Bit and the negation of the other Bit.",
+};
+
+pub const BIT_NESTED_COMPLEMENT: Rule = Rule {
+    id: "bit_nested_complement",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A conjunction combines a local Bit with a nested conjunction containing its negation and a different local Bit.",
+    rationale: "A Bit and its complement cannot both be one.",
+    suggestion: "Consider literal 0 for this conjunction of local Bits.",
+};
+
+pub const BIT_XOR_NEGATED_OPERANDS: Rule = Rule {
+    id: "bit_xor_negated_operands",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both operands of a Bit xor are directly negated.",
+    rationale: "Complementing both inputs preserves xor parity.",
+    suggestion: "Remove the two negations while evaluating each original input once in its original order.",
+};
+
+pub const IF_BIT_XOR: Rule = Rule {
+    id: "if_bit_xor",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A conditional on a local Bit chooses between a different local Bit and its negation.",
+    rationale: "The condition acts as a Bit toggle and both branches read the same local value.",
+    suggestion: "Consider xor or its negation to express the toggle.",
+};
+
+pub const IF_FIXED_BIT_RESULT: Rule = Rule {
+    id: "if_fixed_bit_result",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A conditional on a local Bit returns a fixed Bit by reading or negating that condition in a branch.",
+    rationale: "Each branch already fixes its condition, which can make both branch results equal.",
+    suggestion: "Consider using the indicated literal Bit.",
+};
+
+pub const IMMEDIATE_RECORD_PROJECTION: Rule = Rule {
+    id: "immediate_record_projection",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A field is read directly from a newly constructed record with simple field values.",
+    rationale: "The temporary record can obscure which field is used.",
+    suggestion: "Consider using the selected value directly when all field evaluation and ownership transfers are preserved.",
+};
+
+pub const NESTED_LITERAL_STATIC_ARITHMETIC: Rule = Rule {
+    id: "nested_literal_static_arithmetic",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Nested literal static arithmetic has a fully defined unsigned 32-bit result.",
+    rationale: "The complete calculation can be expressed as one literal when every intermediate operation is valid.",
+    suggestion: "Consider using the reported natural literal.",
+};
+
+pub const SINGLE_ITERATION_STATIC_FOLD: Rule = Rule {
+    id: "single_iteration_static_fold",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "The literal bounds of a static fold differ by exactly one iteration.",
+    rationale: "A fold with one known iteration can obscure a single carry transition.",
+    suggestion: "Consider spelling the single iteration directly while preserving the index, initial carry, and ownership transitions.",
+};
+
+pub const STATIC_AFFINE_COMPARISON: Rule = Rule {
+    id: "static_affine_comparison",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static conditional compares two additions with the same local natural and different or equal literal offsets.",
+    rationale: "On defined additions, the offsets determine the order of the two results.",
+    suggestion: "Review the selected branch and preserve the checked additions and any overflow conditions.",
+};
+
+pub const STATIC_IF_SAME_RESULT: Rule = Rule {
+    id: "static_if_same_result",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both branches of a static conditional return the same simple result.",
+    rationale: "The branch choice does not distinguish the returned value.",
+    suggestion: "Consider sharing the result while preserving predicate evaluation and its static checks.",
+};
+
+pub const STATIC_NAT_UPPER_BOUND_COMPARISON: Rule = Rule {
+    id: "static_nat_upper_bound_comparison",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static conditional compares a local natural against 4294967295 with an operator that fixes the branch.",
+    rationale: "An unsigned 32-bit natural cannot exceed 4294967295.",
+    suggestion: "Review the branch that is always selected for this comparison.",
+};
+
+pub const STATIC_REPEATED_ADDEND: Rule = Rule {
+    id: "static_repeated_addend",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static natural is added to itself using the same visible name twice.",
+    rationale: "Multiplication by two has the same result and the same checked overflow boundary.",
+    suggestion: "Consider multiplying the natural by 2.",
+};
+
+pub const UNUSED_STATIC_FOLD_INDEX: Rule = Rule {
+    id: "unused_static_fold_index",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static fold index has no possible use in its body.",
+    rationale: "An explicitly unused index makes it clear that the body depends on the carry and other inputs.",
+    suggestion: "If the index is intentionally unused, give it a name beginning with an underscore.",
+};
+
+pub const UNUSED_STATIC_LOCAL: Rule = Rule {
+    id: "unused_static_local",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static local binding has no possible use in its remaining lexical scope.",
+    rationale: "An unused static name can indicate an overlooked dimension or other compile-time input.",
+    suggestion: "Review whether the binding is needed and preserve any static checks that are intentional.",
+};
+
+pub const UNUSED_STATIC_PARAMETER: Rule = Rule {
+    id: "unused_static_parameter",
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static parameter has no possible use in the declaration's signature, requirements, or body.",
+    rationale: "An unused parameter can obscure the inputs that specialize a declaration.",
+    suggestion: "Review the parameter and any callers before changing the declaration's interface.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 38] = [
+pub const RULES: [Rule; 54] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
+    BIT_FACTOR_COMMON_OPERAND,
     BIT_IDENTITY,
+    BIT_MIXED_ABSORPTION,
+    BIT_NESTED_COMPLEMENT,
+    BIT_XOR_NEGATED_OPERANDS,
     BIT_XOR_ONE,
     COHERENT_SAME_ARMS,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EMPTY_STATIC_FOLD,
     EQ_OP,
+    IF_BIT_XOR,
+    IF_FIXED_BIT_RESULT,
     IF_KNOWN_BIT_BRANCH,
     IF_NOT_ELSE,
     IF_REPEATED_CONDITION,
     IF_SAME_THEN_ELSE,
+    IMMEDIATE_RECORD_PROJECTION,
     LET_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
     LET_UNIT_VALUE,
@@ -439,19 +606,28 @@ pub const RULES: [Rule; 38] = [
     MATCH_SAME_ARMS,
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
+    NESTED_LITERAL_STATIC_ARITHMETIC,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_REPEAT_ZERO,
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
     SINGLE_ARM_MATCH,
+    SINGLE_ITERATION_STATIC_FOLD,
+    STATIC_AFFINE_COMPARISON,
+    STATIC_IF_SAME_RESULT,
     STATIC_MULTIPLY_ZERO,
+    STATIC_NAT_UPPER_BOUND_COMPARISON,
     STATIC_NAT_ZERO_COMPARISON,
+    STATIC_REPEATED_ADDEND,
     STATIC_SELF_SUBTRACTION,
     UNCHANGED_STATIC_FOLD_CARRY,
     UNIT_ARG,
     UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,
+    UNUSED_STATIC_FOLD_INDEX,
+    UNUSED_STATIC_LOCAL,
+    UNUSED_STATIC_PARAMETER,
 ];
 
 pub fn find(id: &str) -> Option<&'static Rule> {

@@ -604,6 +604,70 @@ impl<'a> SimpleResult<'a> {
     }
 }
 
+/// A shallow view of the Bit syntax shared by runtime and basis expressions.
+#[derive(Clone, Copy)]
+enum BitExpr<'a> {
+    Runtime(&'a Expr),
+    Basis(&'a BasisExpr),
+}
+
+impl<'a> BitExpr<'a> {
+    fn simple(self) -> Option<SimpleResult<'a>> {
+        match self {
+            Self::Runtime(expr) => SimpleResult::runtime(&expr.kind),
+            Self::Basis(expr) => SimpleResult::basis(expr),
+        }
+    }
+
+    fn name(self) -> Option<&'a str> {
+        match self.simple()? {
+            SimpleResult::Name(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    fn negated(self) -> Option<Self> {
+        match self {
+            Self::Runtime(Expr {
+                kind: ExprKind::Not(operand),
+                ..
+            }) => Some(Self::Runtime(operand)),
+            Self::Basis(BasisExpr {
+                kind: BasisExprKind::Not(operand),
+                ..
+            }) => Some(Self::Basis(operand)),
+            _ => None,
+        }
+    }
+
+    fn binary(self) -> Option<(bool, [Self; 2])> {
+        Some(match self {
+            Self::Runtime(Expr {
+                kind: ExprKind::And(left, right),
+                ..
+            }) => (true, [Self::Runtime(left), Self::Runtime(right)]),
+            Self::Runtime(Expr {
+                kind: ExprKind::Xor(left, right),
+                ..
+            }) => (false, [Self::Runtime(left), Self::Runtime(right)]),
+            Self::Basis(BasisExpr {
+                kind: BasisExprKind::And(left, right),
+                ..
+            }) => (true, [Self::Basis(left), Self::Basis(right)]),
+            Self::Basis(BasisExpr {
+                kind: BasisExprKind::Xor(left, right),
+                ..
+            }) => (false, [Self::Basis(left), Self::Basis(right)]),
+            _ => return None,
+        })
+    }
+
+    fn branch(block: &'a Block) -> Option<Self> {
+        (block.statements.is_empty() && !block.implicit_result)
+            .then_some(Self::Runtime(&block.result))
+    }
+}
+
 fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
     SimpleResult::runtime(left).is_some_and(|left| Some(left) == SimpleResult::runtime(right))
 }
@@ -614,18 +678,38 @@ fn single_literal_is(operands: [Option<i128>; 2], expected: i128) -> bool {
 
 fn literal_static_arithmetic(natural: &Natural, left: i128, right: i128) -> Option<Finding> {
     // Concrete Qleisli Naturals use unsigned 32-bit checked arithmetic.
-    let (left, right) = (u32::try_from(left).ok()?, u32::try_from(right).ok()?);
-    let value = match natural.kind {
-        NatKind::Add(..) => left.checked_add(right),
-        NatKind::Sub(..) => left.checked_sub(right),
-        NatKind::Mul(..) => left.checked_mul(right),
-        _ => return None,
-    }?;
+    let value = checked_static_arithmetic(
+        &natural.kind,
+        u32::try_from(left).ok()?,
+        u32::try_from(right).ok()?,
+    )?;
     Some(Finding::new(
         &LITERAL_STATIC_ARITHMETIC,
         natural.span,
         format!("This static natural operation evaluates to {value}."),
     ))
+}
+
+fn checked_static_arithmetic(kind: &NatKind, left: u32, right: u32) -> Option<u32> {
+    match kind {
+        NatKind::Add(..) => left.checked_add(right),
+        NatKind::Sub(..) => left.checked_sub(right),
+        NatKind::Mul(..) => left.checked_mul(right),
+        _ => None,
+    }
+}
+
+fn static_offset(natural: &Natural) -> Option<(&str, u32)> {
+    let NatKind::Add(left, right) = &natural.kind else {
+        return None;
+    };
+    match (&left.kind, &right.kind) {
+        (NatKind::Name(name), NatKind::Number(offset))
+        | (NatKind::Number(offset), NatKind::Name(name)) => {
+            Some((name, u32::try_from(*offset).ok()?))
+        }
+        _ => None,
+    }
 }
 
 fn static_fold_finding(
@@ -654,6 +738,11 @@ fn static_fold_finding(
                 "Every iteration of this static fold yields its carry unchanged.",
             ))
         }
+        Ordering::Less if last - first == 1 => Some(Finding::new(
+            &rules::SINGLE_ITERATION_STATIC_FOLD,
+            start.span.cover(end.span),
+            format!("This static fold executes once with index {first}."),
+        )),
         _ => None,
     }
 }
@@ -711,6 +800,7 @@ struct Visitor<'a> {
     names: BTreeSet<String>,
     active_binders: BTreeMap<&'a str, BindingKind>,
     unused_parameters: BTreeMap<&'a str, Span>,
+    unused_static: BTreeMap<&'a str, (Span, &'static Rule)>,
     binding_undo: Vec<(&'a str, Option<BindingKind>)>,
     qualified_calls: Vec<&'a Ident>,
     bare_observation_primitives: BTreeSet<&'static str>,
@@ -847,10 +937,28 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    fn possible_use(&mut self, name: &str) {
+        self.names.insert(name.to_owned());
+        self.unused_static.remove(name);
+    }
+
     fn name(&mut self, name: &Ident) {
-        self.names.insert(name.text.clone());
+        self.possible_use(&name.text);
         // A reference or shadowing binder with this spelling can suppress the lint.
         self.unused_parameters.remove(name.text.as_str());
+    }
+
+    fn track_static(&mut self, name: &'a Ident, rule: &'static Rule) {
+        if !name.text.starts_with('_') {
+            self.unused_static.insert(&name.text, (name.span, rule));
+        }
+    }
+
+    fn report_unused_static(&mut self, name: &Ident) {
+        if let Some((span, rule)) = self.unused_static.remove(name.text.as_str()) {
+            self.findings
+                .push(Finding::new(rule, span, rule.description));
+        }
     }
 
     fn binder(&mut self, name: &'a Ident, kind: BindingKind) {
@@ -906,6 +1014,9 @@ impl<'a> Visitor<'a> {
         // Static parameters are visible in all parameter annotations.
         for parameter in &decl.static_params {
             self.binder(&parameter.name, BindingKind::Static);
+        }
+        for parameter in &decl.static_params {
+            self.track_static(&parameter.name, &rules::UNUSED_STATIC_PARAMETER);
         }
         for parameter in &decl.static_params {
             match &parameter.kind {
@@ -976,6 +1087,9 @@ impl<'a> Visitor<'a> {
                 )
             }));
         self.unused_parameters.clear();
+        for parameter in &decl.static_params {
+            self.report_unused_static(&parameter.name);
+        }
         self.restore_binders(checkpoint);
     }
 
@@ -994,10 +1108,14 @@ impl<'a> Visitor<'a> {
     }
 
     fn natural(&mut self, natural: &'a Natural) {
+        let _ = self.evaluated_natural(natural);
+    }
+
+    fn evaluated_natural(&mut self, natural: &'a Natural) -> Option<u32> {
         match &natural.kind {
-            NatKind::Number(_) => {}
+            NatKind::Number(value) => return u32::try_from(*value).ok(),
             NatKind::Name(name) => {
-                self.names.insert(name.clone());
+                self.possible_use(name);
             }
             NatKind::Call { callee, arguments } => {
                 self.call(callee);
@@ -1008,10 +1126,23 @@ impl<'a> Visitor<'a> {
             NatKind::Add(left, right) | NatKind::Sub(left, right) | NatKind::Mul(left, right) => {
                 let finding = self.static_arithmetic(natural, left, right);
                 self.findings.extend(finding);
-                self.natural(left);
-                self.natural(right);
+                let (left_value, right_value) =
+                    (self.evaluated_natural(left), self.evaluated_natural(right));
+                let value = checked_static_arithmetic(&natural.kind, left_value?, right_value?)?;
+                if !matches!(
+                    (&left.kind, &right.kind),
+                    (NatKind::Number(_), NatKind::Number(_))
+                ) {
+                    self.findings.push(Finding::new(
+                        &rules::NESTED_LITERAL_STATIC_ARITHMETIC,
+                        natural.span,
+                        format!("This nested static arithmetic evaluates to {value}."),
+                    ));
+                }
+                return Some(value);
             }
         }
+        None
     }
 
     fn static_arithmetic(
@@ -1051,6 +1182,14 @@ impl<'a> Visitor<'a> {
             (
                 &STATIC_SELF_SUBTRACTION,
                 "Subtracting this static natural from itself produces zero.",
+            )
+        } else if matches!(natural.kind, NatKind::Add(..))
+            && matches!((&left.kind, &right.kind), (NatKind::Name(left), NatKind::Name(right))
+                if self.same_static_name(left, right))
+        {
+            (
+                &rules::STATIC_REPEATED_ADDEND,
+                "The same static natural is added twice.",
             )
         } else {
             return None;
@@ -1101,7 +1240,30 @@ impl<'a> Visitor<'a> {
                     "This natural is at least zero, so the comparison selects the second static branch.",
                 )
             }
-            _ => return None,
+            (NatKind::Name(name), Compare::Le | Compare::Gt, NatKind::Number(max))
+            | (NatKind::Number(max), Compare::Ge | Compare::Lt, NatKind::Name(name))
+                if *max == i128::from(u32::MAX) && self.same_static_name(name, name) =>
+            {
+                (
+                    Ordering::Equal,
+                    &rules::STATIC_NAT_UPPER_BOUND_COMPARISON,
+                    "This natural cannot exceed 4294967295, so the comparison selects the first static branch.",
+                    "This natural cannot exceed 4294967295, so the comparison selects the second static branch.",
+                )
+            }
+            _ => {
+                let (left, left_offset) = static_offset(&predicate.left)?;
+                let (right, right_offset) = static_offset(&predicate.right)?;
+                if !self.same_static_name(left, right) {
+                    return None;
+                }
+                (
+                    left_offset.cmp(&right_offset),
+                    &rules::STATIC_AFFINE_COMPARISON,
+                    "When both sums are defined, their literal offsets select the first static branch.",
+                    "When both sums are defined, their literal offsets select the second static branch.",
+                )
+            }
         };
         let selects_first = match predicate.comparison {
             Compare::Eq => order.is_eq(),
@@ -1149,6 +1311,7 @@ impl<'a> Visitor<'a> {
                 StmtKind::StaticLet { name, value } => {
                     self.natural(value);
                     self.binder(name, BindingKind::Static);
+                    self.track_static(name, &rules::UNUSED_STATIC_LOCAL);
                 }
                 StmtKind::Let { pattern, value } => {
                     let ownership = self.ownership_binding(pattern, value, statement.span);
@@ -1179,6 +1342,11 @@ impl<'a> Visitor<'a> {
             }
         }
         self.expr(&block.result);
+        for statement in &block.statements {
+            if let StmtKind::StaticLet { name, .. } = &statement.kind {
+                self.report_unused_static(name);
+            }
+        }
         self.restore_binders(checkpoint);
     }
 
@@ -1225,6 +1393,148 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    fn local_bit_name(&self, expression: BitExpr<'a>) -> Option<&'a str> {
+        expression
+            .name()
+            .filter(|name| self.active_binders.get(name) == Some(&BindingKind::Value))
+    }
+
+    fn local_conjunction(&self, expression: BitExpr<'a>) -> Option<[&'a str; 2]> {
+        let (true, [left, right]) = expression.binary()? else {
+            return None;
+        };
+        let (left, right) = (self.local_bit_name(left)?, self.local_bit_name(right)?);
+        (left != right).then_some([left, right])
+    }
+
+    fn bit_idioms(&mut self, span: Span, is_and: bool, [left, right]: [BitExpr<'a>; 2]) {
+        if !is_and {
+            if left.negated().is_some() && right.negated().is_some() {
+                self.findings.push(Finding::new(
+                    &rules::BIT_XOR_NEGATED_OPERANDS,
+                    span,
+                    "Negating both operands leaves the xor result unchanged.",
+                ));
+            }
+            if let (Some(first), Some(second)) =
+                (self.local_conjunction(left), self.local_conjunction(right))
+            {
+                let mut shared = first.into_iter().filter(|name| second.contains(name));
+                if let Some(common) = shared.next().filter(|_| shared.next().is_none()) {
+                    self.findings.push(Finding::new(
+                        &rules::BIT_FACTOR_COMMON_OPERAND,
+                        span,
+                        format!("Both conjunctions test the local Bit `{common}`."),
+                    ));
+                }
+            }
+        }
+        for (outer, nested) in [(left, right), (right, left)] {
+            let (Some(outer), Some((nested_and, [a, b]))) =
+                (self.local_bit_name(outer), nested.binary())
+            else {
+                continue;
+            };
+            if is_and != nested_and {
+                if let (Some(a), Some(b)) = (self.local_bit_name(a), self.local_bit_name(b)) {
+                    if a != b && [a, b].contains(&outer) {
+                        self.findings.push(Finding::new(
+                            &rules::BIT_MIXED_ABSORPTION,
+                            span,
+                            format!(
+                                "The result is one only when `{outer}` is one and the other Bit is zero."
+                            ),
+                        ));
+                    }
+                }
+            } else if is_and
+                && [(a, b), (b, a)].into_iter().any(|(negated, other)| {
+                    negated
+                        .negated()
+                        .and_then(|inner| self.local_bit_name(inner))
+                        == Some(outer)
+                        && self.local_bit_name(other).is_some_and(|name| name != outer)
+                })
+            {
+                self.findings.push(Finding::new(
+                    &rules::BIT_NESTED_COMPLEMENT,
+                    span,
+                    format!("This conjunction tests both `{outer}` and its negation."),
+                ));
+            }
+        }
+    }
+
+    fn conditional_bit_idiom(
+        &self,
+        span: Span,
+        condition: &'a Expr,
+        then_branch: &'a Block,
+        else_branch: &'a Block,
+    ) -> Option<Finding> {
+        let condition = self.local_bit_name(BitExpr::Runtime(condition))?;
+        let first = BitExpr::branch(then_branch)?;
+        let second = BitExpr::branch(else_branch)?;
+        let when = |value: BitExpr<'a>, established: bool| {
+            if value.name() == Some(condition) {
+                Some(established)
+            } else if value.negated().and_then(BitExpr::name) == Some(condition) {
+                Some(!established)
+            } else if let Some(SimpleResult::Bit(value)) = value.simple() {
+                Some(value)
+            } else {
+                None
+            }
+        };
+        if let (Some(first_value), Some(second_value)) = (when(first, true), when(second, false)) {
+            let both_literal = matches!(
+                (first.simple(), second.simple()),
+                (Some(SimpleResult::Bit(_)), Some(SimpleResult::Bit(_)))
+            );
+            if first_value == second_value && !both_literal {
+                return Some(Finding::new(
+                    &rules::IF_FIXED_BIT_RESULT,
+                    span,
+                    format!(
+                        "This conditional always produces Bit {}.",
+                        u8::from(first_value)
+                    ),
+                ));
+            }
+        }
+        for (negative, positive, operation) in
+            [(first, second, "xor"), (second, first, "negated xor")]
+        {
+            if let Some(bit) = self
+                .local_bit_name(positive)
+                .filter(|name| *name != condition)
+            {
+                if negative
+                    .negated()
+                    .and_then(|inner| self.local_bit_name(inner))
+                    == Some(bit)
+                {
+                    return Some(Finding::new(
+                        &rules::IF_BIT_XOR,
+                        span,
+                        format!(
+                            "This conditional computes the {operation} of `{condition}` and `{bit}`."
+                        ),
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    fn record_projection(&mut self, span: Span) {
+        self.findings.push(Finding::new(
+            &rules::IMMEDIATE_RECORD_PROJECTION,
+            span,
+            "This expression immediately reads a field of a record it just constructed.",
+        ));
+    }
+
     fn basis(&mut self, expression: &'a BasisExpr) {
         match &expression.kind {
             BasisExprKind::Match(selection) => {
@@ -1252,7 +1562,15 @@ impl<'a> Visitor<'a> {
                     self.basis(&field.value);
                 }
             }
-            BasisExprKind::Field { receiver, .. } | BasisExprKind::BitIndex { receiver, .. } => {
+            BasisExprKind::Field { receiver, .. } => {
+                if matches!(&receiver.kind, BasisExprKind::Record(record)
+                    if record.fields.iter().all(|field| SimpleResult::basis(&field.value).is_some()))
+                {
+                    self.record_projection(expression.span);
+                }
+                self.basis(receiver);
+            }
+            BasisExprKind::BitIndex { receiver, .. } => {
                 self.basis(receiver);
             }
             BasisExprKind::Name(name) => self.name(name),
@@ -1286,6 +1604,11 @@ impl<'a> Visitor<'a> {
                     _ => None,
                 };
                 let is_and = matches!(expression.kind, BasisExprKind::And(..));
+                self.bit_idioms(
+                    expression.span,
+                    is_and,
+                    [BitExpr::Basis(a), BitExpr::Basis(b)],
+                );
                 self.binary_bit_operation(expression.span, [literal(a), literal(b)], is_and);
                 if let (BasisExprKind::Name(name), BasisExprKind::Not(inner))
                 | (BasisExprKind::Not(inner), BasisExprKind::Name(name)) = (&a.kind, &b.kind)
@@ -1504,7 +1827,14 @@ impl<'a> Visitor<'a> {
                     self.expr(&field.value);
                 }
             }
-            ExprKind::Field { receiver, .. } => self.expr(receiver),
+            ExprKind::Field { receiver, .. } => {
+                if matches!(&receiver.kind, ExprKind::Record(record)
+                    if record.fields.iter().all(|field| SimpleResult::runtime(&field.value.kind).is_some()))
+                {
+                    self.record_projection(expression.span);
+                }
+                self.expr(receiver);
+            }
             ExprKind::UnsupportedClosure(closure) => {
                 self.scoped(|visitor| {
                     for parameter in &closure.parameters {
@@ -1621,6 +1951,14 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.static_if_condition(predicate);
                 self.findings.extend(finding);
+                let first = SimpleResult::block(then_branch);
+                if first.is_some() && first == SimpleResult::block(else_branch) {
+                    self.findings.push(Finding::new(
+                        &rules::STATIC_IF_SAME_RESULT,
+                        expression.span,
+                        "Both static branches return the same simple result.",
+                    ));
+                }
                 self.predicate(predicate);
                 self.block(then_branch);
                 self.block(else_branch);
@@ -1642,7 +1980,9 @@ impl<'a> Visitor<'a> {
                 self.scoped(|visitor| {
                     visitor.binder(index, BindingKind::Static);
                     visitor.pattern(carry);
+                    visitor.track_static(index, &rules::UNUSED_STATIC_FOLD_INDEX);
                     visitor.block(body);
+                    visitor.report_unused_static(index);
                 });
             }
             ExprKind::Name(name) => self.name(name),
@@ -1670,6 +2010,11 @@ impl<'a> Visitor<'a> {
                     _ => None,
                 };
                 let is_and = matches!(expression.kind, ExprKind::And(..));
+                self.bit_idioms(
+                    expression.span,
+                    is_and,
+                    [BitExpr::Runtime(a), BitExpr::Runtime(b)],
+                );
                 self.binary_bit_operation(expression.span, [literal(a), literal(b)], is_and);
                 if let (ExprKind::Name(name), ExprKind::Not(inner))
                 | (ExprKind::Not(inner), ExprKind::Name(name)) = (&a.kind, &b.kind)
@@ -1724,6 +2069,13 @@ impl<'a> Visitor<'a> {
                 then_branch,
                 else_branch,
             } => {
+                let finding = self.conditional_bit_idiom(
+                    expression.span,
+                    condition,
+                    then_branch,
+                    else_branch,
+                );
+                self.findings.extend(finding);
                 if let ExprKind::Bit(value) = condition.kind {
                     self.findings.push(Finding::new(
                         &LITERAL_IF_CONDITION,
@@ -1865,6 +2217,7 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{UNUSED_STATIC_FOLD_INDEX, UNUSED_STATIC_LOCAL};
     use crate::snapshot::Files;
 
     #[test]
@@ -2103,6 +2456,9 @@ fn expressions(q: Q<Bit>) -> Q<Bit> {
             [
                 (DOUBLE_INVERSE.id, "adjoint(adjoint(operation))"),
                 (REDUNDANT_REPEAT_ONE.id, "power(repeatable, 1)"),
+                (UNUSED_STATIC_FOLD_INDEX.id, "i"),
+                (UNUSED_STATIC_FOLD_INDEX.id, "j"),
+                (UNUSED_STATIC_LOCAL.id, "local"),
             ]
         );
         // A natural expression or exponent is not evaluated by the literal-one lint.

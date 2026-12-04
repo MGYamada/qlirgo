@@ -659,7 +659,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 10 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 11 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
@@ -678,6 +678,22 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "static_multiply_zero": "allow", "static_nat_zero_comparison": "allow", "static_self_subtraction": "allow",
             "unchanged_static_fold_carry": "allow",
             "unit_arg": "allow", "unused_classical_parameter": "allow", "unused_import": "warning",
+            "bit_factor_common_operand": "allow",
+            "bit_mixed_absorption": "allow",
+            "bit_nested_complement": "allow",
+            "bit_xor_negated_operands": "allow",
+            "if_bit_xor": "allow",
+            "if_fixed_bit_result": "allow",
+            "immediate_record_projection": "allow",
+            "nested_literal_static_arithmetic": "allow",
+            "single_iteration_static_fold": "allow",
+            "static_affine_comparison": "allow",
+            "static_if_same_result": "allow",
+            "static_nat_upper_bound_comparison": "allow",
+            "static_repeated_addend": "allow",
+            "unused_static_fold_index": "allow",
+            "unused_static_local": "allow",
+            "unused_static_parameter": "allow",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]
