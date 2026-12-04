@@ -58,6 +58,10 @@ fn renders_standalone_markdown_without_sources_or_checker() {
 
 [Jump](#try-it)
 
+## Query
+
+[Search concepts](#query)
+
 <!-- qlirgo-example {"expect":"run"} -->
 
 <!--
@@ -92,6 +96,8 @@ Text before an inline <!-- hidden inline comment --> end.
     let guide = binary_text(&rendered.join("guides/README.html"));
     assert!(guide.contains("<h2 id=\"try-it\">Try it</h2>"), "{guide}");
     assert!(guide.contains("href=\"#try-it\""));
+    assert!(guide.contains("<h2 id=\"query\">Query</h2>"));
+    assert!(guide.contains("href=\"#query\""));
     assert!(guide.contains("&lt;script&gt;"));
     assert!(guide.contains("Text after the comment."));
     assert!(guide.contains("This is a literal example."));

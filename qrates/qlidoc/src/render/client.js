@@ -1,6 +1,7 @@
 (() => {
     const storageKey = 'qlidoc.color-scheme';
     const appearanceSelect = '.site-header .appearance select';
+    const searchInput = '.search-form input#query';
     const scheme = document.querySelector('meta[name="color-scheme"]');
     const setScheme = (value) => {
         const setting = value === 'light' || value === 'dark' ? value : 'system';
@@ -43,7 +44,7 @@
 
     function setupSearch() {
         const searchLink = document.querySelector('[data-search-link]');
-        const input = document.querySelector('#query');
+        const input = document.querySelector(searchInput);
         searchLink.setAttribute('aria-keyshortcuts', '/');
         document.addEventListener('keydown', (event) => {
             if (event.key !== '/' || event.defaultPrevented || event.repeat || event.isComposing ||
@@ -175,6 +176,6 @@
             update();
             narrow.addEventListener('change', update);
         }
-        if (location.hash === '#query') document.querySelector('#query')?.focus();
+        if (location.hash === '#query') document.querySelector(searchInput)?.focus();
     });
 })();
