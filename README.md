@@ -25,8 +25,8 @@ export PATH="$HOME/.local/qlirgo-0.2.9/bin:$PATH"
 To update, download `install.sh` from the target release and pass the existing
 installation prefix.
 
-Checking, building, and linting nonempty sources require an explicit
-`QLEISLI_KERNEL` path. Linux x86_64 and Apple Silicon users can download a
+Checking, building, and linting nonempty sources and running executable
+documentation examples require an explicit `QLEISLI_KERNEL` path. Linux x86_64 and Apple Silicon users can download a
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)

@@ -1,6 +1,6 @@
 # Changelog
 
-## qlirgo 0.2.9 — Unreleased
+## qlirgo 0.2.9 — 2026-12-04
 
 - Render standalone Markdown and include guides from the qrate's documentation root in the HTML reference.
 - Execute explicitly annotated Markdown examples with `qlirgo doc --test`. Select a named function and compare its simulated bit outcome or distribution with the declared expectation.

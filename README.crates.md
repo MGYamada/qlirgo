@@ -25,7 +25,7 @@ qlirgo --version
 ```
 
 Qlirgo 0.2.9 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
-require a matching native checker. Linux x86_64 and Apple Silicon users can
+and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
 download it. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/toolchains.md#native-checker-on-intel-macos)
