@@ -1,5 +1,6 @@
 //! Extract explicitly runnable examples from captured Markdown.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -167,8 +168,34 @@ fn bad(location: &Location, message: impl Into<String>) -> Diagnostic {
     diagnostic
 }
 
+// pulldown-cmark accepts spaces but not tabs after a closing fence.
+// Normalize the suffix for parsing and keep every original byte offset.
+fn normalize_fence_tabs(text: &str) -> Cow<'_, str> {
+    let mut normalized = None;
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\r', '\n']);
+        let fence = content.trim_end_matches([' ', '\t']);
+        if content[fence.len()..].contains('\t') {
+            let markers = fence.trim_start_matches([' ', '\t', '>']).as_bytes();
+            if let [first @ (b'`' | b'~'), rest @ ..] = markers {
+                if rest.len() >= 2 && rest.iter().all(|byte| byte == first) {
+                    let suffix = start + fence.len()..start + content.len();
+                    let spaces = " ".repeat(suffix.len());
+                    normalized
+                        .get_or_insert_with(|| text.to_owned())
+                        .replace_range(suffix, &spaces);
+                }
+            }
+        }
+        start += line.len();
+    }
+    normalized.map_or(Cow::Borrowed(text), Cow::Owned)
+}
+
 fn read_fence<'a>(
     text: &str,
+    parser_text: &str,
     events: &mut impl Iterator<Item = (Event<'a>, Range<usize>)>,
     location: &Location,
 ) -> Result<Vec<u8>, Diagnostic> {
@@ -204,7 +231,7 @@ fn read_fence<'a>(
                 // An explicit closing fence extends the parser's span past the last
                 // code text. Container prefixes can precede the delimiter on that line.
                 let closed = text.get(body_end..range.end).is_some_and(|tail| {
-                    tail.trim_end_matches(' ')
+                    tail.trim_end_matches([' ', '\t'])
                         .bytes()
                         .rev()
                         .take_while(|&byte| byte == marker)
@@ -217,8 +244,14 @@ fn read_fence<'a>(
                     Err(bad(location, "Unclosed qli fence."))
                 };
             }
-            Event::Text(text) if bytes.len() + text.len() <= MAX_SOURCE_BYTES => {
-                bytes.extend_from_slice(text.as_bytes());
+            Event::Text(piece) if bytes.len() + piece.len() <= MAX_SOURCE_BYTES => {
+                // Keep original source whitespace inside the code block.
+                let content = if parser_text[range.clone()] == *piece {
+                    &text[range.clone()]
+                } else {
+                    piece.as_ref()
+                };
+                bytes.extend_from_slice(content.as_bytes());
                 body_end = body_end.max(range.end);
             }
             _ => return Err(bad(location, "An example module exceeds the 64 KiB limit.")),
@@ -237,7 +270,8 @@ pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
             )
         })?;
         let mut ids = BTreeSet::new();
-        let mut events = Parser::new(text)
+        let parser_text = normalize_fence_tabs(text);
+        let mut events = Parser::new(&parser_text)
             .into_offset_iter()
             .filter(|(event, _)| match event {
                 Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => false,
@@ -332,7 +366,8 @@ pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
             let captured = files
                 .into_iter()
                 .map(|label| {
-                    read_fence(text, &mut events, &location).map(|content| (label, content))
+                    read_fence(text, &parser_text, &mut events, &location)
+                        .map(|content| (label, content))
                 })
                 .collect::<Result<_, _>>()?;
             examples.push(Example {
@@ -345,4 +380,20 @@ pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
         }
     }
     Ok(examples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trailing_fence_tabs_do_not_change_the_example_source() {
+        let source = "/*\n```\t\n*/\npub observe fn bit() -> Bit { measure_z(init0()) }\n";
+        let markdown = format!(
+            "<!-- qlirgo-example {{\"id\":\"bit\",\"edition\":\"2026\",\"expect\":\"run\",\"files\":[\"example.qli\"],\"entry\":\"example::bit\",\"bits\":\"0\"}} -->\n````qli\n{source}```` \t \n"
+        );
+        let examples = extract(&Files::from([("Guide.md".into(), markdown.into_bytes())])).unwrap();
+        assert_eq!(examples.len(), 1);
+        assert_eq!(examples[0].files["example.qli"], source.as_bytes());
+    }
 }

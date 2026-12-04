@@ -265,7 +265,7 @@ fn executes_named_documentation_entries_and_compares_real_distributions() {
     );
     fs::write(
         path.join("handbook/Guide.md"),
-        quote_markdown(&local, "\r\n"),
+        quote_markdown(&local.replace("\n```\n", "\n```\t\n"), "\r\n"),
     )
     .unwrap();
     fs::write(path.join("README.md"), &bell).unwrap();

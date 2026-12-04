@@ -11,30 +11,28 @@ const { chromium } = require('playwright-core');
 async function checkStdlibSearch(qlidoc, executablePath, args) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qlidoc-search-'));
     const output = path.join(root, 'api');
-    const files = new Map([
-        ['/search.html', 'text/html'],
-        ['/modules/std/transform.html', 'text/html'],
-        ['/assets/qlidoc.js', 'text/javascript'],
-        ['/assets/qlidoc.css', 'text/css'],
-    ]);
-    const server = http.createServer(async (request, response) => {
-        try {
-            const mime = files.get(request.url);
-            if (mime) {
-                const content = await fs.readFile(path.join(output, request.url));
-                response.writeHead(200, { 'Content-Type': mime + '; charset=utf-8' });
-                response.end(content);
-                return;
-            }
-        } catch (error) {
-            response.writeHead(500).end(error.message);
-            return;
-        }
-        response.writeHead(404).end();
-    });
+    const server = http.createServer();
 
     try {
         execFileSync(qlidoc, ['--stdlib', '--output-format=html', '--output=' + output], { timeout: 15000 });
+        const files = new Map(await Promise.all([
+            ['search.html', 'text/html'],
+            ['modules/std/transform.html', 'text/html'],
+            ['assets/qlidoc.js', 'text/javascript'],
+            ['assets/qlidoc.css', 'text/css'],
+        ].map(async ([file, mime]) => [
+            '/' + file,
+            { mime, content: await fs.readFile(path.join(output, file)) },
+        ])));
+        server.on('request', (request, response) => {
+            const file = files.get(request.url);
+            if (file) {
+                response.writeHead(200, { 'Content-Type': file.mime + '; charset=utf-8' });
+                response.end(file.content);
+            } else {
+                response.writeHead(404).end();
+            }
+        });
         server.listen(0, '127.0.0.1');
         await once(server, 'listening');
         const browser = await chromium.launch({
