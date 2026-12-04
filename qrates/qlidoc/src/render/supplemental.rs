@@ -23,13 +23,6 @@ impl Language {
         }
     }
 
-    pub fn directory(self) -> &'static str {
-        match self {
-            Self::Qlt => "tests",
-            Self::Lean => "proofs",
-        }
-    }
-
     pub fn scope(self) -> &'static str {
         match self {
             Self::Qlt => {
@@ -38,6 +31,29 @@ impl Language {
             Self::Lean => {
                 "Single-line, unindented theorem, lemma and def headers in named namespaces and sections. Proofs are not included or checked."
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ReferenceRoot {
+    Source,
+    Tests,
+    Proofs,
+}
+
+impl ReferenceRoot {
+    pub fn language(self) -> Language {
+        match self {
+            Self::Source | Self::Tests => Language::Qlt,
+            Self::Proofs => Language::Lean,
+        }
+    }
+
+    pub fn heading(self) -> &'static str {
+        match self {
+            Self::Tests => "QLT Draft (declared tests)",
+            _ => self.language().label(),
         }
     }
 }
@@ -52,14 +68,15 @@ pub(super) struct Header {
 
 pub(super) struct Reference<'a> {
     pub source: &'a str,
-    pub language: Language,
+    pub root: ReferenceRoot,
     pub label: &'a str,
     pub headers: Vec<Header>,
     pub omitted: Vec<usize>,
 }
 
 impl<'a> Reference<'a> {
-    pub fn parse(label: &'a str, bytes: &'a [u8], language: Language) -> Result<Self, Diagnostic> {
+    pub fn parse(label: &'a str, bytes: &'a [u8], root: ReferenceRoot) -> Result<Self, Diagnostic> {
+        let language = root.language();
         let suffix = format!(".{}", language.key());
         if !label.ends_with(&suffix)
             || crate::support::snapshot::portable_relative(std::path::Path::new(label))? != label
@@ -74,13 +91,14 @@ impl<'a> Reference<'a> {
             )
         })?;
         let stem = label.strip_suffix(&suffix).expect("validated extension");
-        let (headers, omitted) = match language {
-            Language::Qlt => qlt(source, &stem.replace('/', "::")),
-            Language::Lean => lean(source),
+        let (headers, omitted) = match root {
+            ReferenceRoot::Source => qlt(source, &stem.replace('/', "::")),
+            ReferenceRoot::Tests => qlt(source, &format!("[tests] {}", stem.replace('/', "::"))),
+            ReferenceRoot::Proofs => lean(source),
         };
         Ok(Self {
             source,
-            language,
+            root,
             label,
             headers,
             omitted,
@@ -88,11 +106,21 @@ impl<'a> Reference<'a> {
     }
 
     pub fn path(&self) -> String {
-        format!("{}/{}.html", self.language.directory(), self.label)
+        let prefix = match self.root {
+            ReferenceRoot::Source => "tests",
+            ReferenceRoot::Tests => "qrate-tests",
+            ReferenceRoot::Proofs => "proofs",
+        };
+        format!("{prefix}/{}.html", self.label)
     }
 
-    pub fn source_path(&self) -> String {
-        format!("test-source/{}.html", self.label)
+    pub fn source_path(&self) -> Option<String> {
+        let prefix = match self.root {
+            ReferenceRoot::Source => "test-source",
+            ReferenceRoot::Tests => "qrate-test-source",
+            ReferenceRoot::Proofs => return None,
+        };
+        Some(format!("{prefix}/{}.html", self.label))
     }
 }
 
@@ -201,8 +229,7 @@ fn lean(source: &str) -> (Vec<Header>, Vec<usize>) {
         if !top_level {
             continue;
         }
-        let (keyword, rest) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
-        let rest = rest.trim();
+        let (keyword, rest) = lean_command(&text);
         match keyword {
             "namespace" => {
                 if let Some(components) = lean_scope_components(rest) {
@@ -244,6 +271,27 @@ fn lean(source: &str) -> (Vec<Header>, Vec<usize>) {
         }
     }
     (headers, omitted)
+}
+
+fn lean_command(text: &str) -> (&str, &str) {
+    fn split(text: &str) -> (&str, &str) {
+        let (keyword, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        (keyword, rest.trim())
+    }
+    let mut section = text.strip_prefix("@[expose]").map_or(text, str::trim_start);
+    for modifier in ["public", "noncomputable", "meta"] {
+        if let Some(rest) = section
+            .strip_prefix(modifier)
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+        {
+            section = rest.trim_start();
+        }
+    }
+    let (keyword, rest) = split(section);
+    if keyword == "section" {
+        return (keyword, rest);
+    }
+    split(text)
 }
 
 enum LeanScope {
@@ -291,6 +339,7 @@ fn lean_qualified_name(scopes: &[LeanScope], name: &str) -> Option<String> {
 
 fn lean_header<'a>(text: &'a str, rest: &'a str) -> Option<(&'a str, &'a str)> {
     let mut binders = Vec::new();
+    let mut local_assignments = Vec::new();
     let name = rest
         .split(|ch: char| ch.is_whitespace() || ":([{".contains(ch))
         .next()?;
@@ -304,6 +353,29 @@ fn lean_header<'a>(text: &'a str, rest: &'a str) -> Option<(&'a str, &'a str)> {
             tail = &tail[opening + closing..];
             continue;
         }
+        if ch.is_alphabetic() || ch == '_' {
+            let (word, rest) = tail.split_at(
+                tail.find(|ch: char| !ch.is_alphanumeric() && !"_'.!?".contains(ch))
+                    .unwrap_or(tail.len()),
+            );
+            if binders.is_empty()
+                && matches!(
+                    word,
+                    "let"
+                        | "letI"
+                        | "let_fun"
+                        | "let_λ"
+                        | "let_delayed"
+                        | "let_tmp"
+                        | "have"
+                        | "haveI"
+                )
+            {
+                local_assignments.push(false);
+            }
+            tail = rest;
+            continue;
+        }
         match ch {
             '(' => binders.push(')'),
             '[' => binders.push(']'),
@@ -311,8 +383,13 @@ fn lean_header<'a>(text: &'a str, rest: &'a str) -> Option<(&'a str, &'a str)> {
             '⦃' => binders.push('⦄'),
             ')' | ']' | '}' | '⦄' if binders.pop() != Some(ch) => return None,
             ':' if binders.is_empty() && tail.starts_with(":=") => {
-                return Some((text[..text.len() - tail.len()].trim_end(), name));
+                match local_assignments.last_mut() {
+                    None => return Some((text[..text.len() - tail.len()].trim_end(), name)),
+                    Some(assigned) if !*assigned => *assigned = true,
+                    Some(_) => return None,
+                }
             }
+            ';' if binders.is_empty() && local_assignments.pop() == Some(false) => return None,
             _ => {}
         }
         tail = &tail[ch.len_utf8()..];
@@ -408,12 +485,16 @@ impl Literal {
 struct LexicalState {
     block_comments: usize,
     braces: usize,
+    lean_quotation_depth: usize,
     literal: Option<Literal>,
 }
 
 impl LexicalState {
     fn at_top_level(&self) -> bool {
-        self.block_comments == 0 && self.braces == 0 && self.literal.is_none()
+        self.block_comments == 0
+            && self.braces == 0
+            && self.lean_quotation_depth == 0
+            && self.literal.is_none()
     }
 
     fn uncomment(&mut self, raw: &str, language: Language) -> String {
@@ -464,6 +545,17 @@ impl LexicalState {
                 match ch {
                     '{' => self.braces += 1,
                     '}' => self.braces = self.braces.saturating_sub(1),
+                    _ => {}
+                }
+            } else if tail.starts_with("`(") {
+                self.lean_quotation_depth += 1;
+                text.push_str("`(");
+                tail = &tail[2..];
+                continue;
+            } else if self.lean_quotation_depth > 0 {
+                match ch {
+                    '(' => self.lean_quotation_depth += 1,
+                    ')' => self.lean_quotation_depth -= 1,
                     _ => {}
                 }
             }

@@ -1076,6 +1076,80 @@ theorem outside : True := trivial
     }
 }
 
+fn lean_reference(source: &str) -> Files {
+    render_reference(
+        &Files::new(),
+        false,
+        OutputFormat::Html,
+        &HtmlInputs {
+            qlt: &Files::new(),
+            proofs: Some(&sources("Example.lean", source)),
+            include_source: false,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn lean_command_quotations_in_proof_bodies_are_omitted() {
+    let rendered = lean_reference(
+        r#"import Lean
+open Lean
+namespace Outer
+theorem original : True := by
+  let stmt : TSyntax `command := Unhygienic.run `(command|
+theorem quotedOnly (x : Nat) : x = x := by rfl
+)
+  trivial
+theorem following : True := trivial
+end Outer
+"#,
+    );
+    for path in ["search.html", "proofs/Example.lean.html"] {
+        let html = page(&rendered, path);
+        assert!(!html.contains("quotedOnly"));
+        assert!(html.contains("Outer.original") && html.contains("Outer.following"));
+    }
+}
+
+#[test]
+fn lean_modified_sections_preserve_the_enclosing_namespace() {
+    let rendered = lean_reference(
+        r#"module
+namespace Outer
+public noncomputable section Proofs
+def inside : Nat := 1
+end Proofs
+noncomputable section
+def anonymous : Nat := 2
+end
+theorem afterSection : True := trivial
+end Outer
+theorem outside : True := trivial
+"#,
+    );
+    let search = page(&rendered, "search.html");
+    let reference = page(&rendered, "proofs/Example.lean.html");
+    for qualified in ["Outer.inside", "Outer.anonymous", "Outer.afterSection", "outside"] {
+        assert!(search.contains(&format!("<code>{qualified}</code>")));
+        assert!(reference.contains(&format!("data-item-path=\"{qualified}\"")));
+    }
+}
+
+#[test]
+fn lean_inline_let_bindings_stay_in_the_written_header() {
+    let rendered = lean_reference(
+        "theorem written : let n := (0 : Nat); n = 0 := by rfl\n\
+         theorem nested : let m := let n := (0 : Nat); n; m = 0 := by rfl\n",
+    );
+    for path in ["search.html", "proofs/Example.lean.html"] {
+        let html = page(&rendered, path);
+        assert!(html.contains("theorem written : let n := (0 : Nat); n = 0</code>"));
+        assert!(html.contains("theorem nested : let m := let n := (0 : Nat); n; m = 0</code>"));
+        assert!(!html.contains("by rfl"));
+    }
+}
+
 #[test]
 fn documentation_expansion_requires_html_and_disjoint_input_and_output() {
     let (_temp, root) = canonical_temp();

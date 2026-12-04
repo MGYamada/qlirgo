@@ -10,7 +10,7 @@ use qleisli::frontend::lexer::{TokenKind, lex};
 use crate::support::{report::Diagnostic, snapshot::Files};
 
 use super::model::{Declaration, Document, Module};
-use super::supplemental::{Language, Reference};
+use super::supplemental::{Reference, ReferenceRoot};
 use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
 
 const STYLESHEET: &str = "assets/qlidoc.css";
@@ -23,7 +23,7 @@ pub(super) fn render(
     output: &mut Files,
     document: &Document<'_>,
     std: Option<&StdIdentity>,
-    inputs: &super::super::HtmlInputs<'_>,
+    inputs: &super::super::ReferenceInputs<'_>,
 ) -> Result<(), Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let brand = if std.is_some() {
@@ -90,9 +90,10 @@ pub(super) fn render(
         index.push_str("</ul>");
     }
     let mut extra = Vec::new();
-    for (language, files) in [
-        (Language::Qlt, Some(inputs.qlt)),
-        (Language::Lean, inputs.proofs),
+    for (root, files) in [
+        (ReferenceRoot::Source, Some(inputs.html.qlt)),
+        (ReferenceRoot::Tests, Some(inputs.qrate_tests)),
+        (ReferenceRoot::Proofs, inputs.html.proofs),
     ] {
         let Some(files) = files else { continue };
         if files.is_empty() {
@@ -101,11 +102,11 @@ pub(super) fn render(
         write!(
             index,
             r#"<h2>{}</h2><ul class="module-grid">"#,
-            language.label()
+            root.heading()
         )
         .unwrap();
         for (label, bytes) in files {
-            let reference = Reference::parse(label, bytes, language)?;
+            let reference = Reference::parse(label, bytes, root)?;
             write!(
                 index,
                 r#"<li><a href="{}"><code>{}</code></a></li>"#,
@@ -139,13 +140,19 @@ pub(super) fn render(
         }
     }
     for reference in extra {
-        supplemental_page(output, reference, brand, inputs.include_source, &mut items);
+        supplemental_page(
+            output,
+            reference,
+            brand,
+            inputs.html.include_source,
+            &mut items,
+        );
     }
     output.insert(
         "search.html".into(),
         layout("search.html", brand, "All items", &[], &search_page(&items)).into_bytes(),
     );
-    let include_source = std.is_some() || inputs.include_source;
+    let include_source = std.is_some() || inputs.html.include_source;
     for module in &document.modules {
         let path = module.path("html");
         let links = ModuleLinks {
@@ -184,30 +191,29 @@ fn supplemental_page(
     items: &mut String,
 ) {
     let path = reference.path();
-    let source_path = reference.source_path();
-    let include_source = include_source && reference.language == Language::Qlt;
+    let source_path = reference.source_path().filter(|_| include_source);
     let mut content = format!(
         r#"<h1><code>{}</code></h1><p class="metadata">{}</p><p class="notice">{}</p>"#,
         escaped(reference.label),
-        reference.language.label(),
-        escaped(reference.language.scope()),
+        reference.root.heading(),
+        escaped(reference.root.language().scope()),
     );
-    if include_source {
+    if let Some(source_path) = &source_path {
         write!(
             content,
             r#"<p><a href="{}">File source</a></p>"#,
-            relative_link(&path, &source_path, None)
+            relative_link(&path, source_path, None)
         )
         .unwrap();
         let listing = format!(
             r#"<h1>Source for <code>{}</code></h1><p><a href="{}">File reference</a></p><pre class="source-code" tabindex="0"><code>{}</code></pre>"#,
             escaped(reference.label),
-            relative_link(&source_path, &path, None),
+            relative_link(source_path, &path, None),
             escaped_lines(reference.source),
         );
         output.insert(
             source_path.clone(),
-            layout(&source_path, brand, reference.label, &[], &listing).into_bytes(),
+            layout(source_path, brand, reference.label, &[], &listing).into_bytes(),
         );
     }
     if !reference.omitted.is_empty() {
@@ -231,7 +237,7 @@ fn supplemental_page(
         let link = relative_link("index.html", &path, Some(&anchor));
         search_entry(
             items,
-            reference.language.key(),
+            reference.root.language().key(),
             &header.qualified,
             &link,
             &header.signature,
@@ -240,12 +246,12 @@ fn supplemental_page(
         write!(content,
             r##"<section class="item" id="{}"><div class="item-heading"><h2><a class="item-name" href="#{}"><code>{}</code></a></h2>"##,
             escaped(&anchor), url_path(&anchor), escaped(&header.qualified)).unwrap();
-        if include_source {
+        if let Some(source_path) = &source_path {
             let location = format!("L{}", header.line);
             write!(
                 content,
                 r#"<a class="source-link" href="{}">Source · line {}</a>"#,
-                relative_link(&path, &source_path, Some(&location)),
+                relative_link(&path, source_path, Some(&location)),
                 header.line
             )
             .unwrap();

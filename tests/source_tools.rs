@@ -833,7 +833,7 @@ fn managed_formatter_validates_discovered_configuration_and_backup_bytes() {
 }
 
 #[test]
-fn managed_html_binds_explicit_proof_bytes_and_uses_the_declared_source_root() {
+fn managed_html_binds_explicit_proof_bytes_and_keeps_qlt_root_roles_distinct() {
     let root = qrate();
     fs::create_dir(root.path().join("proofs")).unwrap();
     fs::write(
@@ -843,7 +843,7 @@ fn managed_html_binds_explicit_proof_bytes_and_uses_the_declared_source_root() {
     .unwrap();
     fs::write(
         root.path().join("tests/direct.qlt"),
-        "#[test]\nfn outside_source() {}\n",
+        "#[test]\nfn indexed() {}\n",
     )
     .unwrap();
     let proof = root.path().join("proofs/Example.lean");
@@ -867,11 +867,20 @@ fn managed_html_binds_explicit_proof_bytes_and_uses_the_declared_source_root() {
     let first = result(&first);
     let path = root.path().join(first["artifact_path"].as_str().unwrap());
     let search = fs::read_to_string(path.join("search.html")).unwrap();
-    assert!(search.contains("direct::indexed"));
+    for (page, qualified) in [
+        ("tests/direct.qlt.html", "direct::indexed"),
+        ("qrate-tests/direct.qlt.html", "[tests] direct::indexed"),
+    ] {
+        assert!(search.contains(&format!(
+            r#"<a href="{page}#decl-indexed-1"><code>{qualified}</code>"#
+        )));
+        let reference = fs::read_to_string(path.join(page)).unwrap();
+        assert!(reference.contains(r#"id="decl-indexed-1""#));
+    }
     assert!(search.contains("Example.one"));
-    assert!(!search.contains("outside_source"));
     assert!(path.join("source/module.html").is_file());
     assert!(path.join("test-source/direct.qlt.html").is_file());
+    assert!(path.join("qrate-test-source/direct.qlt.html").is_file());
     assert_ne!(
         first["documentation_input_id"],
         result(&public)["documentation_input_id"]
@@ -898,4 +907,89 @@ fn managed_html_binds_explicit_proof_bytes_and_uses_the_declared_source_root() {
         search.as_bytes()
     );
     assert_eq!(run(root.path(), "doc", &html).envelope, public.envelope);
+}
+
+#[test]
+fn managed_docs_index_and_bind_qlt_from_a_custom_test_root() {
+    let root = qrate();
+    let path = root.path();
+    let manifest = path.join("Qlirgo.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace(
+            "[tests]\nroot=\"tests\"",
+            "[tests]\nroot=\"verification/draft\"",
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(path.join("verification/draft/nested")).unwrap();
+    let fixture = path.join("verification/draft/nested/identity.qlt");
+    let test = "/// Compare the transform.\n#[test(n in 1..=3)]\nfn compare_transform(n: usize) {\n    // OldBody.\n}\n";
+    fs::write(&fixture, test).unwrap();
+    fs::write(path.join("tests/ignored.qlt"), "#[test]\nfn ignored() {}\n").unwrap();
+
+    let html = run(path, "doc", &["--output-format=html".into()]);
+    assert_eq!(html.exit_code, 0, "{:?}", html.envelope);
+    let html = path.join(result(&html)["artifact_path"].as_str().unwrap());
+    assert!(!html.join("qrate-test-source").exists());
+    let search = fs::read_to_string(html.join("search.html")).unwrap();
+    let reference = "qrate-tests/nested/identity.qlt.html";
+    let anchor = "decl-compare_transform-2";
+    assert!(search.contains(&format!(r#"href="{reference}#{anchor}""#)));
+    assert!(search.contains("Compare the transform."));
+    assert!(!search.contains("ignored") && !search.contains("OldBody"));
+    let page = fs::read_to_string(html.join(reference)).unwrap();
+    assert!(page.contains(&format!(r#"id="{anchor}""#)));
+    assert!(page.contains("Tests are not executed.") && !page.contains("OldBody"));
+
+    let opts = ["--output-format=both".into(), "--include-source".into()];
+    let first = run(path, "doc", &opts);
+    assert_eq!(first.exit_code, 0, "{:?}", first.envelope);
+    let first = result(&first);
+    assert_eq!(first["source_count"], 1);
+    assert_eq!(
+        first["qleisli_check"],
+        json!({"status":"not_run","reason":"syntax_only"})
+    );
+    let output = path.join(first["artifact_path"].as_str().unwrap());
+    let listing = "qrate-test-source/nested/identity.qlt.html";
+    let page = fs::read_to_string(output.join(reference)).unwrap();
+    assert!(page.contains(&format!(r#"href="../../{listing}#L2""#)));
+    let source = fs::read_to_string(output.join(listing)).unwrap();
+    assert!(source.contains(r#"id="L2""#) && source.contains("OldBody"));
+
+    fs::write(&fixture, test.replace("OldBody", "NewBody")).unwrap();
+    let changed = run(path, "doc", &opts);
+    assert_eq!(changed.exit_code, 0, "{:?}", changed.envelope);
+    let changed = result(&changed);
+    assert_eq!(first["source_id"], changed["source_id"]);
+    for field in ["input_id", "documentation_input_id", "artifact_path"] {
+        assert_ne!(first[field], changed[field]);
+    }
+    let next = path.join(changed["artifact_path"].as_str().unwrap());
+    assert_eq!(
+        fs::read(output.join("index.md")).unwrap(),
+        fs::read(next.join("index.md")).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(next.join("search.html")).unwrap(),
+        search
+    );
+    assert!(
+        fs::read_to_string(next.join(listing))
+            .unwrap()
+            .contains("NewBody")
+    );
+
+    let markdown = run(path, "doc", &[]);
+    assert_eq!(markdown.exit_code, 0, "{:?}", markdown.envelope);
+    let markdown = result(&markdown);
+    assert!(markdown.get("documentation_input_id").is_none());
+    let output = path.join(markdown["artifact_path"].as_str().unwrap());
+    assert!(!output.join(reference).exists());
+    assert_eq!(
+        fs::read(output.join("index.md")).unwrap(),
+        fs::read(next.join("index.md")).unwrap()
+    );
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::qlidoc_engine::{HtmlInputs, OutputFormat};
+use crate::qlidoc_engine::{HtmlInputs, OutputFormat, ReferenceInputs};
 use crate::report::{Diagnostic, Report, ToolIdentity, tool_info};
 use crate::snapshot::{Files, digest_files};
 use crate::tools;
@@ -175,21 +175,24 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             let qrate = manifest::capture_document(manifest.as_deref(), *include_proofs)?;
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
             let format = output_format.unwrap_or_default();
-            let qlt = if format == OutputFormat::Markdown {
-                Files::new()
+            let (source_qlt, tests_qlt) = if format == OutputFormat::Markdown {
+                (Files::new(), Files::new())
             } else {
-                qrate.qlt_sources()
+                qrate.documentation_tests()
             };
-            let html = HtmlInputs {
-                qlt: &qlt,
-                proofs: qrate.proofs(),
-                include_source: *include_source,
+            let reference = ReferenceInputs {
+                html: HtmlInputs {
+                    qlt: &source_qlt,
+                    proofs: qrate.proofs(),
+                    include_source: *include_source,
+                },
+                qrate_tests: &tests_qlt,
             };
             let address = if format == OutputFormat::Markdown {
                 qrate.input_id().to_owned()
             } else {
                 let documentation_id =
-                    html.identity(qrate.sources().source_id(), *include_private, format);
+                    reference.identity(qrate.sources().source_id(), *include_private, format);
                 digest_files(
                     "qlirgo.documentation.v1",
                     &Files::from([
@@ -203,7 +206,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 executable.as_deref(),
                 *include_private,
                 *output_format,
-                &html,
+                &reference,
                 &orchestrator,
             )?;
             let relative = format!(

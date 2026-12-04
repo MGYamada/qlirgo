@@ -1,13 +1,13 @@
 //! Accept a complete documentation candidate before publishing its captured bytes.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::qlidoc_engine::{self, HtmlInputs, OutputFormat};
+use crate::qlidoc_engine::{self, OutputFormat, ReferenceInputs};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
@@ -48,7 +48,11 @@ pub(crate) struct DocumentPlan {
     tool_digest: String,
 }
 
-fn stdout_limit(sources: &FrozenSources, format: OutputFormat, html: &HtmlInputs<'_>) -> usize {
+fn stdout_limit(
+    sources: &FrozenSources,
+    format: OutputFormat,
+    reference: &ReferenceInputs<'_>,
+) -> usize {
     // Each format generates one inventory row per captured source. Allow 128
     // bytes per row for the path prefix, extension, digest and JSON framing.
     let module_rows: usize = sources
@@ -63,10 +67,12 @@ fn stdout_limit(sources: &FrozenSources, format: OutputFormat, html: &HtmlInputs
         .sum();
     let formats = if format == OutputFormat::Both { 2 } else { 1 };
     // Reserve space for the envelope, diagnostics and fixed index and asset rows.
-    let extra_rows = html
+    let extra_rows = reference
+        .html
         .qlt
         .keys()
-        .chain(html.proofs.into_iter().flat_map(Files::keys))
+        .chain(reference.qrate_tests.keys())
+        .chain(reference.html.proofs.into_iter().flat_map(Files::keys))
         .map(|path| {
             serde_json::to_string(path)
                 .expect("serializable path")
@@ -74,7 +80,7 @@ fn stdout_limit(sources: &FrozenSources, format: OutputFormat, html: &HtmlInputs
                 + 128
         })
         .sum::<usize>();
-    let listing_rows = if html.include_source {
+    let listing_rows = if reference.html.include_source {
         module_rows + extra_rows
     } else {
         0
@@ -82,12 +88,31 @@ fn stdout_limit(sources: &FrozenSources, format: OutputFormat, html: &HtmlInputs
     DEFAULT_STDOUT_LIMIT.max(64 * 1024 + formats * module_rows + extra_rows + listing_rows)
 }
 
+fn stage_reference_root(
+    files: Option<&Files>,
+    option: &str,
+    args: &mut Vec<String>,
+) -> Result<Option<(tempfile::TempDir, PathBuf)>, Diagnostic> {
+    files
+        .map(|files| {
+            let directory = snapshot::materialize(files)?;
+            let path = std::fs::canonicalize(directory.path())
+                .map_err(|_| transport("Cannot resolve staged documentation inputs."))?;
+            let label = path
+                .to_str()
+                .ok_or_else(|| transport("Staged documentation input path must be UTF-8."))?;
+            args.push(format!("{option}={label}"));
+            Ok((directory, path))
+        })
+        .transpose()
+}
+
 pub(crate) fn prepare(
     sources: &FrozenSources,
     explicit: Option<&Path>,
     include_private: bool,
     output_format: Option<OutputFormat>,
-    html: &HtmlInputs<'_>,
+    reference: &ReferenceInputs<'_>,
     orchestrator: &ToolIdentity,
 ) -> Result<DocumentPlan, Diagnostic> {
     let stage_parent = tempfile::Builder::new()
@@ -127,26 +152,21 @@ pub(crate) fn prepare(
         fields.push("output_format");
     }
     let format = output_format.unwrap_or_default();
+    let html = &reference.html;
     let documentation_id = (format != OutputFormat::Markdown)
-        .then(|| html.identity(sources.source_id(), include_private, format));
+        .then(|| reference.identity(sources.source_id(), include_private, format));
     if documentation_id.is_some() {
         fields.extend(["documentation_input_id", "include_source", "include_proofs"]);
     }
     if html.include_source {
         args.push("--include-source".into());
     }
-    let proof_stage = html.proofs.map(snapshot::materialize).transpose()?;
-    let proof_root = proof_stage
-        .as_ref()
-        .map(|stage| std::fs::canonicalize(stage.path()))
-        .transpose()
-        .map_err(|_| transport("Cannot resolve staged proof inputs."))?;
-    if let Some(path) = &proof_root {
-        let path = path
-            .to_str()
-            .ok_or_else(|| transport("Staged proof path must be UTF-8."))?;
-        args.push(format!("--proofs={path}"));
-    }
+    let proof_stage = stage_reference_root(html.proofs, "--proofs", &mut args)?;
+    let test_stage = stage_reference_root(
+        (!reference.qrate_tests.is_empty()).then_some(reference.qrate_tests),
+        "--qrate-tests",
+        &mut args,
+    )?;
     let tool = super::executable::SelectedExecutable::capture(&super::selection::find_tool(
         "qlidoc", explicit,
     )?)?;
@@ -160,7 +180,7 @@ pub(crate) fn prepare(
         &source_root,
         Invocation {
             args: &args,
-            stdout_limit: stdout_limit(sources, format, html),
+            stdout_limit: stdout_limit(sources, format, reference),
         },
         orchestrator,
         |bytes, status, digest, source_stage| {
@@ -172,8 +192,11 @@ pub(crate) fn prepare(
                 stage_parent.path(),
                 stage.parent().expect("stage parent"),
             ];
-            if let Some(proof) = &proof_root {
-                staged_paths.push(proof);
+            for (_, path) in [proof_stage.as_ref(), test_stage.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                staged_paths.push(path);
             }
             redact(&mut envelope, &staged_paths);
             let result = envelope.result.as_mut().expect("validated result");
@@ -229,11 +252,9 @@ pub(crate) fn prepare(
                         "Document tool wrote to an unexpected artifact path.",
                     ));
                 }
-                let expected =
-                    qlidoc_engine::render_reference(sources.files(), include_private, format, html)
-                        .map_err(|_| {
-                            transport("Document tool reported success for invalid syntax.")
-                        })?;
+                let expected = reference
+                    .render(sources.files(), include_private, format)
+                    .map_err(|_| transport("Document tool reported success for invalid syntax."))?;
                 let directories: BTreeSet<_> = expected
                     .keys()
                     .flat_map(|label| {

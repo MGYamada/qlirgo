@@ -62,7 +62,7 @@ pub(super) fn render(
     include_private: bool,
     output_format: OutputFormat,
     std: Option<&StdIdentity>,
-    html: &super::HtmlInputs<'_>,
+    reference: &super::ReferenceInputs<'_>,
 ) -> Result<Files, Diagnostic> {
     let document = Document::parse(files, include_private)?;
     let mut output = Files::new();
@@ -70,7 +70,7 @@ pub(super) fn render(
         markdown::render(&mut output, &document, std);
     }
     if output_format != OutputFormat::Markdown {
-        html::render(&mut output, &document, std, html)?;
+        html::render(&mut output, &document, std, reference)?;
     }
     Ok(output)
 }

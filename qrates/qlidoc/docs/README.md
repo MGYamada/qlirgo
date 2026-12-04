@@ -44,7 +44,11 @@ Copy path copies the qualified declaration name. Copy link uses a
 reference-root-relative destination on disk and a full URL on a web host.
 
 HTML and dual output also index supported QLT draft headers from the source
-root. Managed documentation scans `[source].root`, including nested files.
+root. Managed documentation scans both `[source].root` and `[tests].root`,
+including custom roots and nested files. Source-root QLT pages use `tests/`.
+Declared test-root pages use `qrate-tests/` and identify their declarations
+with a `[tests] ` prefix, so identical relative paths in the two roots have
+distinct reference links.
 The supported draft forms are `#[test]` and `#[test(n in 1..=3)]` as in the
 Qleisli 0.3.0 design fixtures. The attribute must sit immediately above a
 single-line `fn` header with an opening brace and either no parameters or
@@ -63,10 +67,13 @@ qlirgo doc --include-proofs --include-source --output-format=html
 The standalone `--proofs` path selects a separate directory. The managed
 `--include-proofs` flag selects the qrate's top-level `proofs/` directory.
 Lean extraction supports unindented, single-line `theorem`, `lemma`, and
-`def` headers with a written `:=`, including named namespaces and sections.
+`def` headers with a written `:=`, including named namespaces and sections
+with modifiers such as `noncomputable`.
 It indexes qualified names and signatures. Lean comments, proof bodies and
 source listings are excluded. `--include-source` adds complete QLI and QLT
 listings, including private text, independently of declaration visibility.
+Source-root QLT listings use `test-source/`; declared test-root listings use
+`qrate-test-source/`.
 The additional options apply only to HTML. QLT tests and Lean proofs do not
 run during documentation generation.
 
@@ -97,8 +104,8 @@ records the embedded library version, edition, and manifest digest under
 `bundled_std`. The checker step records `syntax_only` or `no_sources`.
 HTML results additionally record `documentation_input_id`, `include_source`,
 and `include_proofs`. This identity binds the documentation settings and the
-exact captured QLI, QLT, and selected Lean inputs. Parse failures retain the
-input and tool identity. A successful publication
+exact captured QLI, QLT from each root, and selected Lean inputs. Parse
+failures retain the input and tool identity. A successful publication
 or reuse sets `artifact_path`. Exit codes are 0 for success, 1 for execution
 errors and 2 for usage errors.
 
