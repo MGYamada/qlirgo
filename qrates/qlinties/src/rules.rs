@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 8;
+pub const CATALOG_VERSION: u32 = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -132,6 +132,16 @@ pub const BIT_XOR_ONE: Rule = Rule {
     suggestion: "Use not on the other operand with any necessary parentheses and evaluate it once.",
 };
 
+pub const COHERENT_SAME_ARMS: Rule = Rule {
+    id: "coherent_same_arms",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Every arm of a qif or qmatch names the same operation.",
+    rationale: "Repeated operation names can indicate a missing distinction between coherent arms.",
+    suggestion: "Check whether each arm should use the same operation. Preserve coherent control, input evaluation, and the returned owners when revising it.",
+};
+
 pub const DOUBLE_NEGATION: Rule = Rule {
     id: "double_negation",
     group: Group::Complexity,
@@ -170,6 +180,16 @@ pub const EQ_OP: Rule = Rule {
     description: "A Bit operation has the same name or literal on both sides.",
     rationale: "Repeated operands can indicate a copy-and-paste error.",
     suggestion: "Check whether the two operands were intended to be different.",
+};
+
+pub const IF_KNOWN_BIT_BRANCH: Rule = Rule {
+    id: "if_known_bit_branch",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A statement-free branch of a runtime if returns the tested local Bit.",
+    rationale: "The condition already establishes the Bit value within the selected branch.",
+    suggestion: "Consider writing the established literal Bit in this branch.",
 };
 
 pub const IF_NOT_ELSE: Rule = Rule {
@@ -332,6 +352,26 @@ pub const SINGLE_ARM_MATCH: Rule = Rule {
     suggestion: "Review whether the match is needed and preserve evaluation of the selector and the arm's statements and bindings.",
 };
 
+pub const STATIC_MULTIPLY_ZERO: Rule = Rule {
+    id: "static_multiply_zero",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static natural multiplication combines a nonliteral expression with literal zero.",
+    rationale: "If the other operand evaluates successfully, multiplication by zero has a fixed result.",
+    suggestion: "Review whether zero is intended. Preserve the other operand's checked evaluation if it is required.",
+};
+
+pub const STATIC_SELF_SUBTRACTION: Rule = Rule {
+    id: "static_self_subtraction",
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static natural subtraction uses the same local natural name on both sides.",
+    rationale: "Subtracting a natural from itself gives zero and can indicate an unintended repeated operand.",
+    suggestion: "Use literal zero if it is intentional, or check whether one operand should refer to a different natural.",
+};
+
 pub const UNIT_ARG: Rule = Rule {
     id: "unit_arg",
     group: Group::Resource,
@@ -343,16 +383,18 @@ pub const UNIT_ARG: Rule = Rule {
 };
 
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 31] = [
+pub const RULES: [Rule; 35] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
     BIT_IDENTITY,
     BIT_XOR_ONE,
+    COHERENT_SAME_ARMS,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EMPTY_STATIC_FOLD,
     EQ_OP,
+    IF_KNOWN_BIT_BRANCH,
     IF_NOT_ELSE,
     IF_REPEATED_CONDITION,
     IF_SAME_THEN_ELSE,
@@ -372,6 +414,8 @@ pub const RULES: [Rule; 31] = [
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
     SINGLE_ARM_MATCH,
+    STATIC_MULTIPLY_ZERO,
+    STATIC_SELF_SUBTRACTION,
     UNIT_ARG,
     UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,
@@ -394,6 +438,6 @@ pub fn catalog() -> serde_json::Value {
             {"id": Promotion::CheckerCandidate, "description": "May be retired when ordinary Qleisli checking enforces the condition."},
             {"id": Promotion::TheoremCandidate, "description": "May be retired when a Qleisli theorem obligation covers the condition."},
         ],
-        "rules": RULES,
+        "rules": RULES.as_slice(),
     })
 }

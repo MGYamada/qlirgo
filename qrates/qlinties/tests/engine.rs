@@ -171,6 +171,75 @@ unitary fn computed_zero(q:Q<Bit>)->Q<Bit>{power(x, 1 - 1)(q)}
 }
 
 #[test]
+fn opt_in_rules_cover_fixed_branch_values_coherent_arms_and_static_arithmetic() {
+    let source = r#"
+fn known_true(flag:Bit,other:Bit)->Bit{if flag{flag}else{other}}
+fn known_false(flag:Bit)->Bit{if flag{1}else{flag}}
+fn same(flag:Bit)->Bit{if flag{flag}else{flag}}
+fn shadowed(flag:Bit,other:Bit)->Bit{if flag{let flag=other;flag}else{0}}
+fn different_bit(flag:Bit,other:Bit)->Bit{if flag{other}else{0}}
+observe fn computed(q:Q<Bit>,flag:Bit)->Bit{if measure_z(q){flag}else{0}}
+static fn size()->Nat{2}
+static fn zero_right[const n:Nat]()->Nat{n * 0}
+static fn zero_left()->Nat{0 * size()}
+static fn literal()->Nat{3 * 0}
+static fn identity[const n:Nat]()->Nat{n * 1}
+static fn difference[const n:Nat]()->Nat{n - n}
+static fn repeated_call()->Nat{size() - size()}
+fn local(b:Bit)->Bit{static let n=2;if static (n - n) == 0 {b}else{not b}}
+unitary fn same_if(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>std::gate::x,1=>std::gate::x}}
+unitary fn same_match(s:Q<Bits<2>>,q:Q<Bit>)->(Q<Bits<2>>,Q<Bit>){qmatch(s,q){3=>x,1=>x,0=>x,2=>x}}
+unitary fn different_match(s:Q<Bits<2>>,q:Q<Bit>)->(Q<Bits<2>>,Q<Bit>){qmatch(s,q){0=>x,1=>x,2=>z,3=>x}}
+unitary fn aliases(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>x,1=>std::gate::x}}
+unitary fn inline_block(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qmatch(s,q){0=>x,1=>{x(q)}}}
+unitary fn composed(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qmatch(s,q){0=>then_op(x,z),1=>then_op(x,z)}}
+"#;
+    let files = [("main.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"coherent_same_arms","level":"warn"},
+            {"kind":"rule","id":"if_known_bit_branch","level":"warn"},
+            {"kind":"rule","id":"static_multiply_zero","level":"warn"},
+            {"kind":"rule","id":"static_self_subtraction","level":"warn"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let diagnostics = report.envelope.diagnostics;
+    let actual = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "warning");
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "main.qli");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        [
+            ("if_known_bit_branch", "flag"),
+            ("if_known_bit_branch", "flag"),
+            ("static_multiply_zero", "n * 0"),
+            ("static_multiply_zero", "0 * size()"),
+            ("static_self_subtraction", "n - n"),
+            ("static_self_subtraction", "(n - n)"),
+            ("coherent_same_arms", "qif(s,q){0=>std::gate::x,1=>std::gate::x}"),
+            ("coherent_same_arms", "qmatch(s,q){3=>x,1=>x,0=>x,2=>x}"),
+        ]
+    );
+    assert!(diagnostics[0].message.ends_with("as 1."));
+    assert!(diagnostics[1].message.ends_with("as 0."));
+    assert!(diagnostics[3].suggestion.as_deref().unwrap().contains("checked evaluation"));
+    assert!(diagnostics[6].suggestion.as_deref().unwrap().contains("Preserve coherent control"));
+}
+
+#[test]
 fn targeted_advisories_use_checked_source_and_preserve_conservative_controls() {
     let source = r#"enum Only { Item }
 enum Two { First, Second }
@@ -1036,7 +1105,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 8);
+    assert_eq!(result["catalog_version"], 9);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1060,10 +1129,12 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "bit_complement",
             "bit_identity",
             "bit_xor_one",
+            "coherent_same_arms",
             "double_inverse",
             "double_negation",
             "empty_static_fold",
             "eq_op",
+            "if_known_bit_branch",
             "if_not_else",
             "if_repeated_condition",
             "if_same_then_else",
@@ -1083,6 +1154,8 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_static_arithmetic",
             "redundant_static_comparison",
             "single_arm_match",
+            "static_multiply_zero",
+            "static_self_subtraction",
             "unit_arg",
             "unused_classical_parameter",
             "unused_import",
@@ -1152,7 +1225,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 8);
+        assert_eq!(result["catalog_version"], 9);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,

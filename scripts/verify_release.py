@@ -603,13 +603,13 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 8 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 9 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
             "bit_identity": "allow",
-            "bit_xor_one": "allow", "double_inverse": "warning", "double_negation": "allow",
-            "empty_static_fold": "allow", "eq_op": "allow", "if_not_else": "allow",
+            "bit_xor_one": "allow", "coherent_same_arms": "allow", "double_inverse": "warning", "double_negation": "allow",
+            "empty_static_fold": "allow", "eq_op": "allow", "if_known_bit_branch": "allow", "if_not_else": "allow",
             "if_repeated_condition": "allow", "if_same_then_else": "allow",
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
             "literal_bit_expression": "allow", "literal_if_condition": "allow", "literal_match_scrutinee": "allow",
@@ -619,6 +619,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "redundant_repeat_one": "warning", "redundant_repeat_zero": "allow",
             "redundant_static_arithmetic": "allow",
             "redundant_static_comparison": "allow", "single_arm_match": "allow",
+            "static_multiply_zero": "allow", "static_self_subtraction": "allow",
             "unit_arg": "allow", "unused_classical_parameter": "allow", "unused_import": "warning",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
