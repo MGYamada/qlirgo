@@ -171,9 +171,10 @@ pub fn artifacts_match(
 mod unix {
     use std::collections::BTreeSet;
     use std::ffi::{OsStr, OsString};
-    use std::fs::File;
+    use std::fs::{File, Permissions};
     use std::io::{self, Read, Write};
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::{Component, Path, PathBuf};
 
     use rustix::fd::{AsFd, OwnedFd};
@@ -587,7 +588,8 @@ mod unix {
             .write_all(bytes)
             .map_err(|error| write_error(&error))?;
         if let Some(mode) = replace_mode {
-            fs::fchmod(&candidate, Mode::from_raw_mode(mode))
+            candidate
+                .set_permissions(Permissions::from_mode(mode))
                 .map_err(|error| write_error(&error))?;
         }
         candidate.sync_all().map_err(|error| write_error(&error))?;
