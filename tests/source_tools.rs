@@ -776,6 +776,35 @@ fn replaced_qrate_cannot_receive_validated_document_artifacts() {
 }
 
 #[test]
+fn managed_formatter_human_output_can_list_only_changed_paths() {
+    let qrate = qrate();
+    let source = qrate.path().join("src/module.qli");
+    fs::write(
+        qrate.path().join("src/qlifmt.toml"),
+        "print_misformatted_file_names=true\n",
+    )
+    .unwrap();
+    let format = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(qrate.path())
+            .arg("fmt")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = format(&["--check"]);
+    assert_eq!(check.status.code(), Some(1));
+    assert_eq!(check.stdout, b"module.qli\n");
+    assert!(String::from_utf8_lossy(&check.stderr).contains("formatting_required"));
+    assert_eq!(fs::read_to_string(&source).unwrap(), SOURCE);
+
+    let write = format(&[]);
+    assert!(write.status.success(), "{:?}", write);
+    assert_eq!(write.stdout, b"module.qli\n");
+    assert_ne!(fs::read_to_string(&source).unwrap(), SOURCE);
+}
+
+#[test]
 fn managed_formatter_validates_discovered_configuration_and_backup_bytes() {
     let root = qrate();
     let path = root.path().join("src/module.qli");

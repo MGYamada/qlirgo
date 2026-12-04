@@ -118,12 +118,12 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     fs::write(path.join("README.md"), "# Outside the declared root\n").unwrap();
     fs::write(
         path.join("handbook/Overview.md"),
-        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n\n[Content section](#content)\n\n## Content\n\n## Color Scheme\n",
+        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n\n[API](nested/Next%20Steps%2Emd?mode=guide#api-v029)\n\n[Second examples](nested/Next%20Steps.md#examples-1)\n\n[Content section](#content)\n\n## Content\n\n## Color Scheme\n",
     )
     .unwrap();
     fs::write(
         path.join("handbook/nested/Next Steps.md"),
-        "# Next Steps\n\n## Start\n",
+        "# Next Steps\n\n## Start\n\n## API v0.2.9\n\n## Examples\n\nFirst.\n\n## Examples\n\nSecond.\n\n## Examples-1\n",
     )
     .unwrap();
     let render = || {
@@ -139,6 +139,8 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     assert!(!rendered.join("guides/README.html").exists());
     let overview = binary_text(&rendered.join("guides/Overview.html"));
     assert!(overview.contains("href=\"nested/Next%20Steps.html?mode=guide#start\""));
+    assert!(overview.contains("href=\"nested/Next%20Steps.html?mode=guide#api-v029\""));
+    assert!(overview.contains("href=\"nested/Next%20Steps.html#examples-1\""));
     assert_eq!(overview.matches("id=\"content\"").count(), 1);
     assert_eq!(overview.matches("id=\"color-scheme\"").count(), 1);
     assert!(overview.contains("<h2 id=\"content\">Content</h2>"));
@@ -147,7 +149,15 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     assert!(overview.contains("<main id=\"qlidoc:content\""));
     assert!(overview.contains("<label for=\"qlidoc:color-scheme\""));
     assert!(overview.contains("<select id=\"qlidoc:color-scheme\""));
-    assert!(binary_text(&rendered.join("guides/nested/Next Steps.html")).contains("id=\"start\""));
+    let next = binary_text(&rendered.join("guides/nested/Next Steps.html"));
+    assert!(next.contains(r#"<h2 id="start">Start</h2>"#));
+    assert!(next.contains(
+        "id=\"api-v0-2-9\" aria-hidden=\"true\"></span>\n<h2 id=\"api-v029\">API v0.2.9</h2>"
+    ));
+    assert!(next.contains("<h2 id=\"examples\">Examples</h2>\n<p>First.</p>"));
+    assert!(next.contains("id=\"examples-2\" aria-hidden=\"true\"></span>\n<h2 id=\"examples-1\">Examples</h2>\n<p>Second.</p>"));
+    assert_eq!(next.matches("id=\"examples-1\"").count(), 1);
+    assert!(next.contains(r#"<h2 id="examples-1-1">Examples-1</h2>"#));
     fs::write(path.join("handbook/nested/Next Steps.md"), "# Revised\n").unwrap();
     let second = render();
     assert_eq!(second["source_id"], first["source_id"]);
@@ -161,6 +171,16 @@ fn example(id: &str, outcome: &str, body: &str) -> String {
     format!(
         "<!-- qlirgo-example {{\"id\":\"{id}\",\"edition\":\"2026\",\"expect\":\"run\",\"files\":[\"example.qli\"],\"entry\":\"example::run_example\",{outcome}}} -->\n```qli\n{body}\n```\n\n"
     )
+}
+
+fn quote_markdown(source: &str, newline: &str) -> String {
+    let mut quoted = String::new();
+    for line in source.lines() {
+        quoted.push_str("> ");
+        quoted.push_str(line);
+        quoted.push_str(newline);
+    }
+    quoted
 }
 
 #[test]
@@ -208,6 +228,15 @@ fn selects_only_explicit_runnable_markdown_and_requires_a_checker() {
         response["diagnostics"][0]["id"], "doc_test_input",
         "{response}"
     );
+
+    let unclosed_quote = quote_markdown(malformed.trim_end_matches(['\n', '`']), "\n");
+    fs::write(&file, format!("{unclosed_quote}\nOutside the quote.\n")).unwrap();
+    let (output, response) = document_test(root.path(), &["doc", "--test", "README.md"], false);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        response["diagnostics"][0]["id"], "doc_test_input",
+        "{response}"
+    );
 }
 
 #[cfg(unix)]
@@ -234,7 +263,11 @@ fn executes_named_documentation_entries_and_compares_real_distributions() {
         "\"probabilities\":{\"00\":0.5,\"11\":0.5}",
         "use std::gate::cnot; pub observe fn run_example() -> (Bit, Bit) { let (a, b) = cnot(h(init0()), init0()); (measure_z(a), measure_z(b)) }",
     );
-    fs::write(path.join("handbook/Guide.md"), &local).unwrap();
+    fs::write(
+        path.join("handbook/Guide.md"),
+        quote_markdown(&local, "\r\n"),
+    )
+    .unwrap();
     fs::write(path.join("README.md"), &bell).unwrap();
     let (output, response) = document_test(path, &["doc", "--test"], true);
     assert!(output.status.success(), "{response}");

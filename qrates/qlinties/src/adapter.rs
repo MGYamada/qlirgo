@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use qleisli::frontend::ast::FnKind;
+use qleisli::frontend::ast::{FnKind, TypeDeclKind};
 use qleisli::frontend::project::{ModuleOrigin, Project, SourcePolicy};
 use qleisli::interchange::native::Kernel;
 use serde_json::{Value, json};
@@ -211,10 +211,39 @@ fn check_selected(
             .decls
             .iter()
             .filter(|decl| decl.public)
-            .map(|decl| json!({"name":decl.name.text,"kind":kind_name(decl.kind)}))
+            .map(|decl| (decl.name.text.as_str(), kind_name(decl.kind)))
+            .chain(
+                module
+                    .ast
+                    .type_decls
+                    .iter()
+                    .filter(|decl| decl.public)
+                    .map(|decl| {
+                        let kind = match decl.kind {
+                            TypeDeclKind::Enum { .. } => "enum",
+                            TypeDeclKind::Record { .. } => "struct",
+                        };
+                        (decl.name.text.as_str(), kind)
+                    }),
+            )
+            .chain(
+                module
+                    .ast
+                    .uses
+                    .iter()
+                    .filter(|decl| decl.public)
+                    .map(|decl| {
+                        let name = decl.path.last().expect("checked public import path");
+                        (name.text.as_str(), "reexport")
+                    }),
+            )
             .collect();
-        declarations.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+        declarations.sort_unstable();
         if !declarations.is_empty() {
+            let declarations: Vec<_> = declarations
+                .into_iter()
+                .map(|(name, kind)| json!({"name":name,"kind":kind}))
+                .collect();
             modules.push(json!({"name":module.name,"path":path,"declarations":declarations}));
         }
     }

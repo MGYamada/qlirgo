@@ -179,40 +179,52 @@ fn read_fence<'a>(
             "Expected a fenced qli block for each declared file.",
         ));
     };
-    if kind.as_ref() != "qli" || !closed_fence(&text[span]) {
+    let opening = &text[span.clone()];
+    let Some(line_end) = opening
+        .find(['\r', '\n'])
+        .filter(|_| kind.as_ref() == "qli")
+    else {
         return Err(bad(
             location,
             "Expected a closed fenced block with the qli language.",
         ));
-    }
+    };
+    let marker = opening.as_bytes()[0];
+    let width = opening.bytes().take_while(|&byte| byte == marker).count();
+    let newline = if opening[line_end..].starts_with("\r\n") {
+        2
+    } else {
+        1
+    };
+    let mut body_end = span.start + line_end + newline;
     let mut bytes = Vec::new();
-    for (event, _) in events {
+    for (event, range) in events {
         match event {
-            Event::End(TagEnd::CodeBlock) => return Ok(bytes),
+            Event::End(TagEnd::CodeBlock) => {
+                // An explicit closing fence extends the parser's span past the last
+                // code text. Container prefixes can precede the delimiter on that line.
+                let closed = text.get(body_end..range.end).is_some_and(|tail| {
+                    tail.trim_end_matches(' ')
+                        .bytes()
+                        .rev()
+                        .take_while(|&byte| byte == marker)
+                        .count()
+                        >= width
+                });
+                return if closed {
+                    Ok(bytes)
+                } else {
+                    Err(bad(location, "Unclosed qli fence."))
+                };
+            }
             Event::Text(text) if bytes.len() + text.len() <= MAX_SOURCE_BYTES => {
                 bytes.extend_from_slice(text.as_bytes());
+                body_end = body_end.max(range.end);
             }
             _ => return Err(bad(location, "An example module exceeds the 64 KiB limit.")),
         }
     }
     Err(bad(location, "Unclosed qli fence."))
-}
-
-fn closed_fence(raw: &str) -> bool {
-    let mut lines = raw.lines();
-    let Some(opening) = lines.next().map(str::trim_start) else {
-        return false;
-    };
-    let Some(marker) = opening.as_bytes().first().copied() else {
-        return false;
-    };
-    let needed = opening.bytes().take_while(|&byte| byte == marker).count();
-    lines.last().is_some_and(|line| {
-        let line = line.trim();
-        matches!(marker, b'`' | b'~')
-            && line.len() >= needed
-            && line.bytes().all(|byte| byte == marker)
-    })
 }
 
 pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
@@ -225,12 +237,14 @@ pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
             )
         })?;
         let mut ids = BTreeSet::new();
-        let mut events = Parser::new(text).into_offset_iter().filter(|(event, _)| {
-            !matches!(
-                event,
-                Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock)
-            )
-        });
+        let mut events = Parser::new(text)
+            .into_offset_iter()
+            .filter(|(event, _)| match event {
+                Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => false,
+                // The parser can emit the line ending of an HTML comment separately.
+                Event::Html(text) => !text.trim().is_empty(),
+                _ => true,
+            });
         while let Some((event, span)) = events.next() {
             let Event::Html(comment) = event else {
                 continue;

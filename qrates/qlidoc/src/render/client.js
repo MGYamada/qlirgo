@@ -61,6 +61,7 @@
         const form = input.form;
         const language = form.elements.language;
         const status = document.querySelector('.search-status');
+        const results = document.querySelector('.results');
         const normalize = (text) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
         const entries = Array.from(document.querySelectorAll('.result'), (row) => {
             const path = normalize(row.querySelector('a').textContent);
@@ -96,6 +97,8 @@
             const query = normalize(input.value.trim());
             const terms = (query.match(/"[^"]+"|[^ "\s]+/g) ?? [])
                 .map((term) => ({ phrase: term.startsWith('"'), value: term.replace(/^"|"$/g, '') }));
+            const exact = [];
+            const other = [];
             let matches = 0;
             for (const { row, names, text } of entries) {
                 const visible = (!language.value || row.dataset.language === language.value) &&
@@ -103,6 +106,14 @@
                         (!phrase && names.some((name) => nearName(value, name))));
                 row.hidden = !visible;
                 if (visible) matches += 1;
+                const group = visible && terms.some(({ value }) => names.includes(value)) ? exact : other;
+                group.push(row);
+            }
+            // Each group retains the generated index order, even after a query changes.
+            let next = results.firstElementChild;
+            for (const row of exact.concat(other)) {
+                if (row === next) next = row.nextElementSibling;
+                else results.insertBefore(row, next);
             }
             status.textContent = matches === 0 ? 'No matching declarations.' :
                 `${matches} ${matches === 1 ? 'declaration' : 'declarations'}`;
