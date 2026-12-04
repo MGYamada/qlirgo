@@ -105,6 +105,7 @@ qlirgo lint --lint-config lint.json
 
 ## Documentation
 
+- [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
 - [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/specification.md)
 - [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9)
 - [Rust API documentation](https://docs.rs/qlirgo/0.2.9) and [source repository](https://github.com/MGYamada/qlirgo)

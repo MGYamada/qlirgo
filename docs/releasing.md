@@ -46,6 +46,27 @@ loader supports that host. Qualify the supported checker with native Linux
 ARM64 musl tests on Rust 1.85 and the archive and Cargo-free installer checks
 before adding a release asset. See [issue #18](https://github.com/MGYamada/qlirgo/issues/18).
 
+## User manual
+
+The [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) is published
+from `manual/` by the [User manual workflow](../.github/workflows/user-manual.yml).
+For the initial deployment, select **GitHub Actions** in the repository's
+**Settings → Pages → Build and deployment → Source**. The workflow deploys
+manual changes on `main`. To deploy again, dispatch **User manual** on `main`.
+
+Use [mdBook 0.5.4](https://github.com/rust-lang/mdBook/releases/tag/v0.5.4)
+to build the manual from a release candidate checkout.
+
+```sh
+mdbook build manual
+```
+
+Open `manual/book/index.html` to review the generated chapters. Before
+publishing v0.3.0 and later releases, confirm the workflow builds the manual
+reproducibly on the release tag. Confirm that the `main` deployment and
+live index verification have passed with the release's manual content.
+Include the manual URL in the GitHub release notes.
+
 ## Replaying the stdlib verification record
 
 For candidates with a bundled qlidoc verification record, replay that

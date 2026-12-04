@@ -85,6 +85,9 @@ show how to scope settings to a module or function.
 
 ## Documentation
 
+Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
+installation, a first qrate, and command workflows.
+
 Generate both reference formats for the standard library embedded in Qleisli 0.3.0.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 

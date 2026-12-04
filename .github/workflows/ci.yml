@@ -81,6 +81,7 @@ jobs:
           release_source_dir="$RUNNER_TEMP/qlirgo-source"
           python3 scripts/verify_doc_examples.py --root="$release_source_dir" \
             --document=README.crates.md --document=docs/adoption-plan.md \
+            --document=manual/src/quickstart.md --document=manual/src/linting.md \
             --bin-dir="$release_source_dir/target/release" --output="$RUNNER_TEMP/documentation-examples.json"
           python3 scripts/test_doc_examples.py --bin-dir="$release_source_dir/target/release"
           python3 scripts/test_stdlib_evidence.py

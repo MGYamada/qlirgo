@@ -1,0 +1,10 @@
+[book]
+title = "qlirgo User Manual"
+description = "Install qlirgo, manage Qleisli packages, and use the bundled tools."
+language = "en"
+src = "src"
+
+[output.html]
+site-url = "/qlirgo/"
+git-repository-url = "https://github.com/MGYamada/qlirgo"
+edit-url-template = "https://github.com/MGYamada/qlirgo/edit/main/manual/{path}"
