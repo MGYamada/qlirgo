@@ -206,6 +206,13 @@ input, select { padding: .25rem .55rem; }
 .result-signature { display: block; margin-block-start: .25rem; color: var(--muted); }
 .result p { margin: .25rem 0 0; }
 .language { color: var(--muted); font-size: .8rem; }
+.evidence-facts { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: .3rem 1rem; }
+.evidence-facts dt { font-weight: 650; }
+.evidence-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 35rem) {
+    .evidence-facts { grid-template-columns: minmax(0, 1fr); }
+    .evidence-facts dd { margin-block-end: .45rem; }
+}
 code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 code { font-size: .92em; }
 pre {

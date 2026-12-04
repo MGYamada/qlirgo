@@ -660,8 +660,11 @@ with the corresponding `.md` or `.html` extension. HTML also writes
 `assets/qlidoc.css`, `assets/qlidoc.js`, and `search.html`. The search
 page lists declarations and links to their existing module-page anchors even
 with JavaScript disabled. On that page, search matches names, qualified paths,
-signatures, and brief attached comment text. Double quotes search for a
-phrase. The search page and its local
+declaration kinds, signatures, and brief attached comment text. An unquoted
+term of four or more characters also matches a declaration name or qualified
+path with one insertion, deletion, replacement or adjacent transposition. Double quotes search for a
+literal phrase. Search results for a reexport with a unique documented target
+open the original declaration. The search page and its local
 assets work from a directly opened file and from a static site below an HTTPS
 path prefix. No server-side search, network index request, or external assets
 are needed. The header links to search from every page, and the slash key
@@ -712,8 +715,9 @@ The managed child receives frozen test-root QLT in a separate
 `--qrate-tests=PATH` staging directory when such files exist.
 The standalone default address uses
 this identity for HTML and dual output. Managed HTML combines it with the
-ordinary qrate input identity for the address. The Qleisli source count and
-source identity still describe only the captured `.qli` inputs. The ordinary
+ordinary qrate input identity for the address. For bundled std, the HTML
+identity also binds the embedded verification plan and record bytes. The Qleisli
+source count and source identity still describe only the captured `.qli` inputs. The ordinary
 qrate input identity still covers the manifest and declared roots. The result
 records `include_source` and `include_proofs` for HTML output. Markdown
 retains its previous result fields and addresses.
@@ -731,6 +735,34 @@ HTML modes, a relative `.md` link to a generated module is redirected to its
 `.html` page. The link retains its query and fragment, so a link such as
 `peer.md#decl-identity` can use the generated HTML declaration anchor.
 Other relative Markdown links and external URLs retain their destinations.
+
+#### Bundled std verification records
+
+For `--stdlib`, each selected format writes `evidence.md` or `evidence.html`.
+The index links to the records, and the affected public declarations link to
+the corresponding entries. Entries include the exact Qleisli example sources,
+expected and observed outcomes, and input and tool identities. Ordinary
+checking and execution have separate statuses. The identity example requires
+bit `0` with probability 1. The Bell-pair example requires exactly outcomes
+`00` and `11`, each with expected probability 0.5. The distribution must
+normalize to 1 and match the expected probabilities within an absolute
+tolerance of `1e-9`. This comparison uses simulator probabilities.
+
+The `std::transform::qft2` declaration carries an editorial reference to
+`Qleisli.QftGraph.check_fourier`. The entry shows the Lean proposition,
+parameters, premises, axioms and replay environment. The recorded check replays
+the theorem's module with imports from the pinned Qleisli and mathlib
+environment. The editorial association carries no machine-checked
+correspondence between the theorem and the Qleisli declaration.
+
+Documentation generation reads the embedded records. Example execution and
+proof replay are explicit developer operations performed by
+`scripts/verify_stdlib_evidence.py`. Records bind the reviewed plan, bundled
+stdlib source and manifest, example sources, and proof inputs. A missing
+record is shown as `Not verified`. A stale or incompatible record is shown
+as `Mismatched record`. Matched records can show failures independently of
+the ordinary check or the proof replay. The release verifier requires current,
+successful records. This mechanism is scoped to the linked stdlib.
 
 Managed documentation sizes its child stdout budget from the captured source
 paths and the requested formats. It validates the complete inventory and

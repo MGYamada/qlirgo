@@ -129,7 +129,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         .collect();
     assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
     assert_eq!(result["source_count"], 8);
-    assert_eq!(result["files"].as_array().unwrap().len(), 37);
+    assert_eq!(result["files"].as_array().unwrap().len(), 39);
     for file in result["files"].as_array().unwrap() {
         let path = output.join(file["path"].as_str().unwrap());
         assert_eq!(file["sha256"], digest_path(&path).unwrap());
@@ -152,9 +152,23 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
             .unwrap();
         assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));
+        let gate = fs::read_to_string(output.join(format!("modules/std/gate.{extension}"))).unwrap();
+        let transform = fs::read_to_string(output.join(format!("modules/std/transform.{extension}"))).unwrap();
+        let evidence = fs::read_to_string(output.join(format!("evidence.{extension}"))).unwrap();
+        assert!(gate.contains(&format!("evidence.{extension}#identity-measurement")));
+        assert!(gate.contains(&format!("evidence.{extension}#bell-pair")));
+        assert!(transform.contains(&format!("evidence.{extension}#lean-proof")));
+        for fragment in ["Proposition", "Parameters and premises", "Axioms", "mathlib revision"] {
+            assert!(evidence.contains(fragment), "missing {fragment} from {extension}");
+        }
     }
     let transform = fs::read_to_string(output.join("source/std/transform.html")).unwrap();
     assert!(transform.contains(r#"<span class="kw-quantum">qif</span>"#));
+    let evidence = fs::read_to_string(output.join("evidence.html")).unwrap();
+    assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
+    assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
+    let search = fs::read_to_string(output.join("search.html")).unwrap();
+    assert!(search.contains(r#"<a href="modules/std/gate.html#decl-id"><code>std::prelude::id</code>"#));
     assert_eq!(run(&args).envelope, report.envelope);
 
     let copied = root.join("copied");
@@ -189,6 +203,8 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         assert!(root.join(path).join("index.html").is_file());
         assert!(!root.join(path).join("index.md").exists());
     }
+    let copied_path = root.join(copied_report["result"]["artifact_path"].as_str().unwrap());
+    assert!(!copied_path.join("evidence.html").exists());
 
     let invalid = ["--stdlib".into(), "src".into()];
     assert_eq!(run(&invalid).exit_code, 2);

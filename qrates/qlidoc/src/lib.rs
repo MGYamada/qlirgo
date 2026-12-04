@@ -139,6 +139,10 @@ impl ReferenceInputs<'_> {
                 "bundled_std".into(),
                 serde_json::to_vec(std).expect("serializable std identity"),
             );
+            roles.insert(
+                "stdlib_evidence".into(),
+                render::embedded_identity().into_bytes(),
+            );
         }
         digest_files("qlidoc.documentation.v1", &roles)
     }

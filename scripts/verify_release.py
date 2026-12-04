@@ -524,7 +524,8 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 "Unexpected std documentation mode")
         require(Path(result["artifact_path"]).resolve() == destination, "Incorrect std documentation output path")
         generated = files_under(destination)
-        expected = {"index.md", "index.html", "search.html", "assets/qlidoc.css", "assets/qlidoc.js"}
+        expected = {"index.md", "index.html", "search.html", "evidence.md", "evidence.html",
+                    "assets/qlidoc.css", "assets/qlidoc.js"}
         expected.update(f"{section}/std/{name}.{extension}" for name in modules
                         for section in ("modules", "source") for extension in ("md", "html"))
         require(set(generated) == expected, "Incomplete std documentation inventory")
@@ -534,6 +535,16 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
         for extension in ("md", "html"):
             require(f"modules/std/gate.{extension}#decl-id".encode() in generated[f"modules/std/prelude.{extension}"],
                     "Missing std prelude declaration link")
+            for module, anchor in (("gate", "identity-measurement"), ("gate", "bell-pair"),
+                                   ("transform", "lean-proof")):
+                require(f"evidence.{extension}#{anchor}".encode() in generated[f"modules/std/{module}.{extension}"],
+                        "Missing stdlib verification record link: " + anchor)
+        html = generated["evidence.html"]
+        require(html.count(b"<dt>Execution</dt><dd>Matched</dd>") == 2
+                and html.count(b"<dt>Ordinary check</dt><dd>Passed</dd>") == 2
+                and b"<dt>Lean replay</dt><dd>Verified</dd>" in html
+                and b"Qleisli.QftGraph.check_fourier" in html,
+                "Missing, failed, or stale stdlib evidence")
         require(b'<span class="kw-quantum">qif</span>' in generated["source/std/transform.html"],
                 "Missing quantum syntax highlighting in the bundled source")
 

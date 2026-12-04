@@ -60,20 +60,45 @@
         const language = form.elements.language;
         const status = document.querySelector('.search-status');
         const normalize = (text) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
-        const entries = Array.from(document.querySelectorAll('.result'), (row) => ({
-            row,
-            text: normalize(Array.from(row.querySelectorAll('a, .result-signature, p'),
-                (element) => element.textContent).join(' ')),
-        }));
+        const entries = Array.from(document.querySelectorAll('.result'), (row) => {
+            const path = normalize(row.querySelector('a').textContent);
+            return {
+                row,
+                names: [path, path.split(/::|\./).at(-1)],
+                text: normalize([row.dataset.kind, ...Array.from(
+                    row.querySelectorAll('a, .result-signature, p'), (element) => element.textContent
+                )].join(' ')),
+            };
+        });
+
+        function nearName(term, name) {
+            const query = Array.from(term);
+            const candidate = Array.from(name);
+            if (query.length < 4 || Math.abs(query.length - candidate.length) > 1) return false;
+            let queryIndex = 0;
+            let nameIndex = 0;
+            while (queryIndex < query.length && query[queryIndex] === candidate[nameIndex]) {
+                queryIndex += 1;
+                nameIndex += 1;
+            }
+            if (query.length >= candidate.length) queryIndex += 1;
+            if (candidate.length >= query.length) nameIndex += 1;
+            if (query.slice(queryIndex).join('') === candidate.slice(nameIndex).join('')) return true;
+            return query.length === candidate.length &&
+                query[queryIndex - 1] === candidate[nameIndex] &&
+                query[queryIndex] === candidate[nameIndex - 1] &&
+                query.slice(queryIndex + 1).join('') === candidate.slice(nameIndex + 1).join('');
+        }
 
         function update() {
             const query = normalize(input.value.trim());
             const terms = (query.match(/"[^"]+"|[^ "\s]+/g) ?? [])
-                .map((term) => term.replace(/^"|"$/g, ''));
+                .map((term) => ({ phrase: term.startsWith('"'), value: term.replace(/^"|"$/g, '') }));
             let matches = 0;
-            for (const { row, text } of entries) {
+            for (const { row, names, text } of entries) {
                 const visible = (!language.value || row.dataset.language === language.value) &&
-                    terms.every((term) => text.includes(term));
+                    terms.every(({ phrase, value }) => text.includes(value) ||
+                        (!phrase && names.some((name) => nearName(value, name))));
                 row.hidden = !visible;
                 if (visible) matches += 1;
             }

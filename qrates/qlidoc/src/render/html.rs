@@ -11,7 +11,9 @@ use crate::support::{report::Diagnostic, snapshot::Files};
 
 use super::model::{Declaration, Document, Module};
 use super::supplemental::{Reference, ReferenceRoot};
-use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
+use super::{
+    DISCLAIMER, STDLIB_DISCLAIMER, StdIdentity, evidence::Evidence, relative_link, url_path,
+};
 
 const STYLESHEET: &str = "assets/qlidoc.css";
 const SCRIPT: &str = "assets/qlidoc.js";
@@ -24,6 +26,7 @@ pub(super) fn render(
     document: &Document<'_>,
     std: Option<&StdIdentity>,
     inputs: &super::super::ReferenceInputs<'_>,
+    evidence: Option<&Evidence>,
 ) -> Result<(), Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let brand = if std.is_some() {
@@ -36,7 +39,12 @@ pub(super) fn render(
     } else {
         "Documentation"
     };
-    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{DISCLAIMER}</p>"#);
+    let disclaimer = if evidence.is_some() {
+        STDLIB_DISCLAIMER
+    } else {
+        DISCLAIMER
+    };
+    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{disclaimer}</p>"#);
     if let Some(std) = std {
         write!(
             index,
@@ -51,6 +59,20 @@ pub(super) fn render(
     } else {
         &[]
     };
+    if let Some(evidence) = evidence {
+        index.push_str(r#"<p><a href="evidence.html">Stdlib verification records</a></p>"#);
+        output.insert(
+            "evidence.html".into(),
+            layout(
+                "evidence.html",
+                brand,
+                "Verification records",
+                sidebar,
+                &evidence.html(document),
+            )
+            .into_bytes(),
+        );
+    }
     if document.modules.is_empty() {
         index.push_str("<p>No source modules.</p>");
     } else {
@@ -129,11 +151,22 @@ pub(super) fn render(
     for module in &document.modules {
         for item in &module.items {
             let qualified = format!("{}::{}", module.name, item.name);
+            let (target, declaration) = document.resolve(&qualified).unwrap_or((module, item));
+            let kind = match item.declaration {
+                Declaration::Reexport(_) => "reexport",
+                Declaration::Type { .. } => "type",
+                Declaration::Function => "function",
+            };
             search_entry(
                 &mut items,
                 "qli",
+                kind,
                 &qualified,
-                &relative_link("search.html", &module.path("html"), Some(&item.anchor)),
+                &relative_link(
+                    "search.html",
+                    &target.path("html"),
+                    Some(&declaration.anchor),
+                ),
                 &item.signature,
                 &summary(&item.docs),
             );
@@ -160,7 +193,7 @@ pub(super) fn render(
             module_stems: &module_stems,
             summary_url: None,
         };
-        let content = module_page(document, module, include_source, &links);
+        let content = module_page(document, module, include_source, &links, evidence);
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
@@ -238,6 +271,12 @@ fn supplemental_page(
         search_entry(
             items,
             reference.root.language().key(),
+            header
+                .signature
+                .split_whitespace()
+                .next()
+                .filter(|_| reference.root.language().key() == "lean")
+                .unwrap_or("test"),
             &header.qualified,
             &link,
             &header.signature,
@@ -352,6 +391,7 @@ fn module_page(
     module: &Module<'_>,
     show_source: bool,
     links: &ModuleLinks<'_>,
+    evidence: Option<&Evidence>,
 ) -> String {
     let path = module.path("html");
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
@@ -415,6 +455,17 @@ fn module_page(
         }
         page.push_str(&code_block(item.signature.trim_end()));
         render_prose(&mut page, Parser::new_ext(&item.docs, PROSE_OPTIONS), links);
+        if let Some(evidence) = evidence {
+            for (anchor, label) in evidence.links(&qualified) {
+                let link = relative_link(&path, "evidence.html", Some(anchor));
+                write!(
+                    page,
+                    r#"<p><a href="{link}">Verification record: {}</a></p>"#,
+                    escaped(label)
+                )
+                .unwrap();
+            }
+        }
         if let Declaration::Type {
             members,
             omitted_fields,
@@ -469,6 +520,7 @@ fn summary(markdown: &str) -> String {
 fn search_entry(
     output: &mut String,
     language: &str,
+    kind: &str,
     qualified: &str,
     link: &str,
     signature: &str,
@@ -482,7 +534,8 @@ fn search_entry(
     };
     write!(
         output,
-        r#"<li class="result" data-language="{language}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
+        r#"<li class="result" data-language="{language}" data-kind="{}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
+        escaped(kind),
         escaped(qualified),
         escaped(signature.trim()),
     )
@@ -502,7 +555,7 @@ fn search_page(items: &str) -> String {
     format!(
         r#"<h1>All items</h1>
 <form class="search-form" role="search" hidden data-enhance>
-<div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or description"></div>
+<div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or kind"></div>
 <div><label for="language">Language</label><select id="language" name="language"><option value="">All languages</option><option value="qli">QLI</option><option value="qlt">QLT Draft</option><option value="lean">Lean</option></select></div>
 <button type="submit" class="control">Search</button>
 </form>
@@ -671,7 +724,7 @@ fn web_link(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-fn code_block(source: &str) -> String {
+pub(super) fn code_block(source: &str) -> String {
     format!(
         r#"<pre tabindex="0"><code class="language-qli">{}</code></pre>"#,
         highlight(source, false)

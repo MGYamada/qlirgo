@@ -3,17 +3,29 @@ use std::fmt::Write;
 use crate::support::snapshot::Files;
 
 use super::model::{Declaration, Document, Module};
-use super::{DISCLAIMER, StdIdentity, html, relative_link};
+use super::{DISCLAIMER, STDLIB_DISCLAIMER, StdIdentity, evidence::Evidence, html, relative_link};
 
-pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&StdIdentity>) {
+pub(super) fn render(
+    output: &mut Files,
+    document: &Document<'_>,
+    std: Option<&StdIdentity>,
+    evidence: Option<&Evidence>,
+) {
     let mut index = if let Some(std) = std {
         format!(
-            "# Qleisli standard library\n\nQleisli {} · edition {}\n\n{DISCLAIMER}\n\n",
+            "# Qleisli standard library\n\nQleisli {} · edition {}\n\n{STDLIB_DISCLAIMER}\n\n",
             std.version, std.edition
         )
     } else {
         format!("# Qleisli documentation\n\n{DISCLAIMER}\n\n")
     };
+    if let Some(evidence) = evidence {
+        index.push_str("[Stdlib verification records](evidence.md)\n\n");
+        output.insert(
+            "evidence.md".into(),
+            evidence.markdown(document).into_bytes(),
+        );
+    }
     if document.modules.is_empty() {
         index.push_str("No source modules.\n");
     } else {
@@ -30,7 +42,7 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
         .unwrap();
         output.insert(
             path,
-            module_page(document, module, std.is_some()).into_bytes(),
+            module_page(document, module, std.is_some(), evidence).into_bytes(),
         );
         if std.is_some() {
             // Use real anchors on the complete source listing, with escaped code.
@@ -46,9 +58,19 @@ pub(super) fn render(output: &mut Files, document: &Document<'_>, std: Option<&S
     output.insert("index.md".into(), index.into_bytes());
 }
 
-fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) -> String {
+fn module_page(
+    document: &Document<'_>,
+    module: &Module<'_>,
+    show_source: bool,
+    evidence: Option<&Evidence>,
+) -> String {
+    let disclaimer = if evidence.is_some() {
+        STDLIB_DISCLAIMER
+    } else {
+        DISCLAIMER
+    };
     let mut page = format!(
-        "# Module {}\n\n{DISCLAIMER}\n\n",
+        "# Module {}\n\n{disclaimer}\n\n",
         markdown_text(&module.name)
     );
     page.push_str(&module.docs);
@@ -79,8 +101,20 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
                 }
             }
         }
-        render_source(&mut page, &item.signature);
+        render_code(&mut page, &item.signature, "qli");
         page.push_str(&item.docs);
+        if let Some(evidence) = evidence {
+            let api = format!("{}::{}", module.name, item.name);
+            for (anchor, label) in evidence.links(&api) {
+                let link = relative_link(&path, "evidence.md", Some(anchor));
+                writeln!(
+                    page,
+                    "[Verification record: {}]({link})\n",
+                    markdown_text(label)
+                )
+                .unwrap();
+            }
+        }
         if let Declaration::Type {
             members,
             omitted_fields,
@@ -94,7 +128,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
                     member.kind
                 )
                 .unwrap();
-                render_source(&mut page, member.signature);
+                render_code(&mut page, member.signature, "qli");
                 page.push_str(&member.docs);
             }
             if *omitted_fields {
@@ -108,7 +142,7 @@ fn module_page(document: &Document<'_>, module: &Module<'_>, show_source: bool) 
     page
 }
 
-fn markdown_text(text: &str) -> String {
+pub(super) fn markdown_text(text: &str) -> String {
     let mut output = String::new();
     for ch in text.chars() {
         match ch {
@@ -122,7 +156,7 @@ fn markdown_text(text: &str) -> String {
     output
 }
 
-fn render_source(output: &mut String, source: &str) {
+pub(super) fn render_code(output: &mut String, source: &str, language: &str) {
     let signature = source.trim_end().replace("\r\n", "\n");
     let longest = signature
         .split(|ch| ch != '`')
@@ -130,5 +164,5 @@ fn render_source(output: &mut String, source: &str) {
         .max()
         .unwrap_or(0);
     let fence = "`".repeat(3.max(longest + 1));
-    write!(output, "{fence}qli\n{signature}\n{fence}\n\n").unwrap();
+    write!(output, "{fence}{language}\n{signature}\n{fence}\n\n").unwrap();
 }
