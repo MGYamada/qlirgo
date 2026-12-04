@@ -10,6 +10,7 @@ mod doctest;
 mod environment;
 mod manifest;
 mod operations;
+mod project;
 mod request;
 mod subject;
 

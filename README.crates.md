@@ -19,16 +19,16 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.2.9' --locked --bins --root "$HOME/.local/qlirgo-0.2.9"
-export PATH="$HOME/.local/qlirgo-0.2.9/bin:$PATH"
+cargo install qlirgo --version '=0.3.0-alpha' --locked --bins --root "$HOME/.local/qlirgo-0.3.0-alpha"
+export PATH="$HOME/.local/qlirgo-0.3.0-alpha/bin:$PATH"
 qlirgo --version
 ```
 
-Qlirgo 0.2.9 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
+Qlirgo 0.3.0-alpha links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
 and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
 download it. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
-[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/toolchains.md#native-checker-on-intel-macos)
+[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.3.0-alpha/docs/toolchains.md#native-checker-on-intel-macos)
 
 Set `QLEISLI_KERNEL` to the absolute path of the checker.
 
@@ -106,9 +106,9 @@ qlirgo lint --lint-config lint.json
 ## Documentation
 
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9)
-- [Rust API documentation](https://docs.rs/qlirgo/0.2.9) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.0-alpha/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-alpha)
+- [Rust API documentation](https://docs.rs/qlirgo/0.3.0-alpha) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

@@ -589,6 +589,23 @@ def qrate_inputs_empty(root):
     return expected, {}
 
 
+def verify_project_workflow(binary, environment):
+    with tempfile.TemporaryDirectory(prefix="qlirgo-starter-") as directory:
+        project = Path(directory) / "first qrate"
+        created = invoke(binary, ["new", str(project), "--name=first"], environment, "qlirgo")
+        require(created["command"] == "new" and created["result"]["name"] == "first",
+                "Unexpected starter result")
+        selection = ["--manifest-path", str(project / "Qlirgo.toml")]
+        metadata = invoke(binary, ["metadata", *selection], environment, "qlirgo")["result"]
+        require(metadata["qrate"] == {"name": "first", "version": "0.1.0", "edition": "2026"},
+                "Unexpected starter metadata")
+        for command in (["check"], ["build"], ["lint"], ["fmt", "--check"],
+                        ["doc", "--output-format=html"], ["doc", "--test"]):
+            completed = invoke(binary, [*command, *selection], environment, "qlirgo")
+            if command == ["doc", "--test"]:
+                require(len(completed["result"]["examples"]) == 1, "Starter example did not execute")
+
+
 def verify(source_root, bin_dir, qleisli_source_root=None):
     require(qleisli_source_root is not None, "Developer verification requires explicit --qleisli-source-root")
     std, source_pins = expected_std(qleisli_source_root)
@@ -638,6 +655,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             require(tool["qleisli_version"] == QLEISLI_VERSION and tool["profile"] == "finite-v0", "Incorrect compiler/profile")
             require(tool["executable_sha256"] == sha256(binary.read_bytes()), "Incorrect executable identity")
             tools[name] = tool
+        verify_project_workflow(binaries["qlirgo"], environment)
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]

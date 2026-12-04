@@ -298,6 +298,53 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     .as_str()
                     .unwrap_or("")
             )?;
+        } else if report.envelope.format == "qlirgo.result" && report.envelope.command == "metadata"
+        {
+            let qrate = &result["qrate"];
+            writeln!(
+                output,
+                "{} {} (edition {})",
+                qrate["name"].as_str().unwrap_or(""),
+                qrate["version"].as_str().unwrap_or(""),
+                qrate["edition"].as_str().unwrap_or("")
+            )?;
+            writeln!(
+                output,
+                "  Manifest: {} (schema {})",
+                result["manifest"].as_str().unwrap_or(""),
+                result["schema_version"]
+            )?;
+            for root in ["source", "tests", "docs"] {
+                writeln!(
+                    output,
+                    "  {root}: {}",
+                    result["roots"][root].as_str().unwrap_or("")
+                )?;
+            }
+        } else if report.envelope.format == "qlirgo.result"
+            && matches!(report.envelope.command.as_str(), "new" | "init")
+        {
+            if let Some(name) = result["name"].as_str() {
+                writeln!(
+                    output,
+                    "Created qrate {name} at {}",
+                    result["path"].as_str().unwrap_or("")
+                )?;
+            } else {
+                writeln!(
+                    output,
+                    "Initialization stopped at {}",
+                    result["path"].as_str().unwrap_or("")
+                )?;
+                for path in result["created"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    writeln!(output, "  Created: {path}")?;
+                }
+            }
         } else if report.envelope.command == "list-rules" {
             writeln!(
                 output,

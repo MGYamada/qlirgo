@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.0-alpha — 2026-12-04
+
+- Create or adopt a local qrate with `qlirgo new` or `qlirgo init` and inspect its manifest with `qlirgo metadata`.
+- Qualify alpha and beta prereleases across native bundles and the Rust package.
 
 - Add the opt-in qlinties rules `nested_bit_repetition`, `static_nat_zero_comparison`, and `unchanged_static_fold_carry`.
 - Publish the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) with mdBook and GitHub Pages.

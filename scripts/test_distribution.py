@@ -12,7 +12,7 @@ from unittest.mock import call, patch
 
 from distribution import (TARGETS, archive_files, binary_platform, build, bundle_name,
                           collect, main, verify_archive, verify_published_assets)
-from release_version import is_beta
+from release_version import is_prerelease
 from verify_release import PRODUCT_VERSION, TOOLS
 
 
@@ -120,7 +120,7 @@ class DistributionTests(unittest.TestCase):
         with patch("distribution.verify") as verifier, patch("test_install.InstallerFixture", return_value=fixture):
             verify_archive(self.source, archive, TARGETS[0], self.qleisli_source)
             pinned = call("--version", PRODUCT_VERSION)
-            self.assertEqual(fixture.run.call_args_list, [pinned, pinned if is_beta(PRODUCT_VERSION) else call()])
+            self.assertEqual(fixture.run.call_args_list, [pinned, pinned if is_prerelease(PRODUCT_VERSION) else call()])
             self.assertEqual(verifier.call_count, 2)
             for invocation in verifier.call_args_list:
                 self.assertEqual(invocation.args[0], self.source)
@@ -269,7 +269,7 @@ class DistributionTests(unittest.TestCase):
     def test_published_inventory_uses_the_requested_tag_version(self):
         published = self.published()
         previous = PRODUCT_VERSION
-        for version in ("0.1.5", "0.1.5-beta", "0.1.5-beta.1"):
+        for version in ("0.1.5", "0.1.5-alpha", "0.1.5-beta", "0.1.5-beta.1"):
             for target in TARGETS:
                 (published / (bundle_name(target, previous) + ".tar.gz")).rename(
                     published / (bundle_name(target, version) + ".tar.gz"))

@@ -7,19 +7,35 @@ from pathlib import Path
 import re
 import tomllib
 
-PATTERN = r"(?P<base>(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(?P<beta>-beta(?:\.[1-9][0-9]*)?)?"
+PATTERN = r"(?P<base>(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(?:-(?P<channel>alpha|beta)(?:\.(?P<revision>[1-9][0-9]*))?)?"
+
+
+def parse_version(product):
+    match = re.fullmatch(PATTERN, product) if isinstance(product, str) else None
+    if match is None:
+        raise ValueError("Expected canonical MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]] (N >= 1)")
+    return match
 
 
 def qrate_version(product):
-    match = re.fullmatch(PATTERN, product) if isinstance(product, str) else None
-    if match is None:
-        raise ValueError("Expected canonical MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta[.N] (N >= 1)")
-    return match["base"]
+    return parse_version(product)["base"]
 
 
-def is_beta(product):
-    qrate_version(product)
-    return "-" in product
+def release_channel(product):
+    return parse_version(product)["channel"] or "stable"
+
+
+def is_prerelease(product):
+    return release_channel(product) != "stable"
+
+
+def release_order(product):
+    version = parse_version(product)
+    return (
+        tuple(map(int, version["base"].split("."))),
+        ("alpha", "beta", "stable").index(release_channel(product)),
+        int(version["revision"] or 0),
+    )
 
 
 def check_changelog(root, expected=None):
@@ -41,10 +57,18 @@ def check_changelog(root, expected=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", nargs="?")
+    parser.add_argument("--channel", action="store_true")
+    parser.add_argument("--check-upgrade", nargs=2, metavar=("PREVIOUS", "CANDIDATE"))
     parser.add_argument("--check-changelog", type=Path, metavar="SOURCE_ROOT")
     args = parser.parse_args()
     try:
-        if args.check_changelog is not None:
+        if args.check_upgrade is not None:
+            previous, candidate = args.check_upgrade
+            if release_order(previous) >= release_order(candidate):
+                raise ValueError("The previous release must be older than the target release.")
+        elif args.channel and args.version is not None:
+            print(release_channel(args.version))
+        elif args.check_changelog is not None:
             print(check_changelog(args.check_changelog, args.version))
         elif args.version is not None:
             print(qrate_version(args.version))

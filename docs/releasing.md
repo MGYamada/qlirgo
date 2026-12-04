@@ -1,5 +1,30 @@
 # Release checklist
 
+## qlirgo 0.3.0 release train
+
+Promote `0.3.0-alpha`, `0.3.0-beta`, and `0.3.0` in order. Keep the exact
+Qleisli `=0.3.0` dependency and its matching native checker throughout the
+train. Use the exact product version in the four Rust manifests and locks,
+the docs.rs URL and the dated changelog entry. Use `0.3.0` in the six bundled
+qrate manifest files. List each approved product version with its Qleisli
+pairing in the target installer. If a prerelease needs a corrective release,
+use the next positive numbered revision and qualify a fresh candidate.
+
+Alpha qualifies project creation, adoption, metadata and the explicit
+prerelease installer. Beta qualifies environment diagnostics, qrate version
+editing, CLI/JSON compatibility and the published manual. Stable qualifies
+the same workflows with the formal latest installer and upgrades from
+`0.2.9` and the qualified beta. Run the published verification workflow once
+for each upgrade source.
+
+For each approved publication, record the exact commit, source and package
+verification, native distribution artifacts and checksums. Publish the
+verified crate, verify exact-version installation and publish the same commit
+as an annotated `vVERSION` tag with the five native distribution assets. Set
+the GitHub prerelease flag and disable latest for alpha and beta. Promote the
+formal release only after its complete asset set is available. If publication
+stops partway through, resume with the same verified commit and artifacts.
+
 ## Formal release and dependency pairing
 
 Qlirgo 0.2.0 targets the exact Qleisli 0.3.0 release. The compiler, native

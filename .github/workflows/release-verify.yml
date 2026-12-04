@@ -9,7 +9,7 @@ on:
         default: "0.2.0"
         type: string
       previous_version:
-        description: Previous formal release for the upgrade check
+        description: Previous release or prerelease for the upgrade check
         required: false
         type: string
 
@@ -48,9 +48,11 @@ jobs:
       - name: Validate the requested version and prerelease status
         shell: bash
         run: |
-          python3 scripts/release_version.py "$RELEASE_VERSION"
+          release_channel=$(python3 .release-verifier/scripts/release_version.py --channel "$RELEASE_VERSION")
+          printf 'RELEASE_CHANNEL=%s\n' "$release_channel" >> "$GITHUB_ENV"
+          export RELEASE_CHANNEL="$release_channel"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$RELEASE_VERSION" > "$RUNNER_TEMP/release-metadata.json"
-          python3 -c 'import json, os, sys; sys.path.insert(0, "scripts"); from release_version import is_beta; version=os.environ["RELEASE_VERSION"]; release=json.load(open(os.environ["RUNNER_TEMP"] + "/release-metadata.json")); assert release["tag_name"] == "v" + version and not release["draft"] and release["prerelease"] == is_beta(version)'
+          python3 -c 'import json, os, sys; version=os.environ["RELEASE_VERSION"]; release=json.load(open(os.environ["RUNNER_TEMP"] + "/release-metadata.json")); assert release["tag_name"] == "v" + version and not release["draft"] and release["prerelease"] == (os.environ["RELEASE_CHANNEL"] != "stable")'
       - name: Bind the actual registry dependency for runtime checking
         shell: bash
         run: |
@@ -84,7 +86,7 @@ jobs:
           PATH="$traps:$PATH" sh "$RUNNER_TEMP/published-assets/install.sh" --version "$RELEASE_VERSION" --prefix "$RUNNER_TEMP/versioned prefix"
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
           python3 scripts/verify_release.py --source-root=. --bin-dir="$RUNNER_TEMP/versioned prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
-          if [[ "$RELEASE_VERSION" == *-beta* ]]; then
+          if [[ "$RELEASE_CHANNEL" != stable ]]; then
             latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
             test "$latest_tag" != "v$RELEASE_VERSION"
           else
@@ -102,24 +104,24 @@ jobs:
             uname -a
             if [[ '${{ runner.os }}' == 'macOS' ]]; then sw_vers; fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the exact crates.io installation
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/registry-install"
+          cargo +1.85.0 install qlirgo --version "=$RELEASE_VERSION" --locked --bins --root "$prefix"
+          crate="$RUNNER_TEMP/qlirgo-$RELEASE_VERSION.crate"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --max-time 120 \
+            "https://static.crates.io/crates/qlirgo/qlirgo-$RELEASE_VERSION.crate" -o "$crate"
+          python3 scripts/verify_package.py --source-root=. --crate="$crate" \
+            --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Verify upgrade with the target release installer
         if: inputs.previous_version != ''
         shell: bash
         env:
           PREVIOUS_RELEASE_VERSION: ${{ inputs.previous_version }}
         run: |
-          python3 -c '
-          import os, sys
-          sys.path.insert(0, "scripts")
-          from release_version import qrate_version
-          releases = [os.environ[key] for key in ("PREVIOUS_RELEASE_VERSION", "RELEASE_VERSION")]
-          for release in releases:
-              if qrate_version(release) != release:
-                  sys.exit("The upgrade check requires two formal versions.")
-          previous, current = (tuple(map(int, release.split("."))) for release in releases)
-          if previous >= current:
-              sys.exit("The previous release must be older than the target release.")
-          '
+          python3 .release-verifier/scripts/release_version.py \
+            --check-upgrade "$PREVIOUS_RELEASE_VERSION" "$RELEASE_VERSION"
           previous_assets="$RUNNER_TEMP/previous-assets"
           prefix="$RUNNER_TEMP/upgrade prefix"
           gh release download "v$PREVIOUS_RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern install.sh --dir "$previous_assets"

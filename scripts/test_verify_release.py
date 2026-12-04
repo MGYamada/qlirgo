@@ -344,10 +344,10 @@ class ReleaseMetadataTests(unittest.TestCase):
 
 class ProductReleaseVersionTests(unittest.TestCase):
     def test_product_prerelease_and_qrate_version_are_separate(self):
-        from release_version import qrate_version, is_beta
-        for value, expected in [("0.2.0", "0.2.0"), ("0.2.0-beta", "0.2.0"), ("0.2.0-beta.1", "0.2.0"), ("12.30.4-beta.27", "12.30.4")]:
+        from release_version import qrate_version, is_prerelease
+        for value, expected in [("0.2.0", "0.2.0"), ("0.3.0-alpha", "0.3.0"), ("0.3.0-alpha.2", "0.3.0"), ("0.2.0-beta", "0.2.0"), ("0.2.0-beta.1", "0.2.0"), ("12.30.4-beta.27", "12.30.4")]:
             self.assertEqual(qrate_version(value), expected)
-            self.assertEqual(is_beta(value), "-beta" in value)
+            self.assertEqual(is_prerelease(value), "-" in value)
         for invalid in ["v0.2.0", "00.2.0", "0.02.0", "0.2.0-beta.0", "0.2.0-beta.01", "0.2.0-beta.", "0.2.0-beta.1/evil", "0.2.0-rc.1", "0.2.0+metadata", "0.2.0\n"]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 qrate_version(invalid)
