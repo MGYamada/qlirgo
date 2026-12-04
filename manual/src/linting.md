@@ -46,8 +46,9 @@ defines scope precedence and the policy schema.
 ## Catalog 11
 
 The catalog includes 54 rules. The 16 additions default to `allow`, so
-you can enable them gradually in an existing policy. For example, use
-`qlinties --explain static_repeated_addend` to inspect the rule for `n + n`.
+you can enable them gradually in an existing policy. Settings for the
+`complexity` or `idiom` groups also apply to the new rules in those groups.
+Use `qlinties --explain static_repeated_addend` to inspect the rule for `n + n`.
 Try a policy that enables static binding and Bit algebra diagnostics.
 
 ```json
