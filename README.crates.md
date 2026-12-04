@@ -19,16 +19,16 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.3.0-alpha' --locked --bins --root "$HOME/.local/qlirgo-0.3.0-alpha"
-export PATH="$HOME/.local/qlirgo-0.3.0-alpha/bin:$PATH"
+cargo install qlirgo --version '=0.3.0-beta' --locked --bins --root "$HOME/.local/qlirgo-0.3.0-beta"
+export PATH="$HOME/.local/qlirgo-0.3.0-beta/bin:$PATH"
 qlirgo --version
 ```
 
-Qlirgo 0.3.0-alpha links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
+Qlirgo 0.3.0-beta links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
 and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
 download it. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
-[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.3.0-alpha/docs/toolchains.md#native-checker-on-intel-macos)
+[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.3.0-beta/docs/toolchains.md#native-checker-on-intel-macos)
 
 Set `QLEISLI_KERNEL` to the absolute path of the checker.
 
@@ -37,6 +37,11 @@ export QLEISLI_KERNEL=/absolute/path/to/matching/qleisli-kernel
 ```
 
 ## Try a qrate
+
+Verify the installed bundle with `qlirgo doctor`. Run `qlirgo new hello` to
+create a library qrate, then run `qlirgo metadata` inside it to inspect the
+manifest. Use `qlirgo set-version 0.2.0 --dry-run` to preview a qrate version
+change.
 
 Create a project directory with `src`, `tests`, and `docs` subdirectories. The
 last two may be empty. This manifest goes in `Qlirgo.toml` at the project root.
@@ -106,9 +111,9 @@ qlirgo lint --lint-config lint.json
 ## Documentation
 
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.0-alpha/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-alpha)
-- [Rust API documentation](https://docs.rs/qlirgo/0.3.0-alpha) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.0-beta/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-beta)
+- [Rust API documentation](https://docs.rs/qlirgo/0.3.0-beta) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

@@ -12,7 +12,7 @@ use super::{FORMAT, error, manifest, request::Scaffold};
 const MANIFEST: &str = "Qlirgo.toml";
 const ROOTS: [&str; 3] = ["src", "tests", "docs"];
 const KEEP: &str = ".gitkeep";
-const STARTER: &str = "pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {\n    q\n}\n";
+pub(super) const STARTER: &str = "pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {\n    q\n}\n";
 const EXAMPLE: &str = r#"# Example
 
 Run this example with `qlirgo doc --test`.
@@ -27,7 +27,7 @@ fn project_error(id: &str, message: impl Into<String>) -> Diagnostic {
     error(id, "qlirgo", message)
 }
 
-fn manifest_bytes(name: &str) -> Vec<u8> {
+pub(super) fn manifest_bytes(name: &str) -> Vec<u8> {
     format!(
         "schema-version = {}\n\n[qrate]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{}\"\n\n[source]\nroot = \"src\"\n\n[tests]\nroot = \"tests\"\n\n[docs]\nroot = \"docs\"\n",
         manifest::MANIFEST_SCHEMA_VERSION,
