@@ -469,18 +469,21 @@ The original three rules default to warning. Suggestions are prose.
 - literal_static_if_condition: an `if static` whose operands are both literal natural numbers. Point to the comparison and name the selected branch for any of the six comparison operators. The rule leaves expressions involving arithmetic or parameters and predicates in `requires` clauses outside its scope.
 - let_and_return: a runtime block whose last statement is an ordinary `let` with a simple name pattern and whose result is that name. Point to the returned name. Tuple patterns, mutable bindings, and transformed results are outside this rule.
 - match_same_arms: an ordinary runtime or basis `match` with at least two arms, all explicitly returning the same simple name, literal Bit, or Unit. Runtime arms must be statement-free. Point to the whole match and preserve evaluation of the selector, including explicit quantum operations.
+- nested_bit_repetition: a runtime or basis `and` or `xor` combining a bare local Bit name with a nested operation of the same kind. The nested operation must have two distinct bare local Bit operands, one matching the outer name. Point to the outer expression. The repeated Bit is redundant in `and` and cancels in `xor`.
 - redundant_locals: an ordinary `let` that rebinds a visible runtime local to itself using a simple name pattern and a name initializer. Point to the whole statement.
 - redundant_static_arithmetic: a static natural expression with `n + 0`, `0 + n`, `n - 0`, `n * 1`, or `1 * n` where `n` is a nonliteral natural expression. Point to the whole operation. The rule matches these forms directly from the syntax.
 - redundant_static_comparison: an `if static` comparing a visible static natural name with itself. Point to the comparison and report its selected branch. Arithmetic, calls, and `requires` predicates are outside this rule.
 - static_multiply_zero: a static natural multiplication with literal zero on either side and a nonliteral operand on the other side. Point to the whole operation. The result is zero after successful evaluation of the other operand. Preserve any required evaluation and checks.
+- static_nat_zero_comparison: an `if static` comparing a visible static natural name `n` with literal zero in one of the forms `n >= 0`, `0 <= n`, `n < 0`, or `0 > n`. Point to the comparison and name the selected branch. Comparisons whose results depend on `n`, computed operands, and `requires` predicates are outside this rule.
 - static_self_subtraction: a static natural subtraction with the same visible static natural name on both sides. Point to the whole operation and report the fixed result. Calls and compound operands are outside this rule.
 - let_underscore_untyped: an ordinary `let _ = ...` that ignores a literal Bit or Unit, the result of a supported local classical Unit call, or the result of the bare `measure_z` or `discard` primitive. Point to the whole statement. The diagnostic names the classical result and identifies any explicit consumption of a quantum owner by the primitive. The wildcard itself performs no quantum disposal.
 - let_unit_value: an ordinary named `let` whose initializer is a direct call to the bare `discard` primitive or to a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the whole statement. The diagnostic distinguishes binding a classical Unit value from explicitly consuming a quantum owner. It asks to preserve the quantum transition and its evaluation order.
 - single_arm_match: an ordinary runtime or basis `match` with one arm and a selector other than an explicit enum variant. Point to the whole match. Preserve evaluation of the selector, including any explicit quantum operation, and the selected arm's statements and bindings.
+- unchanged_static_fold_carry: a `for static` or `qfor static` with an increasing literal range within the unsigned 32-bit natural range, a single named carry, and a statement-free body that explicitly yields that carry. Point to the yielded name. Preserve evaluation of the initial carry and any ownership transitions.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Thirty-two rules default
+The human rule catalog shows each rule's default level. Thirty-five rules default
 to `allow` and can be enabled individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -497,7 +500,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (9), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (10), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -533,12 +536,15 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | let_unit_value | resource | advisory | Binding a classical Unit and consuming a quantum owner are separate operations. |
 | match_same_arms | complexity | advisory | Equal simple results can indicate redundant arm selection. |
 | needless_bool | complexity | advisory | Opposite literal branches can be expressed with the condition. |
+| nested_bit_repetition | complexity | advisory | Conjunction can omit a repeated operand and xor can cancel it. |
 | redundant_locals | idiom | advisory | A local binding already supplies the same name. |
 | redundant_static_arithmetic | complexity | advisory | A natural expression can omit arithmetic with an identity literal. |
 | redundant_static_comparison | complexity | advisory | Comparing a static natural name with itself yields a fixed result. |
 | static_multiply_zero | complexity | advisory | Multiplication by zero leaves a fixed result after the other operand evaluates. |
+| static_nat_zero_comparison | complexity | advisory | Every static natural is at least zero. |
 | static_self_subtraction | complexity | advisory | Subtracting a natural from itself yields zero. |
 | single_arm_match | complexity | advisory | A single exhaustive arm still requires preserving selector evaluation. |
+| unchanged_static_fold_carry | complexity | advisory | Returning the carry each time leaves the initial value as the result. |
 | unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
 Possible future proofs of repetition or inverse identities do not make these style preferences theorem obligations.

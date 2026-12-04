@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add the opt-in qlinties rules `nested_bit_repetition`, `static_nat_zero_comparison`, and `unchanged_static_fold_carry`.
 - Publish the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) with mdBook and GitHub Pages.
 
 ## qlirgo 0.2.9 — 2026-12-04
