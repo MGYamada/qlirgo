@@ -171,6 +171,90 @@ unitary fn computed_zero(q:Q<Bit>)->Q<Bit>{power(x, 1 - 1)(q)}
 }
 
 #[test]
+fn opt_in_rules_find_nested_bit_repetition_zero_bounds_and_unchanged_carries() {
+    let source = r#"
+fn repeated_and(a:Bit,b:Bit)->Bit{a and (b and a)}
+fn repeated_xor(a:Bit,b:Bit)->Bit{(a xor b) xor a}
+classical fn basis_xor(a:Bit,b:Bit)->Bit{b xor (b xor a)}
+classical fn basis_and(a:Bit,b:Bit)->Bit{(a and b) and b}
+fn mix(a:Bit,b:Bit)->Bit{a and (b xor a)}
+fn already_equal(a:Bit,b:Bit)->Bit{b xor (a xor a)}
+fn independent(a:Bit,b:Bit,c:Bit)->Bit{a and (b and c)}
+observe fn measured(a:Bit,q:Q<Bit>)->Bit{a xor (measure_z(q) xor a)}
+fn ge[const n:Nat](b:Bit)->Bit{if static n >= 0 {b}else{not b}}
+fn lt[const n:Nat](b:Bit)->Bit{if static n < 0 {b}else{not b}}
+fn le[const n:Nat](b:Bit)->Bit{if static 0 <= n {b}else{not b}}
+fn gt[const n:Nat](b:Bit)->Bit{if static 0 > n {b}else{not b}}
+fn equal[const n:Nat](b:Bit)->Bit{if static n == 0 {b}else{not b}}
+fn positive[const n:Nat](b:Bit)->Bit{if static n > 0 {b}else{not b}}
+fn local(b:Bit)->Bit{static let n=2;if static n >= 0 {b}else{not b}}
+fn require_nonnegative[const n:Nat](b:Bit)->Bit requires n >= 0 {b}
+fn computed[const n:Nat](b:Bit)->Bit{if static (n + 1) >= 0 {b}else{not b}}
+fn ordinary(b:Bit)->Bit{for static k in 1..3 carry value=b {yield value;}}
+unitary fn quantum(q:Q<Bit>)->Q<Bit>{qfor static k in 0..1 carry owner=x(q) {yield owner;}}
+fn empty(b:Bit)->Bit{for static k in 0..0 carry value=b {yield value;}}
+fn symbolic[const n:Nat](b:Bit)->Bit{for static k in 0..n carry value=b {yield value;}}
+fn transformed(b:Bit)->Bit{for static k in 0..1 carry value=b {yield not value;}}
+fn rebound(b:Bit)->Bit{for static k in 0..1 carry value=b {let value=not value;yield value;}}
+"#;
+    let files = [("main.qli", source)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(
+        &files,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"nested_bit_repetition","level":"warn"},
+            {"kind":"rule","id":"static_nat_zero_comparison","level":"warn"},
+            {"kind":"rule","id":"unchanged_static_fold_carry","level":"warn"},
+            {"kind":"rule","id":"empty_static_fold","level":"warn"}
+        ]}"#,
+    );
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let diagnostics = &report.envelope.diagnostics;
+    let actual = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.category, "lint");
+            assert_eq!(diagnostic.severity, "warning");
+            let span = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(span.path, "main.qli");
+            (diagnostic.id.as_str(), &source[span.start..span.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        [
+            ("nested_bit_repetition", "a and (b and a)"),
+            ("nested_bit_repetition", "(a xor b) xor a"),
+            ("nested_bit_repetition", "b xor (b xor a)"),
+            ("nested_bit_repetition", "(a and b) and b"),
+            ("static_nat_zero_comparison", "n >= 0"),
+            ("static_nat_zero_comparison", "n < 0"),
+            ("static_nat_zero_comparison", "0 <= n"),
+            ("static_nat_zero_comparison", "0 > n"),
+            ("static_nat_zero_comparison", "n >= 0"),
+            ("unchanged_static_fold_carry", "value"),
+            ("unchanged_static_fold_carry", "owner"),
+            ("empty_static_fold", "0..0"),
+        ]
+    );
+    assert!(diagnostics[0].message.contains("`a` twice"));
+    assert!(diagnostics[2].message.contains("`b` cancel"));
+    for diagnostic in [&diagnostics[4], &diagnostics[6], &diagnostics[8]] {
+        assert!(diagnostic.message.ends_with("first static branch."));
+    }
+    for diagnostic in [&diagnostics[5], &diagnostics[7]] {
+        assert!(diagnostic.message.ends_with("second static branch."));
+    }
+    assert!(
+        diagnostics[10]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("Preserve evaluation of the initial carry and any ownership transitions")
+    );
+}
+
+#[test]
 fn opt_in_rules_cover_fixed_branch_values_coherent_arms_and_static_arithmetic() {
     let source = r#"
 fn known_true(flag:Bit,other:Bit)->Bit{if flag{flag}else{other}}
@@ -1105,7 +1189,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 9);
+    assert_eq!(result["catalog_version"], 10);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1148,6 +1232,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "literal_static_if_condition",
             "match_same_arms",
             "needless_bool",
+            "nested_bit_repetition",
             "redundant_locals",
             "redundant_repeat_one",
             "redundant_repeat_zero",
@@ -1155,7 +1240,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_static_comparison",
             "single_arm_match",
             "static_multiply_zero",
+            "static_nat_zero_comparison",
             "static_self_subtraction",
+            "unchanged_static_fold_carry",
             "unit_arg",
             "unused_classical_parameter",
             "unused_import",
@@ -1225,7 +1312,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 9);
+        assert_eq!(result["catalog_version"], 10);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,
