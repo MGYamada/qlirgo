@@ -251,13 +251,11 @@ fn render_guides(
         if heading.is_none() {
             write!(content, "<h1>{}</h1>", escaped(title)).unwrap();
         }
-        let body = events.into_iter().filter(|event| {
-            !matches!(event, Event::Html(text) | Event::InlineHtml(text)
-                if text.trim().starts_with("<!--") && text.trim().ends_with("-->"))
-        });
-        render_prose(&mut content, body, |url| {
-            guide_destination(label, url, guides)
-        });
+        render_prose(
+            &mut content,
+            hide_markdown_comments(events.into_iter()),
+            |url| guide_destination(label, url, guides),
+        );
         write!(
             index,
             r#"<li><a href="{}">{}</a></li>"#,
@@ -272,6 +270,34 @@ fn render_guides(
     }
     index.push_str("</ul>");
     Ok(())
+}
+
+fn hide_markdown_comments<'a>(
+    events: impl Iterator<Item = Event<'a>>,
+) -> impl Iterator<Item = Event<'a>> {
+    let mut in_comment = false;
+    events.filter_map(move |event| match event {
+        // CommonMark emits HTML blocks one line at a time. Preserve any
+        // non-comment text after the closing delimiter as escaped prose.
+        Event::Html(text) if in_comment || text.trim_start().starts_with("<!--") => {
+            let mut tail = text.as_ref();
+            while in_comment || tail.trim_start().starts_with("<!--") {
+                let Some((_, rest)) = tail.split_once("-->") else {
+                    in_comment = true;
+                    return None;
+                };
+                in_comment = false;
+                tail = rest;
+            }
+            (!tail.trim().is_empty()).then(|| Event::Html(tail.to_owned().into()))
+        }
+        Event::InlineHtml(text) if text.starts_with("<!--") => None,
+        Event::End(TagEnd::HtmlBlock) => {
+            in_comment = false;
+            Some(event)
+        }
+        _ => Some(event),
+    })
 }
 
 fn guide_headings(events: &mut [Event<'_>]) -> Option<String> {
@@ -447,6 +473,13 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
         ""
     };
     let title = escaped(title);
+    // Markdown heading IDs never contain a colon. Reserve it for the
+    // navigation controls on guide pages.
+    let (content_id, color_scheme_id) = if path.starts_with("guides/") {
+        ("qlidoc:content", "qlidoc:color-scheme")
+    } else {
+        ("content", "color-scheme")
+    };
     let layout_class = if sidebar.is_empty() {
         "layout single"
     } else {
@@ -465,13 +498,13 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 <link rel="stylesheet" href="{css}">
 </head>
 <body>
-<a class="skip" href="#content">Skip to main content</a>
+<a class="skip" href="#{content_id}">Skip to main content</a>
 <header class="site-header"><div class="header-inner">
 <a class="brand" href="{index}"><span class="brand-mark" aria-hidden="true">Q</span>{brand}</a>
 <nav aria-label="Reference" class="site-nav"><a class="control search-link" data-search-link href="{search}"{current}>Search <kbd hidden data-enhance>/</kbd></a></nav>
 <details class="appearance" hidden data-enhance><summary class="control">Appearance</summary>
-<div class="settings"><label for="color-scheme">Color scheme</label>
-<select id="color-scheme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+<div class="settings"><label for="{color_scheme_id}">Color scheme</label>
+<select id="{color_scheme_id}"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
 </details></div></header>
 <div class="{layout_class}">
 "##
@@ -499,7 +532,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
     }
     write!(
         page,
-        r#"<main id="content" tabindex="-1">{content}</main></div>
+        r#"<main id="{content_id}" tabindex="-1">{content}</main></div>
 </body>
 </html>
 "#

@@ -200,7 +200,8 @@ original module names, normal visibility and captured manifest configuration.
 The two input forms are mutually exclusive. `--test` has no rendering options.
 
 The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
-to run. Each runnable example begins with a one-line
+to run. It resolves any symlinks before capturing the selected executable.
+Each runnable example begins with a one-line
 `<!-- qlirgo-example {…} -->` annotation with `"expect":"run"`. Other
 documentation expectation kinds are handled by the development verifier.
 A runnable example declares:
@@ -761,7 +762,8 @@ output render the captured `.md` files under the manifest's `[docs].root` as
 `guides/<relative-path-without-.md>.html`, with links from the index. Links to
 other included guides keep queries and fragments and use the corresponding
 HTML extension. Guide headings have anchors derived from their text. Markdown
-inputs can produce a document with zero Qleisli source files. Their HTML
+comments are omitted from guide pages. Markdown inputs can produce a document
+with zero Qleisli source files. Their HTML
 identity binds the captured relative paths and bytes. Module-only Markdown
 output retains its existing inventory.
 

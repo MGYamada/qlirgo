@@ -178,7 +178,14 @@ fn capture_checker() -> Result<SelectedExecutable, Diagnostic> {
             "doc_test_checker", "qlirgo",
             "Set QLEISLI_KERNEL to the matching Qleisli native checker before running documentation examples."
         ))?;
-    SelectedExecutable::capture(Path::new(&path))
+    let resolved = std::fs::canonicalize(&path).map_err(|error| {
+        Diagnostic::error(
+            "doc_test_checker",
+            "qlirgo",
+            format!("Cannot resolve selected Qleisli native checker: {error}"),
+        )
+    })?;
+    SelectedExecutable::capture(&resolved)
         .map_err(|error| Diagnostic::error("doc_test_checker", "qlirgo", error.message))
 }
 

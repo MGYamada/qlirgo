@@ -32,7 +32,10 @@ fn document_test(root: &Path, args: &[&str], native: bool) -> (Output, Value) {
     if !native {
         command.env_remove("QLEISLI_KERNEL");
     }
-    let output = command.output().unwrap();
+    json_response(command.output().unwrap())
+}
+
+fn json_response(output: Output) -> (Output, Value) {
     let response = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!("{error}: {}", String::from_utf8_lossy(&output.stderr));
     });
@@ -49,8 +52,30 @@ fn renders_standalone_markdown_without_sources_or_checker() {
     let source = root.path().join("README.md");
     fs::write(
         &source,
-        "# Reader's Guide\n\n## Try it\n\n[Jump](#try-it)\n\n<!-- qlirgo-example {\"expect\":\"run\"} -->\n\n<script>bad()</script>\n",
-    ).unwrap();
+        r#"# Reader's Guide
+
+## Try it
+
+[Jump](#try-it)
+
+<!-- qlirgo-example {"expect":"run"} -->
+
+<!--
+Unpublished draft text.
+
+Another private paragraph.
+--> Text after the comment.
+
+Text before an inline <!-- hidden inline comment --> end.
+
+```markdown
+<!-- This is a literal example. -->
+```
+
+<script>bad()</script>
+"#,
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_qlidoc"))
         .current_dir(root.path())
         .env_remove("QLEISLI_KERNEL")
@@ -68,7 +93,16 @@ fn renders_standalone_markdown_without_sources_or_checker() {
     assert!(guide.contains("<h2 id=\"try-it\">Try it</h2>"), "{guide}");
     assert!(guide.contains("href=\"#try-it\""));
     assert!(guide.contains("&lt;script&gt;"));
-    assert!(!guide.contains("qlirgo-example"));
+    assert!(guide.contains("Text after the comment."));
+    assert!(guide.contains("This is a literal example."));
+    for hidden in [
+        "qlirgo-example",
+        "Unpublished draft text.",
+        "Another private paragraph.",
+        "hidden inline comment",
+    ] {
+        assert!(!guide.contains(hidden), "{hidden:?} appeared in {guide}");
+    }
 }
 
 #[test]
@@ -78,7 +112,7 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     fs::write(path.join("README.md"), "# Outside the declared root\n").unwrap();
     fs::write(
         path.join("handbook/Overview.md"),
-        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n",
+        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n\n[Content section](#content)\n\n## Content\n\n## Color Scheme\n",
     )
     .unwrap();
     fs::write(
@@ -97,10 +131,16 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     assert!(binary_text(&rendered.join("index.html")).contains("guides/Overview.html"));
     assert!(rendered.join("index.md").is_file());
     assert!(!rendered.join("guides/README.html").exists());
-    assert!(
-        binary_text(&rendered.join("guides/Overview.html"))
-            .contains("href=\"nested/Next%20Steps.html?mode=guide#start\"")
-    );
+    let overview = binary_text(&rendered.join("guides/Overview.html"));
+    assert!(overview.contains("href=\"nested/Next%20Steps.html?mode=guide#start\""));
+    assert_eq!(overview.matches("id=\"content\"").count(), 1);
+    assert_eq!(overview.matches("id=\"color-scheme\"").count(), 1);
+    assert!(overview.contains("<h2 id=\"content\">Content</h2>"));
+    assert!(overview.contains("<h2 id=\"color-scheme\">Color Scheme</h2>"));
+    assert!(overview.contains("class=\"skip\" href=\"#qlidoc:content\""));
+    assert!(overview.contains("<main id=\"qlidoc:content\""));
+    assert!(overview.contains("<label for=\"qlidoc:color-scheme\""));
+    assert!(overview.contains("<select id=\"qlidoc:color-scheme\""));
     assert!(binary_text(&rendered.join("guides/nested/Next Steps.html")).contains("id=\"start\""));
     fs::write(path.join("handbook/nested/Next Steps.md"), "# Revised\n").unwrap();
     let second = render();
@@ -164,11 +204,12 @@ fn selects_only_explicit_runnable_markdown_and_requires_a_checker() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn executes_named_documentation_entries_and_compares_real_distributions() {
-    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+    let Some(checker) = std::env::var_os("QLEISLI_KERNEL") else {
         return;
-    }
+    };
     let root = qrate();
     let path = root.path();
     fs::write(
@@ -198,9 +239,20 @@ fn executes_named_documentation_entries_and_compares_real_distributions() {
     assert_eq!(response["result"]["examples"][0]["observed"]["0"], 1.0);
     assert_eq!(response["result"]["summary"]["matched"], 1);
 
-    let (output, response) = document_test(path, &["doc", "--test", "README.md"], true);
-    assert!(output.status.success(), "{response}");
-    let row = &response["result"]["examples"][0];
+    let checker_sha256 = &response["result"]["checker_sha256"];
+    let checker_link = path.join("kernel-link");
+    std::os::unix::fs::symlink(fs::canonicalize(checker).unwrap(), &checker_link).unwrap();
+    let (output, standalone) = json_response(
+        Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(path)
+            .env("QLEISLI_KERNEL", &checker_link)
+            .args(["doc", "--test", "README.md", "--format=json"])
+            .output()
+            .unwrap(),
+    );
+    assert!(output.status.success(), "{standalone}");
+    assert_eq!(&standalone["result"]["checker_sha256"], checker_sha256);
+    let row = &standalone["result"]["examples"][0];
     assert_eq!(row["comparison"], "matched");
     assert!((row["observed"]["00"].as_f64().unwrap() - 0.5).abs() < 1e-9);
     assert!((row["observed"]["11"].as_f64().unwrap() - 0.5).abs() < 1e-9);

@@ -1,10 +1,11 @@
 (() => {
     const storageKey = 'qlidoc.color-scheme';
+    const appearanceSelect = '.site-header .appearance select';
     const scheme = document.querySelector('meta[name="color-scheme"]');
     const setScheme = (value) => {
         const setting = value === 'light' || value === 'dark' ? value : 'system';
         scheme.content = setting === 'system' ? 'light dark' : setting;
-        const select = document.querySelector('#color-scheme');
+        const select = document.querySelector(appearanceSelect);
         if (select) select.value = setting;
     };
 
@@ -15,7 +16,7 @@
     }
 
     function setupTheme() {
-        const select = document.querySelector('#color-scheme');
+        const select = document.querySelector(appearanceSelect);
         setScheme(scheme.content);
         select.addEventListener('change', () => {
             setScheme(select.value);
