@@ -365,6 +365,7 @@ fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
         findings,
         [
             ("if_not_else", "warning", 1, "if not b {not b} else {b}"),
+            ("if_known_bit_branch", "error", 2, "b"),
             ("let_and_return", "error", 3, "value"),
         ]
     );
