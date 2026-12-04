@@ -233,10 +233,43 @@ pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
     Ok(())
 }
 
+/// Display validated differences in list mode, including a failed formatting check.
+pub(crate) fn changed_file_list(report: &Report) -> Option<String> {
+    if report.exit_code != 0
+        && report
+            .envelope
+            .diagnostics
+            .iter()
+            .any(|item| item.severity == "error" && item.id != "formatting_required")
+    {
+        return None;
+    }
+    let files = report
+        .envelope
+        .result
+        .as_ref()?
+        .get("changed_files")?
+        .as_array()?;
+    let mut text = String::new();
+    for file in files {
+        text.push_str(file.as_str()?);
+        text.push('\n');
+    }
+    Some(text)
+}
+
 fn emit_human(report: &Report) -> io::Result<()> {
     emit_diagnostics(&report.envelope.diagnostics)?;
     if let Some(result) = &report.envelope.result {
         let mut output = io::stdout().lock();
+        if report.envelope.format == "qlirgo.result"
+            && report.envelope.command == "fmt"
+            && result["format_config"]["settings"]["print_misformatted_file_names"] == true
+        {
+            if let Some(files) = changed_file_list(report) {
+                return output.write_all(files.as_bytes());
+            }
+        }
         if let Some(help) = result.get("help").and_then(Value::as_str) {
             writeln!(output, "{help}")?;
         } else if let Some(explanation) = result.get("explanation") {
