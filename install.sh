@@ -8,21 +8,21 @@ fail() {
 
 usage() {
     cat <<'EOF'
-Usage: sh install.sh [--version MAJOR.MINOR.PATCH[-beta[.N]]] [--prefix PATH]
+Usage: sh install.sh [--version MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]]] [--prefix PATH]
 Install qlirgo, qlinties, qlifmt, and qlidoc without Rust or Cargo.
 Supports Linux x86_64 and macOS x86_64/ARM64. Linux ARM64 is unavailable.
 The default is the latest formal release under $HOME/.local.
 PATH must be absolute. No sudo or shell configuration changes are made.
 To update, download the installer for the target release and use the existing prefix.
-Beta releases require an explicit --version; an optional N is a positive decimal integer.
+Prereleases require an explicit --version; an optional N is a positive decimal integer.
 Nonempty check/build/lint require the matching Qleisli native checker; set QLEISLI_KERNEL.
 EOF
 }
 
 valid_version() {
     printf '%s\n' "$1" | awk '
-        /^[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[0-9]+)?)?$/ {
-            split($0, version, "-beta")
+        /^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$/ {
+            split($0, version, /-(alpha|beta)/)
             split(version[1], parts, ".")
             for (i = 1; i <= 3; i++)
                 if (parts[i] !~ /^(0|[1-9][0-9]*)$/) exit 1
@@ -86,7 +86,7 @@ main() {
             --version)
                 [ "$version_seen" = no ] || fail "Repeated --version."
                 version_seen=yes
-                valid_version "$value" || fail "Expected canonical MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta[.N] (N >= 1)."
+                valid_version "$value" || fail "Expected canonical MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]] (N >= 1)."
                 version=$value
                 ;;
             --prefix)
@@ -136,10 +136,10 @@ main() {
             -o /dev/null -w '%{url_effective}' "$repository/releases/latest") || fail "Cannot resolve the latest formal release."
         case "$latest" in "$repository/releases/tag/v"*) version=${latest#"$repository/releases/tag/v"} ;; *) fail "Unexpected latest-release URL." ;; esac
         valid_version "$version" || fail "Latest release has an unsupported tag."
-        case "$version" in *-*) fail "Latest release must be formal; select a beta with --version." ;; esac
+        case "$version" in *-*) fail "Latest release must be formal; select a prerelease with --version." ;; esac
     fi
     case "$version" in
-        0.2.0|0.2.1|0.2.2|0.2.3|0.2.4|0.2.5|0.2.6|0.2.7|0.2.8|0.2.9) qleisli_version=0.3.0 ;;
+        0.2.0|0.2.1|0.2.2|0.2.3|0.2.4|0.2.5|0.2.6|0.2.7|0.2.8|0.2.9|0.3.0-alpha|0.3.0-beta|0.3.0) qleisli_version=0.3.0 ;;
         0.2.0-beta) qleisli_version=0.3.0-beta ;;
         *) fail "Unsupported release v$version for this installer. Download install.sh from $repository/releases/tag/v$version and use the same --prefix to update." ;;
     esac

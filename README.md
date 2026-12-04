@@ -30,6 +30,23 @@ matching checker. Intel Mac users can build it from the published crate.
 For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.9)
 and the [crate README](README.crates.md).
 
+## Start a qrate with qlirgo 0.3.0
+
+With qlirgo 0.3.0-alpha or later and the matching checker selected, create
+and check a library qrate.
+
+```sh
+qlirgo new hello
+cd hello
+qlirgo metadata
+qlirgo check
+qlirgo build
+qlirgo doc --output-format=html
+qlirgo doc --test
+```
+
+Run `qlirgo init` in an existing directory to adopt its sources.
+
 ## Format Qleisli sources
 
 Qlifmt uses the standard layout by default. Use `--style=legacy` to keep

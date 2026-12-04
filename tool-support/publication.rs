@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use crate::support::report::Diagnostic;
 use crate::support::snapshot::{Files, InputDirectory, portable_relative};
 
 /// Publication failures retain the caller's diagnostic vocabulary.
@@ -104,6 +105,50 @@ pub fn publish_at(
 }
 
 /// Compare complete artifact bytes and directory inventory using held directory descriptors.
+/// Install a new directory under a held parent, reporting any existing destination.
+pub fn publish_new_at(
+    root: &InputDirectory,
+    output: &Path,
+    files: &Files,
+    directories: &BTreeSet<PathBuf>,
+) -> Result<(), PublicationError> {
+    artifact_label(output)?;
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        unix::publish_new(root, output, files, directories)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    {
+        let _ = (root, output, files, directories);
+        Err(output_error(
+            "Atomic directory publication is unavailable on this platform.",
+        ))
+    }
+}
+
+/// Install complete bytes relative to a held directory after the caller revalidates its inputs.
+pub fn install_file_at(
+    root: &InputDirectory,
+    name: &str,
+    bytes: &[u8],
+    replace_mode: Option<u32>,
+    before_install: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        unix::install_file(root, name, bytes, replace_mode, before_install)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    {
+        let _ = (root, name, bytes, replace_mode, before_install);
+        Err(Diagnostic::error(
+            "project_write",
+            "qlirgo",
+            "Atomic file installation is unavailable on this platform.",
+        ))
+    }
+}
+
 pub fn artifacts_match(
     output: &Path,
     files: &Files,
@@ -126,15 +171,17 @@ pub fn artifacts_match(
 mod unix {
     use std::collections::BTreeSet;
     use std::ffi::{OsStr, OsString};
-    use std::fs::File;
+    use std::fs::{File, Permissions};
     use std::io::{self, Read, Write};
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::{Component, Path, PathBuf};
 
     use rustix::fd::{AsFd, OwnedFd};
     use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags};
 
     use super::{PublicationError, absolute_normalized, artifact_label, output_error};
+    use crate::support::report::Diagnostic;
     use crate::support::snapshot::{Files, InputDirectory, still_named};
 
     fn directory_flags() -> OFlags {
@@ -487,7 +534,7 @@ mod unix {
         files: &Files,
         directories: &BTreeSet<PathBuf>,
     ) -> Result<(), PublicationError> {
-        publish_at_with_hook(None, output, files, directories, || {})
+        publish_at_with_hook(None, output, files, directories, true, || {})
     }
 
     pub(super) fn publish_captured(
@@ -496,7 +543,70 @@ mod unix {
         files: &Files,
         directories: &BTreeSet<PathBuf>,
     ) -> Result<(), PublicationError> {
-        publish_at_with_hook(Some(root), output, files, directories, || {})
+        publish_at_with_hook(Some(root), output, files, directories, true, || {})
+    }
+
+    pub(super) fn publish_new(
+        root: &InputDirectory,
+        output: &Path,
+        files: &Files,
+        directories: &BTreeSet<PathBuf>,
+    ) -> Result<(), PublicationError> {
+        publish_at_with_hook(Some(root), output, files, directories, false, || {})
+    }
+
+    pub(super) fn install_file(
+        root: &InputDirectory,
+        name: &str,
+        bytes: &[u8],
+        replace_mode: Option<u32>,
+        before_install: impl FnOnce() -> Result<(), Diagnostic>,
+    ) -> Result<(), Diagnostic> {
+        let write_error = |error: &dyn std::fmt::Display| {
+            Diagnostic::error(
+                "project_write",
+                "qlirgo",
+                format!("Cannot install {name}: {error}"),
+            )
+        };
+        let label = artifact_label(Path::new(name)).map_err(|error| write_error(&error))?;
+        if label != name || Path::new(name).file_name() != Some(OsStr::new(name)) {
+            return Err(write_error(&"Expected one canonical filename."));
+        }
+        let parent: OwnedFd = root.held_file()?.into();
+        let stage = Stage::create(&parent, Path::new(".")).map_err(|error| write_error(&error))?;
+        let mut candidate = File::from(
+            fs::openat(
+                &stage.directory,
+                name,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::from_raw_mode(0o644),
+            )
+            .map_err(|error| write_error(&error))?,
+        );
+        candidate
+            .write_all(bytes)
+            .map_err(|error| write_error(&error))?;
+        if let Some(mode) = replace_mode {
+            candidate
+                .set_permissions(Permissions::from_mode(mode))
+                .map_err(|error| write_error(&error))?;
+        }
+        candidate.sync_all().map_err(|error| write_error(&error))?;
+        if !stage.still_named().map_err(|error| write_error(&error))?
+            || !still_named(&stage.directory, OsStr::new(name), &candidate)
+                .map_err(|error| write_error(&error))?
+        {
+            return Err(write_error(&"Staged file changed before installation."));
+        }
+        before_install()?;
+        root.verify()?;
+        if replace_mode.is_some() {
+            fs::renameat(&stage.directory, name, &parent, name)
+        } else {
+            fs::linkat(&stage.directory, name, &parent, name, AtFlags::empty())
+        }
+        .map_err(|error| write_error(&error))
     }
 
     pub(super) fn matches(
@@ -525,7 +635,7 @@ mod unix {
         extra_directories: &BTreeSet<PathBuf>,
         before_install: impl FnOnce(),
     ) -> Result<(), PublicationError> {
-        publish_at_with_hook(None, output, files, extra_directories, before_install)
+        publish_at_with_hook(None, output, files, extra_directories, true, before_install)
     }
 
     fn publish_at_with_hook(
@@ -533,6 +643,7 @@ mod unix {
         output: &Path,
         files: &Files,
         extra_directories: &BTreeSet<PathBuf>,
+        reuse_existing: bool,
         before_install: impl FnOnce(),
     ) -> Result<(), PublicationError> {
         let directories = expected_directories(files, extra_directories)?;
@@ -550,7 +661,7 @@ mod unix {
         let parent = open_parent_at(root, parent_path, true)?;
         match fs::statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(_) => {
-                return if artifacts_match(&parent, name, files, &directories)? {
+                return if reuse_existing && artifacts_match(&parent, name, files, &directories)? {
                     validate_parent(root, &parent, parent_path)?;
                     Ok(())
                 } else {
@@ -591,7 +702,7 @@ mod unix {
                 Ok(())
             }
             Err(rustix::io::Errno::EXIST) => {
-                if artifacts_match(&parent, name, files, &directories)? {
+                if reuse_existing && artifacts_match(&parent, name, files, &directories)? {
                     validate_parent(root, &parent, parent_path)?;
                     Ok(())
                 } else {
@@ -632,6 +743,7 @@ mod unix {
                 Path::new("target/docs"),
                 &files,
                 &BTreeSet::new(),
+                true,
                 || {
                     host_fs::rename(&root, &old).unwrap();
                     host_fs::create_dir(&root).unwrap();

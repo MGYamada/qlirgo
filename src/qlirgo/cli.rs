@@ -8,15 +8,16 @@ use crate::qlifmt_engine::{FormatStyle, style_argument};
 use crate::qlinties_engine::policy::ScopeReporting;
 use crate::report::{Diagnostic, path_argument};
 
-use super::request::{DocumentTestSelection, QrateOperation, Request, SourceSelection};
+use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME]\nqlirgo init [PATH] [--name NAME]\nqlirgo metadata [--manifest-path=PATH]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
     command: String,
     manifest: Option<PathBuf>,
     source: Option<PathBuf>,
+    project_name: Option<String>,
     qlinties: Option<PathBuf>,
     lint_config: Option<PathBuf>,
     scope_reporting: ScopeReporting,
@@ -65,6 +66,21 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             }
             options.manifest =
                 Some(path_argument("--manifest-path", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--name" || arg.starts_with("--name=") {
+            if options.project_name.is_some() {
+                return Err(usage("--name may only be supplied once."));
+            }
+            let name = path_argument("--name", arg, &mut remaining)
+                .map_err(usage)?
+                .into_os_string()
+                .into_string()
+                .map_err(|_| usage("Qrate names must be UTF-8."))?;
+            if !super::manifest::valid_qrate_name(&name) {
+                return Err(usage(
+                    "Qrate names must begin with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores.",
+                ));
+            }
+            options.project_name = Some(name);
         } else if arg == "--qlinties" || arg.starts_with("--qlinties=") {
             if options.qlinties.is_some() {
                 return Err(usage("--qlinties requires one nonempty path."));
@@ -158,7 +174,11 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         } else if arg.starts_with('-') {
             return Err(usage(format!("Unknown option: {arg}")));
         } else if options.command.is_empty() {
-            if !["check", "build", "lint", "fmt", "test", "doc"].contains(&arg) {
+            if ![
+                "check", "build", "lint", "fmt", "test", "doc", "new", "init", "metadata",
+            ]
+            .contains(&arg)
+            {
                 let mut diagnostic = usage(format!("Unknown command: {arg}"));
                 diagnostic.suggestion = Some(if ["add", "remove", "update", "install", "publish"].contains(&arg) {
                     "Qlirgo has no qrate registry or dependency management yet. Use a local Qlirgo.toml with check, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation."
@@ -168,7 +188,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(diagnostic);
             }
             options.command = arg.into();
-        } else if ["lint", "fmt", "doc"].contains(&options.command.as_str())
+        } else if ["lint", "fmt", "doc", "new", "init"].contains(&options.command.as_str())
             && options.source.is_none()
             && !arg.is_empty()
         {
@@ -179,6 +199,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     }
     if options.command.is_empty() {
         return Err(usage("A command is required. Use qlirgo --help."));
+    }
+    if options.project_name.is_some() && !matches!(options.command.as_str(), "new" | "init") {
+        return Err(usage("--name applies only to new and init."));
+    }
+    if matches!(options.command.as_str(), "new" | "init") && options.manifest.is_some() {
+        return Err(usage(
+            "new and init take a project directory, not --manifest-path.",
+        ));
     }
     if options.source.is_some() && options.manifest.is_some() {
         let message = if options.command == "doc" {
@@ -261,6 +289,23 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     if ["help", "version"].contains(&options.command.as_str()) && options.manifest.is_some() {
         return Err(usage("--manifest-path requires a qrate command."));
     }
+    if matches!(options.command.as_str(), "new" | "init") {
+        let kind = if options.command == "new" {
+            Scaffold::New
+        } else {
+            Scaffold::Init
+        };
+        let path = match options.source {
+            Some(path) => path,
+            None if matches!(kind, Scaffold::Init) => PathBuf::from("."),
+            None => return Err(usage("new requires a project directory.")),
+        };
+        return Ok(Request::Scaffold {
+            kind,
+            path,
+            name: options.project_name,
+        });
+    }
     let input = match options.source {
         Some(root) => SourceSelection::Standalone(root),
         None => SourceSelection::Qrate {
@@ -270,6 +315,9 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     Ok(match options.command.as_str() {
         "help" => Request::Help,
         "version" => Request::Version,
+        "metadata" => Request::Metadata {
+            manifest: options.manifest,
+        },
         "check" | "build" | "test" => Request::Qrate {
             operation: match options.command.as_str() {
                 "check" => QrateOperation::Check,

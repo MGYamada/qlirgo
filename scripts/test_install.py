@@ -209,14 +209,22 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("qlirgo-" + QRATE_VERSION + "-", self.fixture.current())
         self.assertNotIn("-beta", self.fixture.current())
 
-    def test_latest_never_selects_a_beta_tag(self):
-        for version in (QRATE_VERSION + "-beta", QRATE_VERSION + "-beta.1"):
+    def test_latest_never_selects_a_prerelease_tag(self):
+        for channel in ("alpha", "alpha.1", "beta", "beta.1"):
+            version = f"{QRATE_VERSION}-{channel}"
             with self.subTest(version=version):
                 self.fixture.release(version)
                 result = self.fixture.run(environment={"QLIRGO_TEST_LATEST_TAG": "v" + version})
                 self.failure(result)
                 self.assertIn("Latest release must be formal", result.stderr)
                 self.assertFalse(self.fixture.prefix.exists())
+
+    def test_explicit_alpha_and_beta_can_upgrade_to_the_formal_release(self):
+        for version in ("0.3.0-alpha", "0.3.0-beta", "0.3.0"):
+            self.fixture.release(version)
+            self.success(self.fixture.run("--version", version))
+            self.assertIn(f"qlirgo-{version}-", self.fixture.current())
+        self.assertFalse(any(url.endswith("/latest") for url in self.fixture.requests.read_text().splitlines()))
 
     def test_explicit_version_update_and_downgrade(self):
         self.fixture.release(STABLE_PREDECESSOR)

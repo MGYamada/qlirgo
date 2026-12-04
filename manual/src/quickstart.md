@@ -3,6 +3,16 @@
 Install the bundle and select the native checker before running
 `check`, `build`, and `lint`. See [Installation](installation.md).
 
+## Create a qrate with qlirgo 0.3.0
+
+Run `qlirgo new hello` and change into `hello`. The generator writes a library
+source, a manifest and a runnable Markdown example. Use `qlirgo metadata`
+to inspect the qrate, then use the verification commands below. Run
+`qlirgo doc --test` to execute the generated example. For an existing
+directory, run `qlirgo init` to add a manifest and any missing roots.
+
+## Create a qrate manually
+
 Create a qrate directory.
 
 ```sh
@@ -39,6 +49,8 @@ pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {
     q
 }
 ```
+
+## Verify the qrate
 
 Run these commands from the qrate directory.
 

@@ -9,8 +9,8 @@ use serde::Deserialize;
 use crate::report::Diagnostic;
 use crate::snapshot::{self, Files, FrozenSources, InputDirectory};
 
-const MANIFEST_SCHEMA_VERSION: u32 = 2;
-const QLEISLI_EDITION: &str = "2026";
+pub(super) const MANIFEST_SCHEMA_VERSION: u32 = 2;
+pub(super) const QLEISLI_EDITION: &str = "2026";
 const EDITION_SELECTION: &str = "The edition selects the constitutional regime independently of \
     the compiler release and source grammar.";
 
@@ -18,7 +18,7 @@ const EDITION_SELECTION: &str = "The edition selects the constitutional regime i
 #[serde(deny_unknown_fields)]
 pub(super) struct Manifest {
     #[serde(rename = "schema-version")]
-    schema_version: u32,
+    pub(super) schema_version: u32,
     pub(super) qrate: Qrate,
     pub(super) source: Root,
     pub(super) tests: Root,
@@ -30,7 +30,7 @@ pub(super) struct Manifest {
 pub(super) struct Qrate {
     pub(super) name: String,
     pub(super) version: String,
-    edition: Option<String>,
+    pub(super) edition: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,7 +191,7 @@ fn root_path(value: &str) -> Result<PathBuf, Diagnostic> {
     Ok(path.to_path_buf())
 }
 
-fn valid_qrate_version(value: &str) -> bool {
+pub(super) fn valid_qrate_version(value: &str) -> bool {
     let decimal = |part: &str| {
         !part.is_empty()
             && part.bytes().all(|c| c.is_ascii_digit())
@@ -214,11 +214,14 @@ fn valid_qrate_version(value: &str) -> bool {
     })
 }
 
-fn validate_manifest(
-    manifest: &Manifest,
-    directory: &InputDirectory,
-    proofs: Option<&InputDirectory>,
-) -> Result<Vec<InputDirectory>, Diagnostic> {
+pub(super) fn valid_qrate_name(name: &str) -> bool {
+    name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+fn validate_manifest_fields(manifest: &Manifest) -> Result<Vec<PathBuf>, Diagnostic> {
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
         let mut diagnostic = Diagnostic::error(
             "unsupported_manifest_version",
@@ -253,12 +256,7 @@ fn validate_manifest(
         diagnostic.suggestion = Some("Set edition = \"2026\" under [qrate].".into());
         return Err(diagnostic);
     }
-    let name = &manifest.qrate.name;
-    if !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        || !name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-    {
+    if !valid_qrate_name(&manifest.qrate.name) {
         return Err(Diagnostic::error(
             "invalid_manifest",
             "qlirgo",
@@ -280,6 +278,26 @@ fn validate_manifest(
     .into_iter()
     .map(|root| root_path(root))
     .collect::<Result<Vec<_>, _>>()?;
+    if roots.iter().enumerate().any(|(index, root)| {
+        roots
+            .iter()
+            .enumerate()
+            .any(|(other_index, other)| index != other_index && root.starts_with(other))
+    }) {
+        return Err(Diagnostic::error(
+            "invalid_manifest",
+            "qlirgo",
+            "Source, test and documentation roots must not overlap.",
+        ));
+    }
+    Ok(roots)
+}
+
+fn open_roots(
+    roots: &[PathBuf],
+    directory: &InputDirectory,
+    proofs: Option<&InputDirectory>,
+) -> Result<Vec<InputDirectory>, Diagnostic> {
     let reserved_target = directory.directory_identity_if_exists(std::ffi::OsStr::new("target"))?;
     let proof_id = proofs.map(InputDirectory::identity).transpose()?;
     if proof_id.is_some() && proof_id == reserved_target {
@@ -291,18 +309,7 @@ fn validate_manifest(
     }
     let mut resolved_roots = Vec::new();
     let mut held_roots = Vec::new();
-    for (index, root) in roots.iter().enumerate() {
-        if roots
-            .iter()
-            .enumerate()
-            .any(|(other_index, other)| index != other_index && root.starts_with(other))
-        {
-            return Err(Diagnostic::error(
-                "invalid_manifest",
-                "qlirgo",
-                "Source, test and documentation roots must not overlap.",
-            ));
-        }
+    for root in roots {
         let mut held = directory.clone();
         let mut identities = Vec::new();
         for component in root.components() {
@@ -380,6 +387,83 @@ fn capture_inputs(
     include_proofs: bool,
     after_validation: impl FnOnce(&Path),
 ) -> Result<CapturedQrate, Diagnostic> {
+    with_selected_manifest(explicit, |directory, held_directory, selected| {
+        let SelectedManifest {
+            manifest,
+            name: manifest_name,
+            files: manifests,
+            roots,
+        } = selected;
+        let proof_root = include_proofs
+            .then(|| held_directory.child(OsStr::new("proofs")))
+            .transpose()?;
+        let held_roots = open_roots(&roots, held_directory, proof_root.as_ref())?;
+        after_validation(directory);
+        let mut files = manifests;
+        let mut budget = snapshot::QrateInputBudget::with_manifests(&files)?;
+        for (index, (root, held)) in [
+            &manifest.source.root,
+            &manifest.tests.root,
+            &manifest.docs.root,
+        ]
+        .into_iter()
+        .zip(&held_roots)
+        .enumerate()
+        {
+            let captured = held.collect_qrate_inputs(index == 0, &mut budget)?;
+            for (path, bytes) in captured {
+                files.insert(format!("{root}/{path}"), bytes);
+            }
+        }
+        // Reject nested pair conflicts before selecting a checker or publishing any effects.
+        let nested: Files = files
+            .iter()
+            .filter_map(|(label, bytes)| {
+                let relative = label.strip_prefix(&format!("{}/", manifest.source.root))?;
+                crate::support::manifest::is_manifest(Path::new(relative))
+                    .then(|| (relative.to_owned(), bytes.clone()))
+            })
+            .collect();
+        crate::support::manifest::normalize(&nested)?;
+        let prefix = format!("{}/", manifest.source.root);
+        let sources = files
+            .iter()
+            .filter_map(|(path, bytes)| {
+                path.strip_prefix(&prefix)
+                    .filter(|path| Path::new(path).extension().is_some_and(|ext| ext == "qli"))
+                    .map(|path| (path.to_string(), bytes.clone()))
+            })
+            .collect();
+        let sources = FrozenSources::from_files(sources)?;
+        let input_id = snapshot::digest_files("qlirgo.qrate.v1", &files);
+        let proofs = proof_root
+            .map(|root| root.collect(Some("lean")))
+            .transpose()?;
+        Ok(CapturedQrate {
+            manifest,
+            manifest_name,
+            files,
+            input_id,
+            sources,
+            held_directory: held_directory.clone(),
+            held_source: held_roots[0].clone(),
+            proofs,
+        })
+    })
+}
+
+pub(super) struct SelectedManifest {
+    pub(super) manifest: Manifest,
+    pub(super) name: String,
+    pub(super) files: Files,
+    roots: Vec<PathBuf>,
+}
+
+/// Select and validate a manifest without traversing its source, test or documentation roots.
+pub(super) fn with_selected_manifest<T>(
+    explicit: Option<&Path>,
+    use_manifest: impl FnOnce(&Path, &InputDirectory, SelectedManifest) -> Result<T, Diagnostic>,
+) -> Result<T, Diagnostic> {
     let path = discover(explicit)?;
     let directory = path
         .parent()
@@ -394,18 +478,60 @@ fn capture_inputs(
     })?;
     let held_directory = InputDirectory::open(&directory)?;
     held_directory.with_manifests(|mut manifests| {
-    let requested = path.file_name().and_then(|name| name.to_str()).ok_or_else(|| Diagnostic::error("invalid_manifest", "qlirgo", "Manifest must name an ordinary UTF-8 file."))?;
-    // Explicit paths must exist even when the other standard filename is present.
-    let manifest_name = if crate::support::manifest::NAMES.contains(&requested) {
-        if explicit.is_some() && !manifests.contains_key(requested) {
-            return Err(Diagnostic::error("invalid_manifest", "qlirgo", "Explicit manifest path does not exist."));
-        }
-        crate::support::manifest::selected_name(&manifests)?.ok_or_else(|| Diagnostic::error("manifest_missing", "qlirgo", "Manifest disappeared during capture."))?.to_owned()
-    } else {
-        manifests.insert(requested.to_owned(), held_directory.read_regular(path.file_name().unwrap())?);
-        requested.to_owned()
-    };
-    let text = crate::support::manifest::text(&manifest_name, &manifests[&manifest_name])?;
+        let requested = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    "invalid_manifest",
+                    "qlirgo",
+                    "Manifest must name an ordinary UTF-8 file.",
+                )
+            })?;
+        // Explicit paths must exist even when the other standard filename is present.
+        let manifest_name = if crate::support::manifest::NAMES.contains(&requested) {
+            if explicit.is_some() && !manifests.contains_key(requested) {
+                return Err(Diagnostic::error(
+                    "invalid_manifest",
+                    "qlirgo",
+                    "Explicit manifest path does not exist.",
+                ));
+            }
+            crate::support::manifest::selected_name(&manifests)?
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        "manifest_missing",
+                        "qlirgo",
+                        "Manifest disappeared during capture.",
+                    )
+                })?
+                .to_owned()
+        } else {
+            manifests.insert(
+                requested.to_owned(),
+                held_directory.read_regular(path.file_name().unwrap())?,
+            );
+            requested.to_owned()
+        };
+        let (manifest, roots) = parse_manifest(&manifest_name, &manifests[&manifest_name])?;
+        use_manifest(
+            &directory,
+            &held_directory,
+            SelectedManifest {
+                manifest,
+                name: manifest_name,
+                files: manifests,
+                roots,
+            },
+        )
+    })
+}
+
+pub(super) fn parse_manifest(
+    name: &str,
+    bytes: &[u8],
+) -> Result<(Manifest, Vec<PathBuf>), Diagnostic> {
+    let text = crate::support::manifest::text(name, bytes)?;
     let parsed: toml::Value = toml::from_str(text).map_err(|e| {
         Diagnostic::error(
             "invalid_manifest",
@@ -432,54 +558,8 @@ fn capture_inputs(
             format!("Invalid Qlirgo.toml: {e}"),
         )
     })?;
-    let proof_root = include_proofs.then(|| held_directory.child(OsStr::new("proofs"))).transpose()?;
-    let held_roots = validate_manifest(&manifest, &held_directory, proof_root.as_ref())?;
-    after_validation(&directory);
-    let mut files = manifests;
-    let mut budget = snapshot::QrateInputBudget::with_manifests(&files)?;
-    for (index, (root, held)) in [
-        &manifest.source.root,
-        &manifest.tests.root,
-        &manifest.docs.root,
-    ]
-    .into_iter()
-    .zip(&held_roots)
-    .enumerate()
-    {
-        let captured = held.collect_qrate_inputs(index == 0, &mut budget)?;
-        for (path, bytes) in captured {
-            files.insert(format!("{root}/{path}"), bytes);
-        }
-    }
-    // Reject nested pair conflicts before selecting a checker or publishing any effects.
-    let nested: Files = files.iter().filter_map(|(label, bytes)| {
-        let relative = label.strip_prefix(&format!("{}/", manifest.source.root))?;
-        crate::support::manifest::is_manifest(Path::new(relative)).then(|| (relative.to_owned(), bytes.clone()))
-    }).collect();
-    crate::support::manifest::normalize(&nested)?;
-    let prefix = format!("{}/", manifest.source.root);
-    let sources = files
-        .iter()
-        .filter_map(|(path, bytes)| {
-            path.strip_prefix(&prefix)
-                .filter(|path| Path::new(path).extension().is_some_and(|ext| ext == "qli"))
-                .map(|path| (path.to_string(), bytes.clone()))
-        })
-        .collect();
-    let sources = FrozenSources::from_files(sources)?;
-    let input_id = snapshot::digest_files("qlirgo.qrate.v1", &files);
-    let proofs = proof_root.map(|root| root.collect(Some("lean"))).transpose()?;
-    Ok(CapturedQrate {
-        manifest,
-        manifest_name,
-        files,
-        input_id,
-        sources,
-        held_directory: held_directory.clone(),
-        held_source: held_roots[0].clone(),
-        proofs,
-    })
-    })
+    let roots = validate_manifest_fields(&manifest)?;
+    Ok((manifest, roots))
 }
 
 #[cfg(all(test, unix))]

@@ -32,9 +32,32 @@ pub(super) enum DocumentTestSelection {
     Qrate { manifest: Option<PathBuf> },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Scaffold {
+    New,
+    Init,
+}
+
+impl Scaffold {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Init => "init",
+        }
+    }
+}
+
 pub(super) enum Request {
     Help,
     Version,
+    Scaffold {
+        kind: Scaffold,
+        path: PathBuf,
+        name: Option<String>,
+    },
+    Metadata {
+        manifest: Option<PathBuf>,
+    },
     Qrate {
         operation: QrateOperation,
         manifest: Option<PathBuf>,
@@ -71,6 +94,8 @@ impl Request {
         match self {
             Self::Help => "help",
             Self::Version => "version",
+            Self::Scaffold { kind, .. } => kind.name(),
+            Self::Metadata { .. } => "metadata",
             Self::Qrate { operation, .. } => operation.name(),
             Self::Lint { .. } => "lint",
             Self::Format { .. } => "fmt",
