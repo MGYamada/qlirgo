@@ -212,7 +212,8 @@ A runnable example declares:
 - `edition`, explicitly `"2026"`.
 - `files`, a nonempty list of distinct canonical `.qli` paths made of
   Qleisli module identifiers. Each path has one following fenced `qli` block.
-  The blocks supply the files in the declared order. An example cannot shadow
+  The blocks supply the files in the declared order. A Markdown quote or list
+  may contain the annotation and its fenced blocks. An example cannot shadow
   a captured local module.
 - `entry`, the qualified name of a public function declared in one of the
   example files. The function takes no arguments or static parameters and
@@ -627,7 +628,7 @@ settings, and `minimal` for values differing from the defaults.
 | `single_line_if_else_max_width` | `0`. A positive threshold allows a simple runtime condition with atomic branches on one line. |
 | `disable_all_formatting` | `false`. When enabled, the formatter still checks syntax and returns the captured bytes. |
 | `reorder_imports`, `remove_nested_parens`, `match_block_trailing_comma` | Each defaults to `false`. Enable each transform independently. |
-| `print_misformatted_file_names` | `false`. List changed paths instead of the ordinary human summary during file writes or checks. |
+| `print_misformatted_file_names` | `false`. In `qlifmt` and `qlirgo fmt`, list changed paths on human stdout during file writes or checks. |
 
 An optional width accepts zero through `max_width`. The four optional
 widths and explicit parameter layout apply to standard style. With token transforms disabled, syntax tokens, comment bytes and order, and
@@ -738,8 +739,10 @@ page lists declarations and links to their existing module-page anchors even
 with JavaScript disabled. On that page, search matches names, qualified paths,
 declaration kinds, signatures, and brief attached comment text. An unquoted
 term of four or more characters also matches a declaration name or qualified
-path with one insertion, deletion, replacement or adjacent transposition. Double quotes search for a
-literal phrase. Search results for a reexport with a unique documented target
+path with one insertion, deletion, replacement or adjacent transposition.
+Exact short-name and qualified-path matches appear first, with ties in
+generated index order. Double quotes search for a literal phrase. Search
+results for a reexport with a unique documented target
 open the original declaration. The search page and its local
 assets work from a directly opened file and from a static site below an HTTPS
 path prefix. No server-side search, network index request, or external assets
@@ -762,7 +765,9 @@ the leaf with `stdlib-`.
 output render the captured `.md` files under the manifest's `[docs].root` as
 `guides/<relative-path-without-.md>.html`, with links from the index. Links to
 other included guides keep queries and fragments and use the corresponding
-HTML extension. Guide headings have anchors derived from their text. Markdown
+HTML extension. Guide headings use GitHub-style fragments, removing punctuation
+such as periods and numbering repeated headings from `-1`. Prior generated IDs
+are emitted as aliases when they do not collide with a current heading ID. Markdown
 comments are omitted from guide pages. Markdown inputs can produce a document
 with zero Qleisli source files. Their HTML
 identity binds the captured relative paths and bytes. Module-only Markdown
@@ -900,8 +905,9 @@ documentation revalidate that identity before artifact publication.
 described above. Exact expected-artifact reuse compares them and refuses stale
 or mixed environment records. Old version-1 artifacts remain historical bytes;
 there is no record-import/rewrite command. The module index retains source
-categories static/meaning/classical/inferred/isometry/unitary/observe, which
-grant no effect or inverse/control capability.
+function categories static/meaning/classical/inferred/isometry/unitary/observe,
+which grant no effect or inverse/control capability. It also records public
+nominal types as `enum` or `struct` and public imports as `reexport`.
 
 Build artifact directories contain the actual selected manifest filename(s) under snapshot/ and declared inputs (including .rs files), all three declared root directories even when empty, module-index.json (public declarations in local modules, sorted), and build-record.json. The record explicitly marks QLT as not_run with reason=backend_unavailable and qlidoc as not_run with reason=not_requested; qlirgo build does not generate documentation. Output uses relative paths, contains no timestamps, and is installed atomically without replacement from a complete sibling staging directory. Build and documentation use the same descriptor-anchored publication kernel in qlinties: ancestor traversal, staging creation/population/cleanup, existing-artifact validation, and no-replace installation use held directory descriptors and reject symlink redirection. Revalidate directory device/inode identities before installation and reuse. Explicit empty directories remain part of the exact artifact inventory. Atomic publication is supported on Linux, Android and Apple platforms; other platforms fail explicitly until a safe implementation is added. A repeated identical build validates and reuses identical artifacts; inconsistent or symlink outputs fail rather than overwriting unrelated data. Distinct host executables keep separate records for the same input ID, allowing engine rebuilds without erasing older provenance. Generated output cannot feed back into inputs. Different toolchains/operating systems have no promised Rust-binary byte equivalence.
 
