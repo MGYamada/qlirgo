@@ -10,9 +10,6 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-> Version 0.2.9 is a release candidate. The pinned installation links become
-> available when publication is complete.
-
 The [0.2.9 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9)
 has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
 
