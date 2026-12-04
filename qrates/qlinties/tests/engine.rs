@@ -1405,6 +1405,34 @@ fn inverse_lint_covers_the_complete_outer_constructor() {
 }
 
 #[test]
+fn directly_applied_inverses_cover_each_adjacent_pair() {
+    let source = r#"
+        use std::gate::s;
+        pub unitary fn tail(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(s))(q) }
+        pub unitary fn bound(q: Q<Bit>) -> Q<Bit> {
+            let q = adjoint(adjoint(s) /* ) */)(q);
+            q
+        }
+        pub unitary fn argument(q: Q<Bit>) -> Q<Bit> { s(adjoint(adjoint(s))(q)) }
+        pub unitary fn triple(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(adjoint(s)))(q) }
+    "#;
+    let report = lint(&[("library.qli", source)], false);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let snippets: Vec<_> = warnings(&report).iter().filter(|d| d.id == "double_inverse")
+        .map(|d| {
+            let location = d.primary.as_ref().unwrap();
+            &source[location.start..location.end]
+        }).collect();
+    assert_eq!(snippets, [
+        "adjoint(adjoint(s))",
+        "adjoint(adjoint(s) /* ) */)",
+        "adjoint(adjoint(s))",
+        "adjoint(adjoint(adjoint(s)))",
+        "adjoint(adjoint(s))",
+    ]);
+}
+
+#[test]
 fn nested_static_combinators_are_traversed_for_all_rules() {
     let source = format!(
         "{APPLY} unitary fn identity(q:Q<Bit>)->Q<Bit>{{q}}

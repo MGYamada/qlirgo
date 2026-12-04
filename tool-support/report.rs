@@ -330,6 +330,21 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     "Created qrate {name} at {}",
                     result["path"].as_str().unwrap_or("")
                 )?;
+                if let Some(root) = result["source_root"].as_str() {
+                    match result["source_count"].as_u64() {
+                        Some(0) => writeln!(
+                            output,
+                            "  Source root: {root} (no QLI sources found). Set [source].root in Qlirgo.toml for another layout."
+                        )?,
+                        Some(count) => {
+                            writeln!(output, "  Source root: {root} ({count} QLI sources)")?
+                        }
+                        None => writeln!(
+                            output,
+                            "  Source root: {root} (could not determine the QLI source count)"
+                        )?,
+                    }
+                }
             } else {
                 writeln!(
                     output,
@@ -383,6 +398,41 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     writeln!(output, "  Qleisli check: not run ({reason})")?;
                 } else if step.get("status").and_then(Value::as_str) == Some("passed") {
                     writeln!(output, "  Qleisli source/IR check: passed")?;
+                }
+            }
+            if report.envelope.command == "lint" && report.exit_code != 0 {
+                let diagnostics = &report.envelope.diagnostics;
+                let warnings = diagnostics
+                    .iter()
+                    .filter(|item| item.severity == "warning")
+                    .count();
+                let reason = result["steps"]
+                    .as_array()
+                    .and_then(|steps| {
+                        steps
+                            .iter()
+                            .find(|step| step["name"] == "lint" && step["status"] == "failed")
+                    })
+                    .and_then(|step| step["reason"].as_str())
+                    .or_else(|| {
+                        (report.envelope.format == "qlinties.result"
+                            && warnings != 0
+                            && warnings == diagnostics.len())
+                        .then_some("denied_warnings")
+                    });
+                match reason {
+                    Some("denied_warnings") => writeln!(
+                        output,
+                        "  Lint failed because --deny-warnings rejected {warnings} warning(s)."
+                    )?,
+                    Some("denied_lints") => {
+                        writeln!(output, "  Lint failed because lint policy denied findings.")?
+                    }
+                    Some("unmatched_scopes") => writeln!(
+                        output,
+                        "  Lint failed because lint policy scopes did not match."
+                    )?,
+                    _ => {}
                 }
             }
             if let Some(summary) = result.get("summary") {

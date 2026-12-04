@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME]\nqlirgo init [PATH] [--name NAME]\nqlirgo metadata [--manifest-path=PATH]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -70,17 +70,26 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             if options.project_name.is_some() {
                 return Err(usage("--name may only be supplied once."));
             }
-            let name = path_argument("--name", arg, &mut remaining)
-                .map_err(usage)?
-                .into_os_string()
-                .into_string()
-                .map_err(|_| usage("Qrate names must be UTF-8."))?;
-            if !super::manifest::valid_qrate_name(&name) {
+            let name = if arg == "--name" {
+                remaining
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .filter(|value| !value.starts_with('-'))
+            } else {
+                arg.strip_prefix("--name=")
+            }
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                usage(
+                    "--name requires a nonempty UTF-8 qrate name. Use --name=NAME or --name NAME.",
+                )
+            })?;
+            if !super::manifest::valid_qrate_name(name) {
                 return Err(usage(
                     "Qrate names must begin with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores.",
                 ));
             }
-            options.project_name = Some(name);
+            options.project_name = Some(name.into());
         } else if arg == "--qlinties" || arg.starts_with("--qlinties=") {
             if options.qlinties.is_some() {
                 return Err(usage("--qlinties requires one nonempty path."));

@@ -59,8 +59,7 @@ async function checkStdlibSearch(qlidoc, executablePath, args) {
             assert.deepEqual(await links.allTextContents(), [exact]);
             await input.fill('qtf3');
             assert.deepEqual(await links.allTextContents(), [exact]);
-            await language.selectOption('lean');
-            assert.deepEqual(await links.allTextContents(), []);
+            assert.deepEqual(await language.locator('option').allTextContents(), ['All languages', 'QLI']);
             await language.selectOption('qli');
             assert.deepEqual(await links.allTextContents(), [exact]);
 

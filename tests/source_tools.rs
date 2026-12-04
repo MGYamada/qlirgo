@@ -360,6 +360,47 @@ fn managed_documentation_validates_and_publishes_the_selected_formats() {
 }
 
 #[test]
+fn managed_html_binds_the_qrate_name_and_lists_only_indexed_languages() {
+    let root = qrate();
+    let generate = |format: &str| {
+        let report = run(root.path(), "doc", &[format!("--output-format={format}")]);
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+        let result = result(&report);
+        let output = root.path().join(result["artifact_path"].as_str().unwrap());
+        (result.clone(), output)
+    };
+    let (first, output) = generate("both");
+    let markdown = fs::read(output.join("index.md")).unwrap();
+    let index = fs::read_to_string(output.join("index.html")).unwrap();
+    let module = fs::read_to_string(output.join("modules/module.html")).unwrap();
+    let search = fs::read_to_string(output.join("search.html")).unwrap();
+    assert!(index.contains("<h1>example documentation</h1>"));
+    assert!(module.contains(" · example</title>"));
+    assert!(search.contains(r#"<option value="qli">QLI</option>"#));
+    for language in ["qlt", "lean"] {
+        assert!(!search.contains(&format!(r#"<option value="{language}">"#)));
+    }
+
+    let manifest = root.path().join("Qlirgo.toml");
+    let text = fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("name=\"example\"", "name=\"renamed\"");
+    fs::write(manifest, text).unwrap();
+    let (second, output) = generate("both");
+    assert_eq!(first["source_id"], second["source_id"]);
+    assert_ne!(
+        first["documentation_input_id"],
+        second["documentation_input_id"]
+    );
+    assert_eq!(fs::read(output.join("index.md")).unwrap(), markdown);
+    assert!(
+        fs::read_to_string(output.join("index.html"))
+            .unwrap()
+            .contains("<h1>renamed documentation</h1>")
+    );
+}
+
+#[test]
 fn managed_documentation_publishes_both_formats_for_a_large_qrate() {
     let root = qrate();
     let nested = ["a", "b", "c", "d"]

@@ -313,16 +313,27 @@ fn open_roots(
         let mut held = directory.clone();
         let mut identities = Vec::new();
         for component in root.components() {
-            held = held.child(component.as_os_str()).map_err(|error| {
-                Diagnostic::error(
-                    "invalid_manifest",
-                    "qlirgo",
-                    format!(
-                        "Cannot open declared root {root:?} without symlinks: {}",
-                        error.message
-                    ),
-                )
-            })?;
+            held = held
+                .child_if_exists(component.as_os_str())
+                .map_err(|error| {
+                    Diagnostic::error(
+                        "invalid_manifest",
+                        "qlirgo",
+                        format!(
+                            "Cannot open declared root {root:?} without symlinks: {}",
+                            error.message
+                        ),
+                    )
+                })?
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        "invalid_manifest",
+                        "qlirgo",
+                        format!(
+                            "Declared root {root:?} is missing. Create the directory and try again."
+                        ),
+                    )
+                })?;
             identities.push(held.identity()?);
         }
         resolved_roots.push(identities);

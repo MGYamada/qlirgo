@@ -158,6 +158,9 @@ pub(crate) fn prepare(
         .then(|| reference.identity(sources.source_id(), include_private, format));
     if documentation_id.is_some() {
         fields.extend(["documentation_input_id", "include_source", "include_proofs"]);
+        if let Some(name) = reference.qrate_name {
+            args.push(format!("--qrate-name={name}"));
+        }
     }
     if html.include_source {
         args.push("--include-source".into());

@@ -894,6 +894,55 @@ fn syntax_forms_and_static_combinators_are_preserved() {
 }
 
 #[test]
+fn standard_layout_preserves_paragraphs_and_joins_closure_and_range_tokens() {
+    let source = r#"// Copyright notice.
+
+
+// Section.
+
+unitary fn f(q: Q<Bit>) -> Q<Bit> {
+
+    let q = qfor static k in 0 .. 3 carry owner = q { yield owner; };
+
+    // Stage two.
+    with_computed(q, labels, Phase) { | data, auxiliary | (data, auxiliary) }
+
+}
+"#;
+    let original = files(source);
+    let formatted = format_files(&original).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    assert!(text.contains("// Copyright notice.\n\n// Section.\n\nunitary"), "{text}");
+    assert!(text.contains("-> Q<Bit> {\n    let q = qfor static k in 0..3"), "{text}");
+    assert!(text.contains("};\n\n    // Stage two."), "{text}");
+    assert!(text.contains("|data, auxiliary| (data, auxiliary)"), "{text}");
+    assert!(text.ends_with("    }\n}\n"), "{text}");
+    validate_formatted(&original, &formatted).unwrap();
+    assert_eq!(format_files(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn default_width_prioritizes_outer_parameter_and_call_boundaries() {
+    let source = concat!(
+        "pub unitary fn combine(first_register: Q<((Bit, Bit), (Bit, Bit))>, second_register: Q<((Bit, Bit), (Bit, Bit))>, third: Q<Bit>) -> Q<Bit> { third }\n",
+        "pub isometry fn prepare_a_rather_long_named_register_for_the_demonstration() -> Q<(((Bit, Bit), (Bit, Bit)), ((Bit, Bit), (Bit, Bit)))> {\n",
+        "    let prepared_register_with_long_name = combine_everything_together(join(join(init0(), init0()), join(init0(), init0())), join(join(init0(), init0()), join(init0(), init0())));\n",
+        "    prepared_register_with_long_name\n",
+        "}\n",
+    );
+    let original = files(source);
+    let formatted = format_files(&original).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    assert!(text.contains("combine(\n        first_register: Q<((Bit, Bit), (Bit, Bit))>,\n        second_register: Q<((Bit, Bit), (Bit, Bit))>,"), "{text}");
+    assert!(text.contains("demonstration()\n        -> Q<(((Bit, Bit), (Bit, Bit)), ((Bit, Bit), (Bit, Bit)))>"), "{text}");
+    assert!(text.contains("combine_everything_together(\n"), "{text}");
+    assert!(text.contains("join(join(init0(), init0()), join(init0(), init0())),\n"), "{text}");
+    assert!(text.lines().all(|line| line.chars().count() <= 100), "{text}");
+    validate_formatted(&original, &formatted).unwrap();
+    assert_eq!(format_files(&formatted).unwrap(), formatted);
+}
+
+#[test]
 fn width_target_wraps_long_signatures_and_expressions() {
     let parameters = (0..12)
         .map(|index| format!("parameter_{index}: Q<Bit>"))

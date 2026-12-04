@@ -114,9 +114,10 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 ## Commands
 
-- `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The initial version is `0.1.0` and the edition is explicitly `2026`. The directory includes a library source, a runnable Markdown example, and the declared source, test and documentation roots. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands use the directory basename as the default qrate name. Init creates missing roots and installs the manifest last. It rejects existing manifests and preserves existing files. Neither command runs a checker or invokes a version control tool.
+- `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The initial version is `0.1.0` and the edition is explicitly `2026`. The root and declared subdirectories use the process umask. The starter includes a library source, a runnable Markdown example, and a test-root placeholder that survives Git clones. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands accept parent components and directory aliases when resolving the external parent of a new qrate or the existing directory to adopt. The default qrate name is the basename of the resulting directory. Declared roots remain descriptor-anchored and cannot be symlinks.
+- Init rejects existing manifests, preserves existing files and puts a `.gitkeep` file in each new root. It checks support for atomic no-replace rename on the filesystem before creating roots and installs the manifest last without replacement. Neither command runs a checker or invokes a version control tool.
 - `qlirgo metadata [--manifest-path=PATH]` validates and reports the selected manifest without traversing the declared roots or selecting a native checker. Its result has `manifest` (the selected filename), `schema_version`, `qrate` (name, version and edition) and `roots` (source, tests and docs with their declared relative paths).
-- The scaffold result has `path` (the supplied directory), `manifest`, `name` and `created` (project-relative paths). A failed init that already created directories returns the path and those created directories with its error diagnostic.
+- The scaffold result has `path` (the supplied directory), `manifest`, `name` and `created` (project-relative paths). A successful init additionally reports `source_root` and `source_count` for regular `.qli` files in that root. The count is null if inspection fails. A count of zero is valid, and the human result explains how to set `[source].root` for another layout. A failed init that already created paths returns those paths with its error diagnostic.
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
@@ -441,6 +442,8 @@ strict scope reporting alone caused failure. The `unmatched_lint_scopes`
 diagnostic is included for strict scope failures even when a lint error or
 denied warning supplies the step reason. Parent schema 2, child schema 1, diagnostic
 objects, existing source IDs and manifest configuration IDs are preserved.
+Human output explains the failed parent lint step and standalone warning
+denial. Warning severities and exit status retain their existing meaning.
 Without settings the previous closed result shape applies.
 
 ### Rule inventory
@@ -450,7 +453,7 @@ The original three rules default to warning. Suggestions are prose.
 - unused_import: flag an ordinary private import only when there is no possible use in declaration bodies, meaning references, static parameters/arguments or capability requirements. Public reexports can be used externally and are never suggested for local unused-import removal. Conservative name matching intentionally retains imports under ambiguous shadowing.
 - redundant_repeat_one: literal `power(op, 1)` in applied or static-argument form. Point to the complete operation constructor; the applied input is a separate AST child. Do not evaluate arithmetic or exponent counts.
 - redundant_repeat_zero: literal `power(op, 0)` in applied or static-argument form. Point to the complete operation constructor. Arithmetic and exponent counts are outside this rule. Review whether zero is intentional and preserve evaluation of any applied input and the applicable operation checks.
-- double_inverse: static `adjoint(adjoint(op))`. Point to the complete outer operation constructor.
+- double_inverse: two adjacent `adjoint` constructors in static arguments or directly applied expressions. Point to the complete outer constructor of each pair, excluding the applied input. Three nested adjoints have two adjacent pairs with distinct spans.
 - double_negation: two nested `not` expressions on `Bit`, in runtime or basis expressions. Point to the outer expression.
 - needless_bool: a runtime `if` whose two statement-free branches yield opposite literal `Bit` values. Point to the whole conditional.
 - absolute_paths: a module-qualified runtime, basis, or static natural call where the checked import resolves to the same declaration and no binder at the call site shadows the short name. Point to the qualified callee. The original declaration path and the exact written import path, including a reexport, qualify.
@@ -569,6 +572,16 @@ written order of fields and arms. Use `--style=legacy` for the previous
 default, including the static comparison corrections. Layout selection
 is independent of the Qleisli edition.
 
+Standard formatting retains one blank line at existing breaks between items,
+statements and comments. Blank lines immediately inside braces are removed.
+Closure bars and static ranges use `|value|` and `0..n`. Legacy formatting
+removes blank lines. For signatures and recognized named calls that exceed
+the width target, standard formatting prioritizes breaks between parameters
+and arguments. Automatically wrapped parameters and return type
+continuations are indented two levels to distinguish them from the function
+body. Individual types or arguments that
+still exceed the width target may wrap at an inner token boundary.
+
 Standalone `qlifmt` accepts one directory, one or more regular `.qli`
 files, or one input `-` for stdin. Explicit file lists accept up to 4096
 distinct files, with labels relative to their common parent. Multiple paths
@@ -632,7 +645,7 @@ settings, and `minimal` for values differing from the defaults.
 | `max_width`, `tab_spaces`, `hard_tabs` | `100`, `4`, `false`. Width accepts 20 to 400. Indentation accepts 1 to 16 columns per level. |
 | `newline_style` | `preserve` uses the first newline in layout whitespace, or LF if none exists. `lf` and `crlf` select layout line endings. Content inside block comments is always preserved. |
 | `use_small_heuristics` | `true`. Set to `false` to disable compact imports and the optional width heuristics in standard style. |
-| `fn_call_width`, `fn_params_layout` | `0` and `auto`. A positive call threshold places arguments on separate lines when a recognized named call's argument list exceeds it. `vertical` puts each parameter of a nonempty signature on a separate line. `tall` does this when the list exceeds `max_width`. `compressed` is an alias for `auto`. |
+| `fn_call_width`, `fn_params_layout` | `0` and `tall`. Recognized named calls wrap their argument list when it would cross `max_width`. A positive call threshold can also wrap lists at a smaller width. `tall` wraps parameters when the list would cross `max_width`, `vertical` always puts each parameter on a separate line, and `auto` uses ordinary token wrapping for parameters. `compressed` is an alias for `auto`. |
 | `struct_lit_width`, `chain_width` | `0` and `0`. Positive thresholds enable compact record literals with simple field values and break long runs of named field accesses. |
 | `single_line_if_else_max_width` | `0`. A positive threshold allows a simple runtime condition with atomic branches on one line. |
 | `disable_all_formatting` | `false`. When enabled, the formatter still checks syntax and returns the captured bytes. |
@@ -752,7 +765,8 @@ path with one insertion, deletion, replacement or adjacent transposition.
 Exact short-name and qualified-path matches appear first, with ties in
 generated index order. Double quotes search for a literal phrase. Search
 results for a reexport with a unique documented target
-open the original declaration. The search page and its local
+open the original declaration. The language filter offers languages with
+indexed declarations. The search page and its local
 assets work from a directly opened file and from a static site below an HTTPS
 path prefix. No server-side search, network index request, or external assets
 are needed. The header links to search from every page, and the slash key
@@ -775,8 +789,10 @@ output render the captured `.md` files under the manifest's `[docs].root` as
 `guides/<relative-path-without-.md>.html`, with links from the index. Links to
 other included guides keep queries and fragments and use the corresponding
 HTML extension. Guide headings use GitHub-style fragments, removing punctuation
-such as periods and numbering repeated headings from `-1`. Prior generated IDs
-are emitted as aliases when they do not collide with a current heading ID. Markdown
+such as periods and numbering repeated headings from `-1`. The renderer
+reserves each prior formal-release ID for its original heading. It adds a
+numeric suffix to a current ID that would claim another heading's prior
+fragment. A distinct prior ID is emitted as an alias. Markdown
 comments are omitted from guide pages. Markdown inputs can produce a document
 with zero Qleisli source files. Their HTML
 identity binds the captured relative paths and bytes. Module-only Markdown
@@ -812,6 +828,10 @@ apply to bundled std.
 HTML results also report `documentation_input_id`, which binds the exact
 source, source-root QLT, declared test-root QLT and explicitly selected Lean
 inputs by role, and the visibility, full-source and output-format settings.
+Managed HTML uses the manifest's qrate name for the index heading and page
+titles. Its reference identity binds that exact name as the `qrate_name`
+role. The parent passes the captured name to the child as `--qrate-name=NAME`.
+The name does not affect Markdown rendering.
 The managed child receives frozen test-root QLT in a separate
 `--qrate-tests=PATH` staging directory when such files exist.
 The standalone default address uses

@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: manual-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -83,12 +83,12 @@ jobs:
           INDEX_SHA256: ${{ needs.build.outputs.index_sha256 }}
         run: |
           index="$RUNNER_TEMP/manual-index.html"
-          for attempt in {1..6}; do
+          for attempt in {1..18}; do
             if curl --proto '=https' --fail --silent --show-error --location --max-time 15 \
               --header 'Cache-Control: no-cache' --output "$index" "${PAGE_URL%/}/?revision=$GITHUB_SHA" \
               && printf '%s  %s\n' "$INDEX_SHA256" "$index" | sha256sum --check; then
               exit 0
             fi
-            if [[ "$attempt" != 6 ]]; then sleep 5; fi
+            if [[ "$attempt" != 18 ]]; then sleep 5; fi
           done
           exit 1

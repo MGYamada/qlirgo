@@ -10,6 +10,9 @@ and cannot be combined with `--manifest-path`.
 
 | Command | Options and result |
 | --- | --- |
+| `qlirgo new PATH [--name NAME]` | Create a library qrate under an existing parent. Requires 0.3.0-alpha or later. |
+| `qlirgo init [PATH] [--name NAME]` | Adopt an existing directory, defaulting to the current directory. Requires 0.3.0-alpha or later. |
+| `qlirgo metadata [--manifest-path=PATH]` | Report the manifest filename, schema, qrate name, version, edition and declared roots. Requires 0.3.0-alpha or later. |
 | `qlirgo check` | Check captured Qleisli source. |
 | `qlirgo build` | Check source and place a snapshot, public module index, and build record under `target/qlirgo/`. |
 | `qlirgo lint [source-root]` | Check source and report lints. See [Configure linting](linting.md) for policy and exit options. |
@@ -18,11 +21,27 @@ and cannot be combined with `--manifest-path`.
 | `qlirgo doc --test [file.md]` | Execute explicitly marked Markdown examples. Omit the file to select Markdown in the declared documentation root. |
 | `qlirgo test` | Reports `backend_unavailable` because the QLT runner is pending. For executable Markdown examples, use `qlirgo doc --test`. |
 
+`new` and `init` use the project directory basename unless you supply
+`--name`. `init` creates missing roots and a manifest, preserves existing
+files. The development build following 0.3.0-alpha also reports an empty
+`src` when it finds no QLI sources there. For another source layout, set
+`[source].root` in `Qlirgo.toml`.
+`metadata --format=json` exposes the manifest information without opening
+the roots or running a checker. [Result fields](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#commands)
+
 For CI, `qlirgo fmt --check` leaves inputs untouched and exits 1 if formatting
 is required. The formatter looks for `qlifmt.toml` or `.qlifmt.toml` in the
 selected source root. Pass `--config=PATH` to select another file and
 `--config-option=KEY=VALUE` for an override. A backup is saved as
 `FILE.qli.bk` when a changed file is written with `--backup`.
+
+In the development build following 0.3.0-alpha, standard formatting keeps one
+blank line at existing breaks between items,
+statements and comments. It removes blank lines immediately inside braces and
+writes closure parameters and static ranges as `|value|` and `0..n`.
+Long signatures and calls wrap at their parameter or argument boundaries when
+possible. Automatically wrapped parameters and return types use two
+indentation levels.
 
 ## Standalone tools
 

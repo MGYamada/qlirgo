@@ -33,24 +33,31 @@ pub(super) fn render(
     evidence: Option<&Evidence>,
 ) -> Result<(), Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
-    let brand = if std.is_some() {
+    let brand = if let Some(name) = inputs.qrate_name {
+        name
+    } else if std.is_some() {
         "Qleisli std"
     } else if document.modules.is_empty() && !inputs.markdown.is_empty() {
         "Qleisli documentation"
     } else {
         "Qleisli API"
     };
-    let heading = if std.is_some() {
-        "Standard library"
+    let heading = if let Some(name) = inputs.qrate_name {
+        format!("{name} documentation")
+    } else if std.is_some() {
+        "Standard library".to_owned()
     } else {
-        "Documentation"
+        "Documentation".to_owned()
     };
     let disclaimer = if evidence.is_some() {
         STDLIB_DISCLAIMER
     } else {
         DISCLAIMER
     };
-    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{disclaimer}</p>"#);
+    let mut index = format!(
+        r#"<h1>{}</h1><p class="notice">{disclaimer}</p>"#,
+        escaped(&heading)
+    );
     if let Some(std) = std {
         write!(
             index,
@@ -150,13 +157,15 @@ pub(super) fn render(
     index.push_str(r#"<p><a href="search.html">Browse all declarations</a></p>"#);
     output.insert(
         "index.html".into(),
-        layout("index.html", brand, heading, &[], &index).into_bytes(),
+        layout("index.html", brand, &heading, &[], &index).into_bytes(),
     );
     output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec());
     output.insert(SCRIPT.into(), CLIENT.as_bytes().to_vec());
     let mut items = String::new();
+    let mut languages = BTreeSet::new();
     for module in &document.modules {
         for item in &module.items {
+            languages.insert("qli");
             let qualified = format!("{}::{}", module.name, item.name);
             let (target, declaration) = document.resolve(&qualified).unwrap_or((module, item));
             let kind = match item.declaration {
@@ -180,6 +189,9 @@ pub(super) fn render(
         }
     }
     for reference in extra {
+        if !reference.headers.is_empty() {
+            languages.insert(reference.root.language().key());
+        }
         supplemental_page(
             output,
             reference,
@@ -190,7 +202,14 @@ pub(super) fn render(
     }
     output.insert(
         "search.html".into(),
-        layout("search.html", brand, "All items", &[], &search_page(&items)).into_bytes(),
+        layout(
+            "search.html",
+            brand,
+            "All items",
+            &[],
+            &search_page(&items, &languages),
+        )
+        .into_bytes(),
     );
     let include_source = std.is_some() || inputs.html.include_source;
     for module in &document.modules {
@@ -320,20 +339,25 @@ struct HeadingIds {
 }
 
 impl HeadingIds {
-    fn allocate(&mut self, base: String, first_suffix: usize) -> String {
+    fn allocate(
+        &mut self,
+        base: String,
+        first_suffix: usize,
+        available: impl Fn(&str) -> bool,
+    ) -> String {
         let base = if base.is_empty() {
             "section".into()
         } else {
             base
         };
-        if self.used.insert(base.clone()) {
+        if available(&base) && self.used.insert(base.clone()) {
             return base;
         }
         let number = self.next_suffix.entry(base.clone()).or_insert(first_suffix);
         loop {
             let anchor = format!("{base}-{number}");
             *number += 1;
-            if self.used.insert(anchor.clone()) {
+            if available(&anchor) && self.used.insert(anchor.clone()) {
                 return anchor;
             }
         }
@@ -345,6 +369,7 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
     let mut current = HeadingIds::default();
     let mut legacy = HeadingIds::default();
     let mut aliases = BTreeMap::new();
+    let mut headings = Vec::new();
     for index in 0..events.len() {
         let Event::Start(Tag::Heading { level, .. }) = &events[index] else {
             continue;
@@ -381,8 +406,12 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
                 }
             })
             .collect();
-        let anchor = current.allocate(base, 1);
-        let previous = legacy.allocate(old_base, 2);
+        let previous = legacy.allocate(old_base, 2, |_| true);
+        headings.push((index, base, previous));
+    }
+    // Reserve each previously published fragment for its original heading.
+    for (index, base, previous) in headings {
+        let anchor = current.allocate(base, 1, |id| id == previous || !legacy.used.contains(id));
         if previous != anchor {
             aliases.insert(anchor.clone(), previous);
         }
@@ -390,8 +419,6 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
             *id = Some(anchor.into());
         }
     }
-    // The same fragment cannot identify two headings. Canonical IDs take precedence.
-    aliases.retain(|_, previous| !current.used.contains(previous));
     (title, aliases)
 }
 
@@ -740,12 +767,7 @@ fn search_entry(
     signature: &str,
     brief: &str,
 ) {
-    let label = match language {
-        "qli" => "QLI",
-        "qlt" => "QLT Draft",
-        "lean" => "Lean",
-        _ => unreachable!("known documentation language"),
-    };
+    let label = language_label(language);
     write!(
         output,
         r#"<li class="result" data-language="{language}" data-kind="{}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
@@ -760,17 +782,38 @@ fn search_entry(
     output.push_str("</li>");
 }
 
-fn search_page(items: &str) -> String {
+fn language_label(language: &str) -> &'static str {
+    match language {
+        "qli" => "QLI",
+        "qlt" => "QLT Draft",
+        "lean" => "Lean",
+        _ => unreachable!("known documentation language"),
+    }
+}
+
+fn search_page(items: &str, languages: &BTreeSet<&str>) -> String {
     let empty = if items.is_empty() {
         "<p>No declarations.</p>"
     } else {
         ""
     };
+    let mut options = String::new();
+    for language in ["qli", "qlt", "lean"]
+        .into_iter()
+        .filter(|lang| languages.contains(lang))
+    {
+        write!(
+            options,
+            r#"<option value="{language}">{}</option>"#,
+            language_label(language)
+        )
+        .unwrap();
+    }
     format!(
         r#"<h1>All items</h1>
 <form class="search-form" role="search" hidden data-enhance>
 <div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or kind"></div>
-<div><label for="language">Language</label><select id="language" name="language"><option value="">All languages</option><option value="qli">QLI</option><option value="qlt">QLT Draft</option><option value="lean">Lean</option></select></div>
+<div><label for="language">Language</label><select id="language" name="language"><option value="">All languages</option>{options}</select></div>
 <button type="submit" class="control">Search</button>
 </form>
 <p class="metadata search-status" role="status"></p>
@@ -910,8 +953,8 @@ fn resolve_relative(directory: Option<&str>, path: &str) -> Option<String> {
     Some(components.join("/"))
 }
 
-// The captured paths use file names rather than URL encoding. Decode within
-// each segment for the lookup and keep the author's URL spelling for output.
+// Decode each segment for the captured-path lookup. Rewriting a Markdown
+// destination re-encodes its final filename and preserves its prefix and suffix.
 fn decode_path_segment(part: &str) -> Option<Cow<'_, str>> {
     if !part.contains('%') {
         return Some(Cow::Borrowed(part));
