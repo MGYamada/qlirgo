@@ -305,6 +305,18 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     writeln!(output, "  Qleisli source/IR check: passed")?;
                 }
             }
+            if let Some(summary) = result.get("summary") {
+                if summary["status"] == "no_examples" {
+                    writeln!(output, "  No executable documentation examples selected.")?;
+                } else if let (Some(matched), Some(selected)) =
+                    (summary["matched"].as_u64(), summary["selected"].as_u64())
+                {
+                    writeln!(
+                        output,
+                        "  Documentation examples matched: {matched}/{selected}"
+                    )?;
+                }
+            }
             if let Some(path) = result.get("artifact_path").and_then(Value::as_str) {
                 writeln!(output, "  artifacts: {path}")?;
             }

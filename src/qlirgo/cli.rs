@@ -8,9 +8,9 @@ use crate::qlifmt_engine::{FormatStyle, style_argument};
 use crate::qlinties_engine::policy::ScopeReporting;
 use crate::report::{Diagnostic, path_argument};
 
-use super::request::{QrateOperation, Request, SourceSelection};
+use super::request::{DocumentTestSelection, QrateOperation, Request, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -32,6 +32,7 @@ struct Options {
     doc_format: Option<OutputFormat>,
     include_source: bool,
     include_proofs: bool,
+    doc_test: bool,
 }
 
 fn usage(message: impl Into<String>) -> Diagnostic {
@@ -127,6 +128,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             if std::mem::replace(&mut options.include_source, true) {
                 return Err(usage("--include-source may only be supplied once."));
             }
+        } else if arg == "--test" {
+            if std::mem::replace(&mut options.doc_test, true) {
+                return Err(usage("--test may only be supplied once."));
+            }
         } else if arg == "--include-proofs" {
             if std::mem::replace(&mut options.include_proofs, true) {
                 return Err(usage("--include-proofs may only be supplied once."));
@@ -163,7 +168,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(diagnostic);
             }
             options.command = arg.into();
-        } else if ["lint", "fmt"].contains(&options.command.as_str())
+        } else if ["lint", "fmt", "doc"].contains(&options.command.as_str())
             && options.source.is_none()
             && !arg.is_empty()
         {
@@ -176,9 +181,12 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         return Err(usage("A command is required. Use qlirgo --help."));
     }
     if options.source.is_some() && options.manifest.is_some() {
-        return Err(usage(
-            "A standalone source root cannot be combined with --manifest-path; select either a source root or a qrate manifest.",
-        ));
+        let message = if options.command == "doc" {
+            "A standalone Markdown file cannot be combined with --manifest-path."
+        } else {
+            "A standalone source root cannot be combined with --manifest-path; select either a source root or a qrate manifest."
+        };
+        return Err(usage(message));
     }
     if options.command != "lint"
         && (options.qlinties.is_some()
@@ -209,12 +217,37 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     if options.backup && options.check {
         return Err(usage("--backup cannot be combined with --check."));
     }
+    if options.command == "doc" {
+        if options.source.is_some() && !options.doc_test {
+            return Err(usage("qlirgo doc accepts a Markdown path with --test."));
+        }
+        if options.doc_test
+            && options
+                .source
+                .as_ref()
+                .is_some_and(|path| !path.extension().is_some_and(|extension| extension == "md"))
+        {
+            return Err(usage("qlirgo doc --test expects a .md file."));
+        }
+        if options.doc_test
+            && (options.qlidoc.is_some()
+                || options.document_private_items
+                || options.doc_format.is_some()
+                || options.include_source
+                || options.include_proofs)
+        {
+            return Err(usage(
+                "--test cannot be combined with documentation rendering options.",
+            ));
+        }
+    }
     if options.command != "doc"
         && (options.qlidoc.is_some()
             || options.document_private_items
             || options.doc_format.is_some()
             || options.include_source
-            || options.include_proofs)
+            || options.include_proofs
+            || options.doc_test)
     {
         return Err(usage("Documentation options apply only to doc."));
     }
@@ -261,6 +294,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             check: options.check,
             backup: options.backup,
         },
+        "doc" if options.doc_test => Request::DocumentTest(match input {
+            SourceSelection::Standalone(path) => DocumentTestSelection::File(path),
+            SourceSelection::Qrate { manifest } => DocumentTestSelection::Qrate { manifest },
+        }),
         "doc" => Request::Document {
             manifest: options.manifest,
             executable: options.qlidoc,

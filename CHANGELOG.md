@@ -2,6 +2,9 @@
 
 ## qlirgo 0.2.9 — Unreleased
 
+- Render standalone Markdown and include guides from the qrate's documentation root in the HTML reference.
+- Execute explicitly annotated Markdown examples with `qlirgo doc --test`. Select a named function and compare its simulated bit outcome or distribution with the declared expectation.
+
 - Link checked example programs, simulator observations, and a replayed Lean theorem from the bundled stdlib reference in Markdown and HTML.
 - Add typo-tolerant declaration search, item-kind matching, and direct links from reexport search results to their declarations.
 - Index QLT drafts from both declared roots in managed HTML and correct Lean declaration extraction around proof quotations, sections, and inline bindings.

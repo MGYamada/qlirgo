@@ -10,7 +10,7 @@ by this crate share a version.
 - `qlirgo` checks qrates and records checked inputs.
 - `qlinties` checks Qleisli sources and reports advisory lints.
 - `qlifmt` formats Qleisli sources.
-- `qlidoc` generates Markdown and searchable HTML from Qleisli sources.
+- `qlidoc` generates Markdown and searchable HTML from Qleisli sources and can render a standalone `.md` file as HTML.
 
 ## Install with Cargo
 

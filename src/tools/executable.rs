@@ -9,7 +9,7 @@ use crate::report::Diagnostic;
 
 const EXECUTABLE_BYTES: u64 = 256 << 20;
 
-pub(super) struct SelectedExecutable {
+pub(crate) struct SelectedExecutable {
     digest: String,
     path: PathBuf,
     #[cfg(unix)]
@@ -23,7 +23,7 @@ pub(super) struct SelectedExecutable {
 }
 
 impl SelectedExecutable {
-    pub(super) fn capture(path: &Path) -> Result<Self, Diagnostic> {
+    pub(crate) fn capture(path: &Path) -> Result<Self, Diagnostic> {
         #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
         {
             use std::fs::OpenOptions;
@@ -192,16 +192,20 @@ impl SelectedExecutable {
         }
     }
 
-    pub(super) fn digest(&self) -> &str {
+    pub(crate) fn digest(&self) -> &str {
         &self.digest
     }
 
     pub(super) fn command(&self) -> Result<Command, Diagnostic> {
-        self.verify()?;
-        Ok(Command::new(&self.path))
+        Ok(Command::new(self.launch_path()?))
     }
 
-    pub(super) fn verify(&self) -> Result<(), Diagnostic> {
+    pub(crate) fn launch_path(&self) -> Result<&Path, Diagnostic> {
+        self.verify()?;
+        Ok(&self.path)
+    }
+
+    pub(crate) fn verify(&self) -> Result<(), Diagnostic> {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             use rustix::fs::{SealFlags, fcntl_get_seals};

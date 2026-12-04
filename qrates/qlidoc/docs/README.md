@@ -6,7 +6,7 @@ engine, CLI and Rust tests are qrate inputs. Cargo configuration lives in the
 independent Rust workspace.
 
 ```text
-qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]
+qlidoc <file.qli|file.md|source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]
 ```
 
 The default output is
@@ -19,6 +19,17 @@ Selecting HTML or both uses the documentation input identity in the directory
 path and adds `-html` or `-both` to the leaf name. Output is published
 atomically without replacement. Identical directories are reused. Conflicting
 contents, extra entries, symlinks, and special files cause an error.
+
+Render a standalone Markdown file as HTML with `qlidoc README.md`. Open the
+generated index or `guides/README.html` in the output directory. Managed
+`qlirgo doc --output-format=html` also renders Markdown under the qrate's
+`[docs].root`, including when the source root is empty. The HTML index links
+to the guides and API modules.
+
+Use `qlirgo doc --test README.md` for explicit executable examples from a
+single file or `qlirgo doc --test` for a qrate's documentation. See the
+[executable example format](../../../docs/specification.md#executable-markdown-examples).
+These commands compare actual simulator outcomes with the declared result.
 
 Generate both formats for the Qleisli 0.3.0 standard library embedded in the
 executable. Without `--output`, the default directory name gains a `stdlib-`
@@ -95,7 +106,7 @@ index are resolved from the module page.
 
 Documentation generation performs syntax extraction. The stdlib pages can
 also display checks and runs recorded separately by the developer verifier.
-Author-written qrate documentation remains a separate input.
+The HTML renderer treats handwritten Markdown as a separate input role.
 
 ## Standard library verification records
 
@@ -123,8 +134,9 @@ selection, source links, and direct declaration links.
 See [Rustdoc search](https://doc.rust-lang.org/rustdoc/read-documentation/search.html).
 
 Rustdoc can compile and run selected Rust code blocks as documentation tests.
-qlidoc displays independently recorded ordinary checks and simulator
-observations for the two bundled examples. Lean replay provides the named
+qlirgo's explicit documentation test mode checks and runs annotated examples
+with declared outcomes. qlidoc also displays independent verification records
+for the two bundled examples. Lean replay provides the named
 theorem record. QLT draft headers remain reference entries.
 See [Rustdoc documentation tests](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
 

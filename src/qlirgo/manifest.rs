@@ -102,7 +102,15 @@ impl CapturedQrate {
         )
     }
 
+    pub(super) fn documentation_markdown(&self) -> Files {
+        self.files_in_root(&self.manifest.docs.root, "md")
+    }
+
     fn qlt_files(&self, root: &str) -> Files {
+        self.files_in_root(root, "qlt")
+    }
+
+    fn files_in_root(&self, root: &str, extension: &str) -> Files {
         let prefix = format!("{root}/");
         self.files
             .iter()
@@ -110,7 +118,7 @@ impl CapturedQrate {
                 let relative = label.strip_prefix(&prefix)?;
                 (Path::new(relative)
                     .extension()
-                    .is_some_and(|extension| extension == "qlt"))
+                    .is_some_and(|value| value == extension))
                 .then(|| (relative.to_owned(), bytes.clone()))
             })
             .collect()

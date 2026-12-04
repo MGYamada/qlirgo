@@ -164,6 +164,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             let report = plan.apply(original_root, *backup, || orchestrator.verify())?;
             Ok(subject.bind_report(report, orchestrator.to_value()))
         }
+        Request::DocumentTest(selection) => super::doctest::execute(selection),
         Request::Document {
             manifest,
             executable,
@@ -175,10 +176,11 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             let qrate = manifest::capture_document(manifest.as_deref(), *include_proofs)?;
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
             let format = output_format.unwrap_or_default();
-            let (source_qlt, tests_qlt) = if format == OutputFormat::Markdown {
-                (Files::new(), Files::new())
+            let (source_qlt, tests_qlt, markdown) = if format == OutputFormat::Markdown {
+                (Files::new(), Files::new(), Files::new())
             } else {
-                qrate.documentation_tests()
+                let (source, tests) = qrate.documentation_tests();
+                (source, tests, qrate.documentation_markdown())
             };
             let reference = ReferenceInputs {
                 html: HtmlInputs {
@@ -187,6 +189,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                     include_source: *include_source,
                 },
                 qrate_tests: &tests_qlt,
+                markdown: &markdown,
             };
             let address = if format == OutputFormat::Markdown {
                 qrate.input_id().to_owned()

@@ -93,7 +93,9 @@ Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh
 qlidoc --stdlib --output-format=both --output=stdlib-api
+qlidoc README.md
 qlirgo doc --output-format=html
+qlirgo doc --test
 ```
 
 - [qlidoc commands and output](qrates/qlidoc/docs/README.md)

@@ -17,15 +17,15 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::report::{Diagnostic, Report, ToolIdentity, path_argument, tool_info};
 use support::snapshot::{Files, FrozenSources, InputDirectory, digest_files, portable_relative};
-use support::source::{SourcePath, capture_source, syntax_step};
+use support::source::{SourcePath, capture_markdown, capture_source, syntax_step};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
 const HELP: &str = "\
-qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]\n\
+qlidoc <file.qli|file.md|source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]\n\
 qlidoc --help\n\
 qlidoc --version\n\
---output and --proofs also accept space-separated paths.\n\
+--output and --proofs also accept space-separated paths. A .md file generates HTML.\n\
 If the default output is inside the source root, use --output=PATH to write outside that root.\n\
 --stdlib selects the standard library embedded in the linked Qleisli release. Markdown is the default.
 \
@@ -47,7 +47,17 @@ fn usage_error(message: impl Into<String>) -> Diagnostic {
 
 enum Input {
     Path(PathBuf),
+    Markdown(PathBuf),
     Stdlib,
+}
+
+impl Input {
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Path(path) | Self::Markdown(path) => Some(path),
+            Self::Stdlib => None,
+        }
+    }
 }
 
 struct Options {
@@ -58,6 +68,7 @@ struct Options {
     include_source: bool,
     proofs: Option<PathBuf>,
     qrate_tests: Option<PathBuf>,
+    qrate_docs: Option<PathBuf>,
 }
 
 /// Extra HTML inputs and explicit source-listing selection.
@@ -73,6 +84,7 @@ impl HtmlInputs<'_> {
         ReferenceInputs {
             html: *self,
             qrate_tests: &Files::new(),
+            markdown: &Files::new(),
         }
         .identity(source_id, include_private, format)
     }
@@ -81,6 +93,7 @@ impl HtmlInputs<'_> {
 pub(crate) struct ReferenceInputs<'a> {
     pub html: HtmlInputs<'a>,
     pub qrate_tests: &'a Files,
+    pub markdown: &'a Files,
 }
 
 impl ReferenceInputs<'_> {
@@ -128,6 +141,12 @@ impl ReferenceInputs<'_> {
                 digest_files("qlidoc.qlt.v1", self.qrate_tests).into_bytes(),
             );
         }
+        if !self.markdown.is_empty() {
+            roles.insert(
+                "markdown".into(),
+                digest_files("qlidoc.markdown.v1", self.markdown).into_bytes(),
+            );
+        }
         if let Some(proofs) = self.html.proofs {
             roles.insert(
                 "lean".into(),
@@ -170,6 +189,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     let mut include_source = false;
     let mut proofs = None;
     let mut qrate_tests = None;
+    let mut qrate_docs = None;
     let mut json_mode = false;
     let mut remaining = args.iter();
     while let Some(arg) = remaining.next() {
@@ -234,6 +254,15 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
             }
             qrate_tests =
                 Some(path_argument("--qrate-tests", arg, &mut remaining).map_err(usage_error)?);
+        } else if let Some(arg) = arg
+            .to_str()
+            .filter(|arg| *arg == "--qrate-docs" || arg.starts_with("--qrate-docs="))
+        {
+            if qrate_docs.is_some() {
+                return Err(usage_error("--qrate-docs may only be specified once."));
+            }
+            qrate_docs =
+                Some(path_argument("--qrate-docs", arg, &mut remaining).map_err(usage_error)?);
         } else if arg == "--output"
             || arg
                 .to_str()
@@ -255,10 +284,33 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
         } else if input.is_some() {
             return Err(usage_error("Select --stdlib or one source file or root."));
         } else {
-            input = Some(Input::Path(PathBuf::from(arg)));
+            let path = PathBuf::from(arg);
+            input = Some(
+                if path.extension().is_some_and(|extension| extension == "md") && !path.is_dir() {
+                    Input::Markdown(path)
+                } else {
+                    Input::Path(path)
+                },
+            );
         }
     }
     let input = input.ok_or_else(|| usage_error("Select --stdlib or one source file or root."))?;
+    if matches!(input, Input::Markdown(_)) {
+        if output_format.is_some_and(|format| format != OutputFormat::Html) {
+            return Err(usage_error("Markdown file inputs require HTML output."));
+        }
+        if include_private
+            || include_source
+            || proofs.is_some()
+            || qrate_tests.is_some()
+            || qrate_docs.is_some()
+        {
+            return Err(usage_error(
+                "Source and qrate reference options require a QLI input.",
+            ));
+        }
+        output_format = Some(OutputFormat::Html);
+    }
     if output_format.unwrap_or_default() == OutputFormat::Markdown
         && (include_source || proofs.is_some())
     {
@@ -277,6 +329,14 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
             "--qrate-tests requires HTML output for a path input.",
         ));
     }
+    if qrate_docs.is_some()
+        && (!matches!(input, Input::Path(_))
+            || output_format.unwrap_or_default() == OutputFormat::Markdown)
+    {
+        return Err(usage_error(
+            "--qrate-docs requires HTML output for a QLI input.",
+        ));
+    }
     Ok(Options {
         input,
         output,
@@ -285,6 +345,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
         include_source,
         proofs,
         qrate_tests,
+        qrate_docs,
     })
 }
 
@@ -319,6 +380,9 @@ fn run_with_verifier(
         Input::Path(path) => {
             capture_document_sources(path, output_format).map(|(sources, qlt)| (sources, qlt, None))
         }
+        Input::Markdown(_) => {
+            FrozenSources::from_files(Files::new()).map(|sources| (sources, Files::new(), None))
+        }
         Input::Stdlib => capture_stdlib().map(|(sources, std)| (sources, Files::new(), Some(std))),
     };
     let (sources, qlt, std) = match captured {
@@ -326,16 +390,27 @@ fn run_with_verifier(
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
     let captured_supplemental = (|| {
-        if let (Some(tests), Some(proofs)) = (&opts.qrate_tests, &opts.proofs) {
-            reject_input_overlap(tests, proofs)?;
+        let roots = [&opts.proofs, &opts.qrate_tests, &opts.qrate_docs];
+        for (index, left) in roots.iter().enumerate() {
+            if let Some(left) = left {
+                for right in roots[index + 1..].iter().filter_map(|path| path.as_deref()) {
+                    reject_input_overlap(left, right)?;
+                }
+            }
         }
+        let markdown = match &opts.input {
+            Input::Markdown(path) => capture_markdown(path)?,
+            _ => capture_reference_root(&opts.input, opts.qrate_docs.as_deref(), "md")?
+                .unwrap_or_default(),
+        };
         Ok((
             capture_reference_root(&opts.input, opts.proofs.as_deref(), "lean")?,
             capture_reference_root(&opts.input, opts.qrate_tests.as_deref(), "qlt")?
                 .unwrap_or_default(),
+            markdown,
         ))
     })();
-    let (proofs, qrate_tests) = match captured_supplemental {
+    let (proofs, qrate_tests, markdown) = match captured_supplemental {
         Ok(inputs) => inputs,
         Err(error) => return Report::fail(FORMAT, "doc", error, 1),
     };
@@ -347,6 +422,7 @@ fn run_with_verifier(
     let reference = ReferenceInputs {
         html,
         qrate_tests: &qrate_tests,
+        markdown: &markdown,
     };
     let documentation_id = (output_format != OutputFormat::Markdown).then(|| {
         reference.identity_with_std(
@@ -426,14 +502,18 @@ fn run_with_verifier(
             })
             .collect::<Vec<_>>()
     );
-    if let Input::Path(path) = &opts.input {
+    if let Some(path) = opts.input.path() {
         if let Err(error) = reject_input_overlap(path, &output) {
             return bound_failure(error, result);
         }
     }
-    for path in [opts.proofs.as_deref(), opts.qrate_tests.as_deref()]
-        .into_iter()
-        .flatten()
+    for path in [
+        opts.proofs.as_deref(),
+        opts.qrate_tests.as_deref(),
+        opts.qrate_docs.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
     {
         if let Err(error) = reject_input_overlap(path, &output) {
             return bound_failure(error, result);
@@ -454,7 +534,7 @@ fn capture_reference_root(
     extension: &str,
 ) -> Result<Option<Files>, Diagnostic> {
     path.map(|path| {
-        if let Input::Path(source) = input {
+        if let Some(source) = input.path() {
             reject_input_overlap(source, path)?;
         }
         InputDirectory::open(path)?.collect(Some(extension))
@@ -542,6 +622,7 @@ pub fn render_reference(
     ReferenceInputs {
         html: *html,
         qrate_tests: &Files::new(),
+        markdown: &Files::new(),
     }
     .render(files, include_private, format)
 }

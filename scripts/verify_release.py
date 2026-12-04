@@ -549,6 +549,33 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 "Missing quantum syntax highlighting in the bundled source")
 
 
+def verify_markdown_documentation(binaries, tools, environment, render_environment):
+    with tempfile.TemporaryDirectory(prefix="qlirgo-release-guide-") as directory:
+        root = Path(directory).resolve()
+        document = root / "README.md"
+        document.write_text(
+            '# Release guide\n\n'
+            '<!-- qlirgo-example {"id":"zero","edition":"2026","expect":"run",'
+            '"files":["example.qli"],"entry":"example::emit_bit","bits":"0"} -->\n'
+            '```qli\npub observe fn emit_bit() -> Bit { measure_z(init0()) }\n```\n',
+            encoding="utf-8",
+        )
+        output = root / "html"
+        rendered = invoke(binaries["qlidoc"], [str(document), "--output=" + str(output)],
+                          render_environment, "qlidoc")["result"]
+        require(rendered["tool"] == tools["qlidoc"] and rendered["source_count"] == 0
+                and rendered["qleisli_check"] == {"status": "not_run", "reason": "no_sources"}
+                and b"Release guide" in (output / "guides/README.html").read_bytes(),
+                "Standalone Markdown must generate HTML without source checking")
+        report = invoke(binaries["qlirgo"], ["doc", "--test", str(document)], environment, "qlirgo")
+        result = report["result"]
+        require(report["command"] == "doc-test" and result["tool"] == tools["qlirgo"]
+                and result["document_id"] == input_id("qlirgo.doctest.markdown.v1", {"README.md": document.read_bytes()})
+                and result["summary"] == {"status": "passed", "selected": 1, "matched": 1}
+                and result["examples"][0]["observed"] == {"0": 1.0},
+                "Installed qlirgo did not verify the named Markdown example")
+
+
 def verify_empty_test(binary, manifest, environment, native_marker):
     report = invoke(binary, ["test", "--manifest-path", str(manifest)], environment, "qlirgo", expected_exit=1)
     require(report["diagnostics"][0]["id"] == "backend_unavailable", "Empty qrate enabled QLT")
@@ -656,6 +683,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         verify_editor_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_formatter_config(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_std_documentation(binaries["qlidoc"], explanation_environment, tools["qlidoc"], std, qleisli_source_root)
+        verify_markdown_documentation(binaries, tools, environment, explanation_environment)
         require(not any(marker.exists() for marker in markers.values()), "Formatting or documentation invoked Cargo or Rustdoc")
 
         with tempfile.TemporaryDirectory(prefix="qlirgo-release-empty-") as directory:

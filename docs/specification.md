@@ -168,7 +168,8 @@ selected document bytes, example files, staged manifest where used, expectation,
 actual result, used executables, and selected native checker for ordinary
 checking. The output path must be new.
 The report records `execution = "unavailable"`. Neither ordinary documentation
-generation nor the example verifier runs the examples or QLT.
+generation nor the example verifier runs the examples or QLT. Runnable
+`"expect":"run"` annotations belong to the explicit executable-example mode.
 
 ### Scoped reviews
 
@@ -187,6 +188,79 @@ actually occurred. Validation checks structure and subject binding. Repository
 review identity assurance is supplied by the recorded reference, and records
 confer no compiler, proof, or implementation-security authority. Reviews are
 optional for developer verification and never a condition of qrate commands.
+
+## Executable Markdown examples
+
+Use `qlirgo doc --test README.md` to execute examples from one explicit
+Markdown file. Use `qlirgo doc --test [--manifest-path=PATH]` to select
+Markdown files under the qrate's `[docs].root`. The file form is standalone
+and uses the example's own source modules and bundled std. The managed form
+also supplies the captured `.qli` modules under `[source].root` with their
+original module names, normal visibility and captured manifest configuration.
+The two input forms are mutually exclusive. `--test` has no rendering options.
+
+The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
+to run. Each runnable example begins with a one-line
+`<!-- qlirgo-example {…} -->` annotation with `"expect":"run"`. Other
+documentation expectation kinds are handled by the development verifier.
+A runnable example declares:
+
+- `id`, a unique lowercase identifier within the document with optional
+  hyphens between alphanumeric segments.
+- `edition`, explicitly `"2026"`.
+- `files`, a nonempty list of distinct canonical `.qli` paths made of
+  Qleisli module identifiers. Each path has one following fenced `qli` block.
+  The blocks supply the files in the declared order. An example cannot shadow
+  a captured local module.
+- `entry`, the qualified name of a public function declared in one of the
+  example files. The function takes no arguments or static parameters and
+  returns a closed classical value. Its selection is independent of
+  `main::main`.
+- Exactly one expectation. Use `bits` for one deterministic outcome, or
+  `probabilities` for an object such as `{"00":0.5,"11":0.5}`.
+
+For example, this standalone Markdown fragment expects bit `0`.
+
+````markdown
+<!-- qlirgo-example {"id":"measure-zero","edition":"2026","expect":"run","files":["example.qli"],"entry":"example::emit_bit","bits":"0"} -->
+```qli
+pub observe fn emit_bit() -> Bit { measure_z(init0()) }
+```
+````
+
+qlirgo prepares the combined source collection under the linked Qleisli 0.3.0
+named-entry profile and obtains native acceptance for the selected function
+and its dependencies before simulation. The report observes this acceptance
+separately from execution and the comparison. It binds the Markdown, actual
+source bytes and configuration used, the bundled library, and the running
+tool and captured native checker identities. These are execution observations.
+Rendering documentation and invoking the QLT command remain separate operations.
+
+Outcomes list classical bits in the order returned by the simulator. An empty
+bit string represents a result with zero bits. Distributions require unique
+keys of the same width, strictly positive finite probabilities, total
+probability within `1e-9` of 1, and exactly the expected outcomes. Probability
+differences up to `1e-9` are accepted. Deterministic comparisons require the
+declared bit string as the sole outcome. Actual endpoint roundoff up to
+2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. The comparison uses
+the distribution directly.
+
+The implementation accepts up to 64 runnable examples per invocation, up to
+256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
+64 modules including bundled modules, 64 KiB per module, and 1 MiB for the
+combined source and manifest inputs including bundled sources. Simulation
+uses 16 qubits, 256 ensemble components, 1,048,576 amplitude cells and
+1,000,000 execution steps as separate ceilings.
+
+JSON reports use the `qlirgo.result` version 2 envelope, with command
+`doc-test` and an independently versioned `doctest_version` of 1 in the
+result. Each selected example reports its document and line, entry,
+expectation, combined source identity when captured, and the statuses of
+verification, execution and comparison. A completed simulation reports the
+observed distribution even when it mismatches. Invalid annotations,
+compilation and checker failures, simulation failures and mismatches exit
+with status 1. An invocation with no runnable examples succeeds and reports
+`no_examples` without selecting a checker.
 
 ## Result schemas
 
@@ -648,12 +722,12 @@ These options are available on standalone `qlifmt`. Managed
 qlidoc calls the linked Qleisli `parse_documented_module` and uses the same
 syntax inventory for Markdown and HTML. It renders module docs, public
 declaration signatures, reexports, and attached doc comments.
-`--document-private-items` includes nonpublic declarations. Handwritten qrate
-documentation remains a separate input. Users can document syntactically valid
+`--document-private-items` includes nonpublic declarations. Handwritten Markdown
+has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
 format leaves example execution and Qleisli verification unrun.
 
-Markdown remains the default. Select `--output-format=html` or
+Markdown remains the default for Qleisli source inputs. Select `--output-format=html` or
 `--output-format=both` using either equality or space-separated syntax. Each
 format writes an index and `modules/<relative-source-path-without-.qli>` pages
 with the corresponding `.md` or `.html` extension. HTML also writes
@@ -680,6 +754,16 @@ output bytes for the same sources and visibility. The output leaf is `public`
 for public declarations or `all` when private declarations are requested. HTML
 adds the suffix `-html` and dual output adds `-both`. Bundled std output prefixes
 the leaf with `stdlib-`.
+
+`qlidoc README.md` selects a single Markdown file and generates HTML. Open
+`index.html` or the generated page under `guides/`. Managed HTML and dual
+output render the captured `.md` files under the manifest's `[docs].root` as
+`guides/<relative-path-without-.md>.html`, with links from the index. Links to
+other included guides keep queries and fragments and use the corresponding
+HTML extension. Guide headings have anchors derived from their text. Markdown
+inputs can produce a document with zero Qleisli source files. Their HTML
+identity binds the captured relative paths and bytes. Module-only Markdown
+output retains its existing inventory.
 
 HTML indexes QLT draft declarations under the selected source root with
 reference pages under `tests/`. Managed documentation also indexes QLT under

@@ -35,6 +35,8 @@ def annotation(line, document, number):
     data = json.loads(line[len(MARKER) + 1:-4], object_pairs_hook=unique_object)
     require(isinstance(data, dict), f"Expected an example object at {location}")
     expectation = data.get("expect")
+    if expectation == "run":
+        return data
     require(isinstance(expectation, str) and expectation in EXPECTATIONS, f"Unsupported expectation at {location}")
     keys = {"id", "edition", "expect", "files"}
     if expectation == "reject":
@@ -80,6 +82,9 @@ def examples_from(document, content):
         if not line.lstrip().startswith(MARKER):
             continue
         data = annotation(line, document, start + 1)
+        if data["expect"] == "run":
+            # This expectation belongs to qlirgo doc --test.
+            continue
         files = []
         for label in data["files"]:
             while cursor < len(lines) and not lines[cursor].strip():
