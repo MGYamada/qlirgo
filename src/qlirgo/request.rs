@@ -27,6 +27,11 @@ impl QrateOperation {
     }
 }
 
+pub(super) enum DocumentTestSelection {
+    File(PathBuf),
+    Qrate { manifest: Option<PathBuf> },
+}
+
 pub(super) enum Request {
     Help,
     Version,
@@ -50,6 +55,7 @@ pub(super) enum Request {
         check: bool,
         backup: bool,
     },
+    DocumentTest(DocumentTestSelection),
     Document {
         manifest: Option<PathBuf>,
         executable: Option<PathBuf>,
@@ -69,6 +75,7 @@ impl Request {
             Self::Lint { .. } => "lint",
             Self::Format { .. } => "fmt",
             Self::Document { .. } => "doc",
+            Self::DocumentTest(_) => "doc-test",
         }
     }
 }

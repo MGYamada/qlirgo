@@ -16,6 +16,7 @@ mod response;
 mod selection;
 
 pub(crate) use document::prepare as prepare_document;
+pub(crate) use executable::SelectedExecutable;
 pub(crate) use format::{FormatterInvocation, prepare as prepare_format};
 
 struct Invocation<'a> {

@@ -75,6 +75,7 @@ jobs:
             --document=README.crates.md --document=docs/adoption-plan.md \
             --bin-dir="$release_source_dir/target/release" --output="$RUNNER_TEMP/documentation-examples.json"
           python3 scripts/test_doc_examples.py --bin-dir="$release_source_dir/target/release"
+          python3 scripts/test_stdlib_evidence.py
       - name: Retain documentation example observations
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

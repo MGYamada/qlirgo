@@ -20,12 +20,13 @@ use super::adapter;
 use super::policy::{CapturedPolicy, Policy, ScopeReporting};
 use super::rules::{
     self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_COMPLEMENT, BIT_IDENTITY, BIT_XOR_ONE,
-    DOUBLE_INVERSE, DOUBLE_NEGATION, EMPTY_STATIC_FOLD, EQ_OP, IF_NOT_ELSE, IF_REPEATED_CONDITION,
-    IF_SAME_THEN_ELSE, LET_AND_RETURN, LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE,
-    LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION, LITERAL_MATCH_SCRUTINEE,
-    LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION, MATCH_SAME_ARMS, NEEDLESS_BOOL,
-    REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_REPEAT_ZERO, REDUNDANT_STATIC_ARITHMETIC,
-    REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER,
+    COHERENT_SAME_ARMS, DOUBLE_INVERSE, DOUBLE_NEGATION, EMPTY_STATIC_FOLD, EQ_OP,
+    IF_KNOWN_BIT_BRANCH, IF_NOT_ELSE, IF_REPEATED_CONDITION, IF_SAME_THEN_ELSE, LET_AND_RETURN,
+    LET_UNDERSCORE_UNTYPED, LET_UNIT_VALUE, LITERAL_BIT_EXPRESSION, LITERAL_IF_CONDITION,
+    LITERAL_MATCH_SCRUTINEE, LITERAL_STATIC_ARITHMETIC, LITERAL_STATIC_IF_CONDITION,
+    MATCH_SAME_ARMS, NEEDLESS_BOOL, REDUNDANT_LOCALS, REDUNDANT_REPEAT_ONE, REDUNDANT_REPEAT_ZERO,
+    REDUNDANT_STATIC_ARITHMETIC, REDUNDANT_STATIC_COMPARISON, Rule, SINGLE_ARM_MATCH,
+    STATIC_MULTIPLY_ZERO, STATIC_SELF_SUBTRACTION, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,
 };
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
@@ -607,8 +608,8 @@ fn same_simple_result(left: &ExprKind, right: &ExprKind) -> bool {
     SimpleResult::runtime(left).is_some_and(|left| Some(left) == SimpleResult::runtime(right))
 }
 
-fn has_commutative_identity<T: Eq>(operands: [Option<T>; 2], identity: T) -> bool {
-    matches!(operands, [Some(value), None] | [None, Some(value)] if value == identity)
+fn single_literal_is(operands: [Option<i128>; 2], expected: i128) -> bool {
+    matches!(operands, [Some(value), None] | [None, Some(value)] if value == expected)
 }
 
 fn literal_static_arithmetic(natural: &Natural, left: i128, right: i128) -> Option<Finding> {
@@ -645,6 +646,26 @@ fn repeated_bit_condition(outer: &Ident, branch: &Block, established: bool) -> O
         } else {
             "The enclosing branch already establishes this Bit as 0."
         },
+    ))
+}
+
+fn coherent_same_arms<'a>(
+    span: Span,
+    arms: impl Iterator<Item = &'a CoherentArm>,
+) -> Option<Finding> {
+    let mut names = arms.map(|arm| match &arm.operation()?.kind {
+        StaticOpKind::Name(name) => Some(name.text.as_str()),
+        _ => None,
+    });
+    let first = names.next()??;
+    let second = names.next()?;
+    if second != Some(first) || !names.all(|name| name == Some(first)) {
+        return None;
+    }
+    Some(Finding::new(
+        &COHERENT_SAME_ARMS,
+        span,
+        "Every coherent arm names the same operation.",
     ))
 }
 
@@ -953,31 +974,60 @@ impl<'a> Visitor<'a> {
                 }
             }
             NatKind::Add(left, right) | NatKind::Sub(left, right) | NatKind::Mul(left, right) => {
-                let literal = |operand: &Natural| match operand.kind {
-                    NatKind::Number(value) => Some(value),
-                    _ => None,
-                };
-                let operands = [literal(left), literal(right)];
-                let redundant = match natural.kind {
-                    NatKind::Add(..) => has_commutative_identity(operands, 0),
-                    NatKind::Sub(..) => matches!(operands, [None, Some(0)]),
-                    NatKind::Mul(..) => has_commutative_identity(operands, 1),
-                    _ => false,
-                };
-                if redundant {
-                    self.findings.push(Finding::new(
-                        &REDUNDANT_STATIC_ARITHMETIC,
-                        natural.span,
-                        "This static natural operation combines an expression with its identity literal.",
-                    ));
-                } else if let [Some(left), Some(right)] = operands {
-                    self.findings
-                        .extend(literal_static_arithmetic(natural, left, right));
-                }
+                let finding = self.static_arithmetic(natural, left, right);
+                self.findings.extend(finding);
                 self.natural(left);
                 self.natural(right);
             }
         }
+    }
+
+    fn static_arithmetic(
+        &self,
+        natural: &Natural,
+        left: &Natural,
+        right: &Natural,
+    ) -> Option<Finding> {
+        let literal = |operand: &Natural| match operand.kind {
+            NatKind::Number(value) => Some(value),
+            _ => None,
+        };
+        let operands = [literal(left), literal(right)];
+        if let [Some(left), Some(right)] = operands {
+            return literal_static_arithmetic(natural, left, right);
+        }
+        let identity = match natural.kind {
+            NatKind::Add(..) => single_literal_is(operands, 0),
+            NatKind::Sub(..) => matches!(operands, [None, Some(0)]),
+            NatKind::Mul(..) => single_literal_is(operands, 1),
+            _ => false,
+        };
+        let (rule, message) = if identity {
+            (
+                &REDUNDANT_STATIC_ARITHMETIC,
+                "This static natural operation combines an expression with its identity literal.",
+            )
+        } else if matches!(natural.kind, NatKind::Mul(..)) && single_literal_is(operands, 0) {
+            (
+                &STATIC_MULTIPLY_ZERO,
+                "This static multiplication produces zero when the other operand evaluates successfully.",
+            )
+        } else if matches!(natural.kind, NatKind::Sub(..))
+            && matches!((&left.kind, &right.kind), (NatKind::Name(left), NatKind::Name(right))
+                if self.same_static_name(left, right))
+        {
+            (
+                &STATIC_SELF_SUBTRACTION,
+                "Subtracting this static natural from itself produces zero.",
+            )
+        } else {
+            return None;
+        };
+        Some(Finding::new(rule, natural.span, message))
+    }
+
+    fn same_static_name(&self, left: &str, right: &str) -> bool {
+        left == right && self.active_binders.get(left) == Some(&BindingKind::Static)
     }
 
     fn predicate(&mut self, predicate: &'a Predicate) {
@@ -993,17 +1043,12 @@ impl<'a> Visitor<'a> {
                 "The literal comparison selects the first static branch.",
                 "The literal comparison selects the second static branch.",
             ),
-            (NatKind::Name(left), NatKind::Name(right))
-                if left == right
-                    && self.active_binders.get(left.as_str()) == Some(&BindingKind::Static) =>
-            {
-                (
-                    Ordering::Equal,
-                    &REDUNDANT_STATIC_COMPARISON,
-                    "Comparing this static natural name with itself selects the first branch.",
-                    "Comparing this static natural name with itself selects the second branch.",
-                )
-            }
+            (NatKind::Name(left), NatKind::Name(right)) if self.same_static_name(left, right) => (
+                Ordering::Equal,
+                &REDUNDANT_STATIC_COMPARISON,
+                "Comparing this static natural name with itself selects the first branch.",
+                "Comparing this static natural name with itself selects the second branch.",
+            ),
             _ => return None,
         };
         let selects_first = match predicate.comparison {
@@ -1414,6 +1459,10 @@ impl<'a> Visitor<'a> {
                 self.expr(input);
             }
             ExprKind::QuantumMatch(selection) => {
+                self.findings.extend(coherent_same_arms(
+                    expression.span,
+                    selection.arms.iter().map(|arm| &arm.body),
+                ));
                 self.expr(&selection.selector);
                 self.expr(&selection.target);
                 for arm in &selection.arms {
@@ -1429,6 +1478,8 @@ impl<'a> Visitor<'a> {
                 zero,
                 one,
             } => {
+                self.findings
+                    .extend(coherent_same_arms(expression.span, [zero, one].into_iter()));
                 self.expr(control);
                 self.expr(target);
                 self.coherent_arm(zero);
@@ -1571,9 +1622,10 @@ impl<'a> Visitor<'a> {
                         "The conditional branches produce opposite literal Bits.",
                     ));
                 }
-                if SimpleResult::block(then_branch)
-                    .is_some_and(|first| Some(first) == SimpleResult::block(else_branch))
-                {
+                let then_result = SimpleResult::block(then_branch);
+                let else_result = SimpleResult::block(else_branch);
+                let same_result = then_result.is_some() && then_result == else_result;
+                if same_result {
                     self.findings.push(Finding::new(
                         &IF_SAME_THEN_ELSE,
                         expression.span,
@@ -1582,11 +1634,24 @@ impl<'a> Visitor<'a> {
                 }
                 if let ExprKind::Name(name) = &condition.kind {
                     if self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value) {
-                        self.findings.extend(
-                            repeated_bit_condition(name, then_branch, true)
-                                .into_iter()
-                                .chain(repeated_bit_condition(name, else_branch, false)),
-                        );
+                        for (branch, result, established) in [
+                            (then_branch, then_result, true),
+                            (else_branch, else_result, false),
+                        ] {
+                            self.findings
+                                .extend(repeated_bit_condition(name, branch, established));
+                            if !same_result && result == Some(SimpleResult::Name(&name.text)) {
+                                self.findings.push(Finding::new(
+                                    &IF_KNOWN_BIT_BRANCH,
+                                    branch.result.span,
+                                    if established {
+                                        "The selected branch establishes this Bit as 1."
+                                    } else {
+                                        "The selected branch establishes this Bit as 0."
+                                    },
+                                ));
+                            }
+                        }
                     }
                 }
                 self.expr(condition);

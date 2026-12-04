@@ -46,6 +46,41 @@ loader supports that host. Qualify the supported checker with native Linux
 ARM64 musl tests on Rust 1.85 and the archive and Cargo-free installer checks
 before adding a release asset. See [issue #18](https://github.com/MGYamada/qlirgo/issues/18).
 
+## Replaying the stdlib verification record
+
+For candidates with a bundled qlidoc verification record, replay that
+record before release qualification. Use a clean detached checkout at the
+Qleisli commit in
+[`stdlib-plan.json`](../qrates/qlidoc/src/evidence/stdlib-plan.json).
+Prepare the pinned Lake dependencies and install the pinned Lean toolchain
+listed there. The replay checks the theorem module with its pinned imports.
+The checked-in record was produced on macOS ARM64. To compare the exact
+bytes, select the runner, checker, ordinary qlirgo executable and Lean tools
+whose hashes appear in
+[`stdlib-record.json`](../qrates/qlidoc/src/evidence/stdlib-record.json).
+The ordinary executable used for this record is the published qlirgo 0.2.8
+with Qleisli 0.3.0. This keeps the recorded executable identity independent
+of the bundle incorporating the record.
+
+```sh
+python3 scripts/verify_stdlib_evidence.py \
+  --qleisli-source /path/to/pinned-qleisli \
+  --qleisli /path/to/qleisli \
+  --qleisli-sha256 "sha256:<runner-digest>" \
+  --checker /path/to/qleisli-kernel \
+  --checker-sha256 "sha256:<checker-digest>" \
+  --qlirgo /path/to/qlirgo \
+  --lean-bin /path/to/pinned-lean/bin \
+  --check qrates/qlidoc/src/evidence/stdlib-record.json
+```
+
+Use `--output` with a new file to generate a record. Inspect changed
+identities and observations before replacing the candidate's record. The
+runtime verifier generates both formats and checks the successful example and
+Lean statuses and their declaration links. Run it against the installed
+candidate bundle and review the generated pages in both color schemes and a
+narrow viewport.
+
 ## Historical beta publication gates
 
 1. Start from the merged beta implementation, review the version, lockfiles,

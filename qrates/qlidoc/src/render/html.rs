@@ -1,17 +1,23 @@
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::path::Path;
 
 use pulldown_cmark::{
-    BrokenLink, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html,
+    BrokenLink, CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html,
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
 
-use crate::support::{report::Diagnostic, snapshot::Files};
+use crate::support::{
+    report::Diagnostic,
+    snapshot::{Files, portable_relative},
+};
 
 use super::model::{Declaration, Document, Module};
 use super::supplemental::{Reference, ReferenceRoot};
-use super::{DISCLAIMER, StdIdentity, relative_link, url_path};
+use super::{
+    DISCLAIMER, STDLIB_DISCLAIMER, StdIdentity, evidence::Evidence, relative_link, url_path,
+};
 
 const STYLESHEET: &str = "assets/qlidoc.css";
 const SCRIPT: &str = "assets/qlidoc.js";
@@ -24,10 +30,13 @@ pub(super) fn render(
     document: &Document<'_>,
     std: Option<&StdIdentity>,
     inputs: &super::super::ReferenceInputs<'_>,
+    evidence: Option<&Evidence>,
 ) -> Result<(), Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let brand = if std.is_some() {
         "Qleisli std"
+    } else if document.modules.is_empty() && !inputs.markdown.is_empty() {
+        "Qleisli documentation"
     } else {
         "Qleisli API"
     };
@@ -36,7 +45,12 @@ pub(super) fn render(
     } else {
         "Documentation"
     };
-    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{DISCLAIMER}</p>"#);
+    let disclaimer = if evidence.is_some() {
+        STDLIB_DISCLAIMER
+    } else {
+        DISCLAIMER
+    };
+    let mut index = format!(r#"<h1>{heading}</h1><p class="notice">{disclaimer}</p>"#);
     if let Some(std) = std {
         write!(
             index,
@@ -51,6 +65,20 @@ pub(super) fn render(
     } else {
         &[]
     };
+    if let Some(evidence) = evidence {
+        index.push_str(r#"<p><a href="evidence.html">Stdlib verification records</a></p>"#);
+        output.insert(
+            "evidence.html".into(),
+            layout(
+                "evidence.html",
+                brand,
+                "Verification records",
+                sidebar,
+                &evidence.html(document),
+            )
+            .into_bytes(),
+        );
+    }
     if document.modules.is_empty() {
         index.push_str("<p>No source modules.</p>");
     } else {
@@ -83,12 +111,13 @@ pub(super) fn render(
                     module_stems: &module_stems,
                     summary_url: Some(&module_url),
                 };
-                render_prose(&mut index, parser, &links);
+                render_prose(&mut index, parser, |url| links.destination(url));
             }
             index.push_str("</li>");
         }
         index.push_str("</ul>");
     }
+    render_guides(output, &mut index, inputs.markdown, brand, sidebar)?;
     let mut extra = Vec::new();
     for (root, files) in [
         (ReferenceRoot::Source, Some(inputs.html.qlt)),
@@ -129,11 +158,22 @@ pub(super) fn render(
     for module in &document.modules {
         for item in &module.items {
             let qualified = format!("{}::{}", module.name, item.name);
+            let (target, declaration) = document.resolve(&qualified).unwrap_or((module, item));
+            let kind = match item.declaration {
+                Declaration::Reexport(_) => "reexport",
+                Declaration::Type { .. } => "type",
+                Declaration::Function => "function",
+            };
             search_entry(
                 &mut items,
                 "qli",
+                kind,
                 &qualified,
-                &relative_link("search.html", &module.path("html"), Some(&item.anchor)),
+                &relative_link(
+                    "search.html",
+                    &target.path("html"),
+                    Some(&declaration.anchor),
+                ),
                 &item.signature,
                 &summary(&item.docs),
             );
@@ -160,7 +200,7 @@ pub(super) fn render(
             module_stems: &module_stems,
             summary_url: None,
         };
-        let content = module_page(document, module, include_source, &links);
+        let content = module_page(document, module, include_source, &links, evidence);
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
@@ -181,6 +221,147 @@ pub(super) fn render(
         }
     }
     Ok(())
+}
+
+fn render_guides(
+    output: &mut Files,
+    index: &mut String,
+    guides: &Files,
+    brand: &str,
+    sidebar: &[Module<'_>],
+) -> Result<(), Diagnostic> {
+    if guides.is_empty() {
+        return Ok(());
+    }
+    index.push_str(r#"<h2>Guides</h2><ul class="module-grid">"#);
+    for (label, bytes) in guides {
+        let stem = label
+            .strip_suffix(".md")
+            .filter(|stem| !stem.is_empty())
+            .filter(|_| portable_relative(Path::new(label)).ok().as_deref() == Some(label.as_str()))
+            .ok_or_else(|| super::super::output_error("Expected a canonical Markdown path."))?;
+        let source = std::str::from_utf8(bytes).map_err(|_| {
+            super::super::output_error(format!("Markdown input must be UTF-8: {label}"))
+        })?;
+        let path = format!("guides/{stem}.html");
+        let mut events: Vec<_> = Parser::new_ext(source, PROSE_OPTIONS).collect();
+        let heading = guide_headings(&mut events);
+        let title = heading.as_deref().unwrap_or(label);
+        let mut content = String::new();
+        if heading.is_none() {
+            write!(content, "<h1>{}</h1>", escaped(title)).unwrap();
+        }
+        render_prose(
+            &mut content,
+            hide_markdown_comments(events.into_iter()),
+            |url| guide_destination(label, url, guides),
+        );
+        write!(
+            index,
+            r#"<li><a href="{}">{}</a></li>"#,
+            url_path(&path),
+            escaped(title)
+        )
+        .unwrap();
+        output.insert(
+            path.clone(),
+            layout(&path, brand, title, sidebar, &content).into_bytes(),
+        );
+    }
+    index.push_str("</ul>");
+    Ok(())
+}
+
+fn hide_markdown_comments<'a>(
+    events: impl Iterator<Item = Event<'a>>,
+) -> impl Iterator<Item = Event<'a>> {
+    let mut in_comment = false;
+    events.filter_map(move |event| match event {
+        // CommonMark emits HTML blocks one line at a time. Preserve any
+        // non-comment text after the closing delimiter as escaped prose.
+        Event::Html(text) if in_comment || text.trim_start().starts_with("<!--") => {
+            let mut tail = text.as_ref();
+            while in_comment || tail.trim_start().starts_with("<!--") {
+                let Some((_, rest)) = tail.split_once("-->") else {
+                    in_comment = true;
+                    return None;
+                };
+                in_comment = false;
+                tail = rest;
+            }
+            (!tail.trim().is_empty()).then(|| Event::Html(tail.to_owned().into()))
+        }
+        Event::InlineHtml(text) if text.starts_with("<!--") => None,
+        Event::End(TagEnd::HtmlBlock) => {
+            in_comment = false;
+            Some(event)
+        }
+        _ => Some(event),
+    })
+}
+
+fn guide_headings(events: &mut [Event<'_>]) -> Option<String> {
+    let mut title = None;
+    let mut anchors = BTreeSet::new();
+    let mut next_suffix = BTreeMap::new();
+    for index in 0..events.len() {
+        let Event::Start(Tag::Heading { level, .. }) = &events[index] else {
+            continue;
+        };
+        let level = *level;
+        let text: String = events[index + 1..]
+            .iter()
+            .take_while(|event| !matches!(event, Event::End(TagEnd::Heading(_))))
+            .filter_map(|event| match event {
+                Event::Text(text) | Event::Code(text) => Some(text.as_ref()),
+                Event::SoftBreak | Event::HardBreak => Some(" "),
+                _ => None,
+            })
+            .collect();
+        if level == HeadingLevel::H1 && title.is_none() && !text.trim().is_empty() {
+            title = Some(text.trim().to_owned());
+        }
+        let base = text
+            .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_lowercase();
+        let base = if base.is_empty() { "section" } else { &base };
+        let mut anchor = base.to_owned();
+        if !anchors.insert(anchor.clone()) {
+            let number = next_suffix.entry(base.to_owned()).or_insert(2);
+            loop {
+                anchor = format!("{base}-{number}");
+                *number += 1;
+                if anchors.insert(anchor.clone()) {
+                    break;
+                }
+            }
+        }
+        if let Event::Start(Tag::Heading { id, .. }) = &mut events[index] {
+            *id = Some(anchor.into());
+        }
+    }
+    title
+}
+
+fn guide_destination<'a>(label: &str, url: CowStr<'a>, guides: &Files) -> CowStr<'a> {
+    if !allowed_link(&url) {
+        return "#".into();
+    }
+    if web_link(&url) {
+        return url;
+    }
+    let split = url.find(['?', '#']).unwrap_or(url.len());
+    let (path, suffix) = url.split_at(split);
+    if let Some(stem) = path.strip_suffix(".md") {
+        let directory = label.rsplit_once('/').map(|(directory, _)| directory);
+        if resolve_relative(directory, path).is_some_and(|name| guides.contains_key(&name)) {
+            return format!("{stem}.html{suffix}").into();
+        }
+    }
+    url
 }
 
 fn supplemental_page(
@@ -238,6 +419,12 @@ fn supplemental_page(
         search_entry(
             items,
             reference.root.language().key(),
+            header
+                .signature
+                .split_whitespace()
+                .next()
+                .filter(|_| reference.root.language().key() == "lean")
+                .unwrap_or("test"),
             &header.qualified,
             &link,
             &header.signature,
@@ -286,6 +473,13 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
         ""
     };
     let title = escaped(title);
+    // Markdown heading IDs never contain a colon. Reserve it for the
+    // navigation controls on guide pages.
+    let (content_id, color_scheme_id) = if path.starts_with("guides/") {
+        ("qlidoc:content", "qlidoc:color-scheme")
+    } else {
+        ("content", "color-scheme")
+    };
     let layout_class = if sidebar.is_empty() {
         "layout single"
     } else {
@@ -304,13 +498,13 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 <link rel="stylesheet" href="{css}">
 </head>
 <body>
-<a class="skip" href="#content">Skip to main content</a>
+<a class="skip" href="#{content_id}">Skip to main content</a>
 <header class="site-header"><div class="header-inner">
 <a class="brand" href="{index}"><span class="brand-mark" aria-hidden="true">Q</span>{brand}</a>
 <nav aria-label="Reference" class="site-nav"><a class="control search-link" data-search-link href="{search}"{current}>Search <kbd hidden data-enhance>/</kbd></a></nav>
 <details class="appearance" hidden data-enhance><summary class="control">Appearance</summary>
-<div class="settings"><label for="color-scheme">Color scheme</label>
-<select id="color-scheme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+<div class="settings"><label for="{color_scheme_id}">Color scheme</label>
+<select id="{color_scheme_id}"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
 </details></div></header>
 <div class="{layout_class}">
 "##
@@ -338,7 +532,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
     }
     write!(
         page,
-        r#"<main id="content" tabindex="-1">{content}</main></div>
+        r#"<main id="{content_id}" tabindex="-1">{content}</main></div>
 </body>
 </html>
 "#
@@ -352,13 +546,14 @@ fn module_page(
     module: &Module<'_>,
     show_source: bool,
     links: &ModuleLinks<'_>,
+    evidence: Option<&Evidence>,
 ) -> String {
     let path = module.path("html");
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
     render_prose(
         &mut page,
         Parser::new_ext(&module.docs, PROSE_OPTIONS),
-        links,
+        |url| links.destination(url),
     );
     if module.no_implicit_prelude {
         page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
@@ -414,7 +609,22 @@ fn module_page(
             }
         }
         page.push_str(&code_block(item.signature.trim_end()));
-        render_prose(&mut page, Parser::new_ext(&item.docs, PROSE_OPTIONS), links);
+        render_prose(
+            &mut page,
+            Parser::new_ext(&item.docs, PROSE_OPTIONS),
+            |url| links.destination(url),
+        );
+        if let Some(evidence) = evidence {
+            for (anchor, label) in evidence.links(&qualified) {
+                let link = relative_link(&path, "evidence.html", Some(anchor));
+                write!(
+                    page,
+                    r#"<p><a href="{link}">Verification record: {}</a></p>"#,
+                    escaped(label)
+                )
+                .unwrap();
+            }
+        }
         if let Declaration::Type {
             members,
             omitted_fields,
@@ -432,7 +642,7 @@ fn module_page(
                 render_prose(
                     &mut page,
                     Parser::new_ext(&member.docs, PROSE_OPTIONS),
-                    links,
+                    |url| links.destination(url),
                 );
             }
             if *omitted_fields {
@@ -469,6 +679,7 @@ fn summary(markdown: &str) -> String {
 fn search_entry(
     output: &mut String,
     language: &str,
+    kind: &str,
     qualified: &str,
     link: &str,
     signature: &str,
@@ -482,7 +693,8 @@ fn search_entry(
     };
     write!(
         output,
-        r#"<li class="result" data-language="{language}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
+        r#"<li class="result" data-language="{language}" data-kind="{}"><div class="result-heading"><a href="{link}"><code>{}</code></a><span class="language">{label}</span></div><code class="result-signature">{}</code>"#,
+        escaped(kind),
         escaped(qualified),
         escaped(signature.trim()),
     )
@@ -502,7 +714,7 @@ fn search_page(items: &str) -> String {
     format!(
         r#"<h1>All items</h1>
 <form class="search-form" role="search" hidden data-enhance>
-<div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or description"></div>
+<div><label for="query">Search declarations</label><input id="query" type="search" name="q" autocomplete="off" placeholder="Name, path, signature, or kind"></div>
 <div><label for="language">Language</label><select id="language" name="language"><option value="">All languages</option><option value="qli">QLI</option><option value="qlt">QLT Draft</option><option value="lean">Lean</option></select></div>
 <button type="submit" class="control">Search</button>
 </form>
@@ -527,7 +739,7 @@ fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) 
 fn render_prose<'a>(
     output: &mut String,
     parser: impl Iterator<Item = Event<'a>>,
-    links: &ModuleLinks<'_>,
+    mut destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
 ) {
     let mut events = Vec::new();
     let mut code: Option<String> = None;
@@ -558,7 +770,7 @@ fn render_prose<'a>(
             }) => {
                 events.push(Event::Start(Tag::Link {
                     link_type,
-                    dest_url: links.destination(dest_url),
+                    dest_url: destination(dest_url),
                     title,
                     id,
                 }));
@@ -603,34 +815,37 @@ impl ModuleLinks<'_> {
     }
 
     fn is_module_page(&self, path: &str) -> bool {
-        let mut components = vec![Cow::Borrowed("modules")];
-        if let Some((directory, _)) = self.stem.rsplit_once('/') {
-            components.extend(directory.split('/').map(Cow::Borrowed));
-        }
-        for part in path.split('/') {
-            let Some(part) = decode_path_segment(part) else {
-                return false;
-            };
-            match part.as_ref() {
-                "." => {}
-                ".." => {
-                    if components.pop().is_none() {
-                        return false;
-                    }
-                }
-                "" => return false,
-                _ => components.push(part),
-            }
-        }
-        let Some((root, tail)) = components.split_first() else {
-            return false;
-        };
-        *root == "modules"
-            && tail
-                .join("/")
-                .strip_suffix(".md")
+        let directory = self
+            .stem
+            .rsplit_once('/')
+            .map_or_else(|| "modules".into(), |(dir, _)| format!("modules/{dir}"));
+        resolve_relative(Some(&directory), path).is_some_and(|target| {
+            target
+                .strip_prefix("modules/")
+                .and_then(|target| target.strip_suffix(".md"))
                 .is_some_and(|stem| self.module_stems.contains(stem))
+        })
     }
+}
+
+fn resolve_relative(directory: Option<&str>, path: &str) -> Option<String> {
+    let mut components: Vec<_> = directory
+        .into_iter()
+        .flat_map(|dir| dir.split('/'))
+        .map(Cow::Borrowed)
+        .collect();
+    for part in path.split('/') {
+        let part = decode_path_segment(part)?;
+        match part.as_ref() {
+            "." => {}
+            ".." => {
+                components.pop()?;
+            }
+            "" => return None,
+            _ => components.push(part),
+        }
+    }
+    Some(components.join("/"))
 }
 
 // The captured paths use file names rather than URL encoding. Decode within
@@ -671,7 +886,7 @@ fn web_link(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-fn code_block(source: &str) -> String {
+pub(super) fn code_block(source: &str) -> String {
     format!(
         r#"<pre tabindex="0"><code class="language-qli">{}</code></pre>"#,
         highlight(source, false)

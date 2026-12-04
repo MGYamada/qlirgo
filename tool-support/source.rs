@@ -106,6 +106,19 @@ pub fn capture_source(path: &Path) -> Result<SourceInput, Diagnostic> {
     SourcePath::inspect(path)?.capture()
 }
 
+/// Capture one explicitly selected Markdown file without following a file link.
+pub fn capture_markdown(path: &Path) -> Result<Files, Diagnostic> {
+    let name = path
+        .file_name()
+        .filter(|_| path.extension().is_some_and(|extension| extension == "md"))
+        .ok_or_else(|| Diagnostic::error("input", "qlirgo", "Expected a .md file."))?;
+    let label = portable_relative(Path::new(name))?;
+    Ok(Files::from([(
+        label,
+        crate::support::snapshot::read_regular(path)?,
+    )]))
+}
+
 pub fn parse_diagnostic(label: &str, source: &str, error: &ParseError) -> Diagnostic {
     let (line, column) = coordinates(source, error.span.start);
     Diagnostic {

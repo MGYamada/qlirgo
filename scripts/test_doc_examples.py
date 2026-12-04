@@ -74,6 +74,12 @@ class DocumentationExamples(unittest.TestCase):
             with self.subTest(annotation=malformed.splitlines()[0]), self.assertRaises(RuntimeError):
                 list(examples_from("example.md", malformed.encode("utf-8")))
 
+    def test_runnable_example_is_left_for_the_explicit_runtime_verifier(self):
+        runnable = EXAMPLE.replace('"id":"sample"', '"id":"runnable"').replace(
+            '"expect":"illustrative"', '"expect":"run","entry":"sample::emit","bits":"0"')
+        selected, = examples_from("example.md", (runnable + "\n" + EXAMPLE).encode("utf-8"))
+        self.assertEqual(selected.id, "sample")
+
     def test_reject_cannot_expect_a_checker_protocol_error(self):
         annotation = EXAMPLE.replace('"expect":"illustrative"', '"expect":"reject","diagnostic":"invalid_ir"')
         with self.assertRaisesRegex(RuntimeError, "can denote a checker failure"):

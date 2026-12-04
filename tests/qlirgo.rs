@@ -365,6 +365,7 @@ fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
         findings,
         [
             ("if_not_else", "warning", 1, "if not b {not b} else {b}"),
+            ("if_known_bit_branch", "error", 2, "b"),
             ("let_and_return", "error", 3, "value"),
         ]
     );
@@ -499,7 +500,11 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         fn spare(extra:Bit)->Bit{1}\n\
         fn complement(bit:Bit)->Bit{bit and not bit}\n\
         fn empty_fold(bit:Bit)->Bit{for static k in 0..0 carry value=bit {yield not value;}}\n\
-        unitary fn zero_power(q:Q<Bit>)->Q<Bit>{power(flip, 0)(q)}";
+        unitary fn zero_power(q:Q<Bit>)->Q<Bit>{power(flip, 0)(q)}\n\
+        fn known_branch(bit:Bit, fallback:Bit)->Bit{if bit {bit} else {fallback}}\n\
+        static fn zero_size[const n:Nat]()->Nat{0 * n}\n\
+        static fn difference[const n:Nat]()->Nat{n - n}\n\
+        unitary fn same_operations(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>flip,1=>flip}}";
     fs::write(source.join("main.qli"), main).unwrap();
     let other = "pub use gates::flip;\n\
         unitary fn namesake(flip:Q<Bit>)->Q<Bit>{gates::flip(flip)}\n\
@@ -580,6 +585,10 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("bit_complement", "warning"),
             ("empty_static_fold", "warning"),
             ("redundant_repeat_zero", "warning"),
+            ("if_known_bit_branch", "warning"),
+            ("static_multiply_zero", "warning"),
+            ("static_self_subtraction", "warning"),
+            ("coherent_same_arms", "warning"),
             ("double_negation", "error"),
             ("bit_complement", "error"),
         ]

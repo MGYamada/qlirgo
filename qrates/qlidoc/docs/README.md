@@ -6,7 +6,7 @@ engine, CLI and Rust tests are qrate inputs. Cargo configuration lives in the
 independent Rust workspace.
 
 ```text
-qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]
+qlidoc <file.qli|file.md|source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]
 ```
 
 The default output is
@@ -19,6 +19,17 @@ Selecting HTML or both uses the documentation input identity in the directory
 path and adds `-html` or `-both` to the leaf name. Output is published
 atomically without replacement. Identical directories are reused. Conflicting
 contents, extra entries, symlinks, and special files cause an error.
+
+Render a standalone Markdown file as HTML with `qlidoc README.md`. Open the
+generated index or `guides/README.html` in the output directory. Managed
+`qlirgo doc --output-format=html` also renders Markdown under the qrate's
+`[docs].root`, including when the source root is empty. The HTML index links
+to the guides and API modules.
+
+Use `qlirgo doc --test README.md` for explicit executable examples from a
+single file or `qlirgo doc --test` for a qrate's documentation. See the
+[executable example format](../../../docs/specification.md#executable-markdown-examples).
+These commands compare actual simulator outcomes with the declared result.
 
 Generate both formats for the Qleisli 0.3.0 standard library embedded in the
 executable. Without `--output`, the default directory name gains a `stdlib-`
@@ -37,9 +48,12 @@ distinct colors for `qif`, `qfor`, and `qmatch` and for `if`, `for`, and
 
 Open any generated `index.html` directly from disk, or serve the whole output
 directory on a static HTTPS host, including under a path prefix. Open Search
-or press `/` to find a declaration by name, qualified path, signature, or
-brief description. Put a phrase in double quotes or filter by language. Results link to declaration sections
-within reference pages. The complete All items list works without JavaScript.
+or press `/` to find a declaration by name, qualified path, kind, signature,
+or brief description. Put a phrase in double quotes or filter by language.
+Unquoted names and paths of four or more characters tolerate one spelling
+edit, including an adjacent transposition. A reexport with a unique documented
+target opens its original declaration. The complete All items list works
+without JavaScript.
 Copy path copies the qualified declaration name. Copy link uses a
 reference-root-relative destination on disk and a full URL on a web host.
 
@@ -90,10 +104,43 @@ In HTML, `peer.md#decl-identity` uses the generated declaration anchor. Links
 to other Markdown files keep their extension, and links copied into the HTML
 index are resolved from the module page.
 
-Only syntax is parsed. Generating documentation does not establish typing,
-ownership, contract validity or mathematical correctness. Documentation
-examples are never executed. Author-written qrate documentation is a separate
-input and is not copied into these generated pages.
+Documentation generation performs syntax extraction. The stdlib pages can
+also display checks and runs recorded separately by the developer verifier.
+The HTML renderer treats handwritten Markdown as a separate input role.
+
+## Standard library verification records
+
+Open **Stdlib verification records** from the stdlib index or follow the entry
+from `std::gate::id`, `std::gate::cnot`, or `std::transform::qft2`.
+The identity and Bell-pair examples show ordinary check results separately from
+exact simulator-output comparisons. The Fourier theorem entry shows the Lean
+proposition, parameters, premises, axioms, and replay environment. Its link
+to `qft2` is editorial. The Lean replay checks the theorem module with its
+pinned imports.
+
+The [release checklist](../../../docs/releasing.md#replaying-the-stdlib-verification-record)
+describes how to regenerate and compare the record. A missing or mismatched
+record is shown as such. Rendering these pages starts no checker, simulator,
+or Lean process.
+
+## Comparison with Rustdoc
+
+The comparison uses Rustdoc 1.100.1 (`20ddd0171`) from the stable Rust
+toolchain. Its search supports item kinds and type-aware signatures,
+including argument and return types. qlidoc indexes the written Qleisli
+signature, item kind, qualified name, and brief description, with literal
+phrases and one-edit matching. Both provide local reference pages, theme
+selection, source links, and direct declaration links.
+See [Rustdoc search](https://doc.rust-lang.org/rustdoc/read-documentation/search.html).
+
+Rustdoc can compile and run selected Rust code blocks as documentation tests.
+qlirgo's explicit documentation test mode checks and runs annotated examples
+with declared outcomes. qlidoc also displays independent verification records
+for the two bundled examples. Lean replay provides the named
+theorem record. QLT draft headers remain reference entries.
+See [Rustdoc documentation tests](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
+
+## Result protocol
 
 All handled JSON responses use the independent `qlidoc.result` version 1
 envelope. Documentation results contain `source_count`, `source_id`,
@@ -104,7 +151,9 @@ records the embedded library version, edition, and manifest digest under
 `bundled_std`. The checker step records `syntax_only` or `no_sources`.
 HTML results additionally record `documentation_input_id`, `include_source`,
 and `include_proofs`. This identity binds the documentation settings and the
-exact captured QLI, QLT from each root, and selected Lean inputs. Parse
+exact captured QLI, QLT from each root, and selected Lean inputs. For
+`--stdlib`, the HTML identity also binds the embedded verification plan and
+record. Parse
 failures retain the input and tool identity. A successful publication
 or reuse sets `artifact_path`. Exit codes are 0 for success, 1 for execution
 errors and 2 for usage errors.

@@ -10,7 +10,7 @@ by this crate share a version.
 - `qlirgo` checks qrates and records checked inputs.
 - `qlinties` checks Qleisli sources and reports advisory lints.
 - `qlifmt` formats Qleisli sources.
-- `qlidoc` generates Markdown and searchable HTML from Qleisli sources.
+- `qlidoc` generates Markdown and searchable HTML from Qleisli sources and can render a standalone `.md` file as HTML.
 
 ## Install with Cargo
 
@@ -19,16 +19,16 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.2.8' --locked --bins --root "$HOME/.local/qlirgo-0.2.8"
-export PATH="$HOME/.local/qlirgo-0.2.8/bin:$PATH"
+cargo install qlirgo --version '=0.2.9' --locked --bins --root "$HOME/.local/qlirgo-0.2.9"
+export PATH="$HOME/.local/qlirgo-0.2.9/bin:$PATH"
 qlirgo --version
 ```
 
-Qlirgo 0.2.8 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
-require a matching native checker. Linux x86_64 and Apple Silicon users can
+Qlirgo 0.2.9 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
+and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
 download it. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
-[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.8/docs/toolchains.md#native-checker-on-intel-macos)
+[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/toolchains.md#native-checker-on-intel-macos)
 
 Set `QLEISLI_KERNEL` to the absolute path of the checker.
 
@@ -105,9 +105,9 @@ qlirgo lint --lint-config lint.json
 
 ## Documentation
 
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.8/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.8)
-- [Rust API documentation](https://docs.rs/qlirgo/0.2.8) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.2.9/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9)
+- [Rust API documentation](https://docs.rs/qlirgo/0.2.9) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

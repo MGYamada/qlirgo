@@ -1,5 +1,6 @@
 //! Deterministic source documentation and format-specific renderers.
 
+mod evidence;
 mod html;
 mod markdown;
 mod model;
@@ -10,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::Files;
 
+pub(super) use evidence::embedded_identity;
 use model::Document;
 
 pub(super) const DISCLAIMER: &str = "Source documentation only; no type, ownership or contract verification is implied. Examples are not executed.";
+const STDLIB_DISCLAIMER: &str = "Documentation generation is syntax-only. See the verification records for separately checked examples and Lean theorems.";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,12 +68,15 @@ pub(super) fn render(
     reference: &super::ReferenceInputs<'_>,
 ) -> Result<Files, Diagnostic> {
     let document = Document::parse(files, include_private)?;
+    let evidence = std
+        .map(|identity| evidence::Evidence::load(&document, identity, files))
+        .transpose()?;
     let mut output = Files::new();
     if output_format != OutputFormat::Html {
-        markdown::render(&mut output, &document, std);
+        markdown::render(&mut output, &document, std, evidence.as_ref());
     }
     if output_format != OutputFormat::Markdown {
-        html::render(&mut output, &document, std, reference)?;
+        html::render(&mut output, &document, std, reference, evidence.as_ref())?;
     }
     Ok(output)
 }

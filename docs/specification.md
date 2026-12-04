@@ -168,7 +168,8 @@ selected document bytes, example files, staged manifest where used, expectation,
 actual result, used executables, and selected native checker for ordinary
 checking. The output path must be new.
 The report records `execution = "unavailable"`. Neither ordinary documentation
-generation nor the example verifier runs the examples or QLT.
+generation nor the example verifier runs the examples or QLT. Runnable
+`"expect":"run"` annotations belong to the explicit executable-example mode.
 
 ### Scoped reviews
 
@@ -187,6 +188,81 @@ actually occurred. Validation checks structure and subject binding. Repository
 review identity assurance is supplied by the recorded reference, and records
 confer no compiler, proof, or implementation-security authority. Reviews are
 optional for developer verification and never a condition of qrate commands.
+
+## Executable Markdown examples
+
+Use `qlirgo doc --test README.md` to execute examples from one explicit
+Markdown file. Use `qlirgo doc --test [--manifest-path=PATH]` to select
+Markdown files under the qrate's `[docs].root`. The file form is standalone
+and uses the example's own source modules and bundled std. The managed form
+also supplies the captured `.qli` modules under `[source].root` with their
+original module names, normal visibility and captured manifest configuration.
+The two input forms are mutually exclusive. `--test` has no rendering options.
+
+The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
+to run. It resolves any symlinks and captures the selected checker in a
+private executable file with a path Qleisli can resolve during native acceptance.
+Each runnable example begins with a one-line
+`<!-- qlirgo-example {…} -->` annotation with `"expect":"run"`. Other
+documentation expectation kinds are handled by the development verifier.
+A runnable example declares:
+
+- `id`, a unique lowercase identifier within the document with optional
+  hyphens between alphanumeric segments.
+- `edition`, explicitly `"2026"`.
+- `files`, a nonempty list of distinct canonical `.qli` paths made of
+  Qleisli module identifiers. Each path has one following fenced `qli` block.
+  The blocks supply the files in the declared order. An example cannot shadow
+  a captured local module.
+- `entry`, the qualified name of a public function declared in one of the
+  example files. The function takes no arguments or static parameters and
+  returns a closed classical value. Its selection is independent of
+  `main::main`.
+- Exactly one expectation. Use `bits` for one deterministic outcome, or
+  `probabilities` for an object such as `{"00":0.5,"11":0.5}`.
+
+For example, this standalone Markdown fragment expects bit `0`.
+
+````markdown
+<!-- qlirgo-example {"id":"measure-zero","edition":"2026","expect":"run","files":["example.qli"],"entry":"example::emit_bit","bits":"0"} -->
+```qli
+pub observe fn emit_bit() -> Bit { measure_z(init0()) }
+```
+````
+
+qlirgo prepares the combined source collection under the linked Qleisli 0.3.0
+named-entry profile and obtains native acceptance for the selected function
+and its dependencies before simulation. The report observes this acceptance
+separately from execution and the comparison. It binds the Markdown, actual
+source bytes and configuration used, the bundled library, and the running
+tool and captured native checker identities. These are execution observations.
+Rendering documentation and invoking the QLT command remain separate operations.
+
+Outcomes list classical bits in the order returned by the simulator. An empty
+bit string represents a result with zero bits. Distributions require unique
+keys of the same width, strictly positive finite probabilities, total
+probability within `1e-9` of 1, and exactly the expected outcomes. Probability
+differences up to `1e-9` are accepted. Deterministic comparisons require the
+declared bit string as the sole outcome. Actual endpoint roundoff up to
+2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. The comparison uses
+the distribution directly.
+
+The implementation accepts up to 64 runnable examples per invocation, up to
+256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
+64 modules including bundled modules, 64 KiB per module, and 1 MiB for the
+combined source and manifest inputs including bundled sources. Simulation
+uses 16 qubits, 256 ensemble components, 1,048,576 amplitude cells and
+1,000,000 execution steps as separate ceilings.
+
+JSON reports use the `qlirgo.result` version 2 envelope, with command
+`doc-test` and an independently versioned `doctest_version` of 1 in the
+result. Each selected example reports its document and line, entry,
+expectation, combined source identity when captured, and the statuses of
+verification, execution and comparison. A completed simulation reports the
+observed distribution even when it mismatches. Invalid annotations,
+compilation and checker failures, simulation failures and mismatches exit
+with status 1. An invocation with no runnable examples succeeds and reports
+`no_examples` without selecting a checker.
 
 ## Result schemas
 
@@ -379,7 +455,9 @@ The original three rules default to warning. Suggestions are prose.
 - bit_complement: a runtime or basis `and` or `xor` combining a bare local Bit name with the direct negation of that same name in either order. Point to the whole operation and report its fixed Bit result. Calls and other computed operands are outside this rule.
 - bit_identity: a runtime or basis `and` with literal `1` or `xor` with literal `0` on either side and a nonliteral operand on the other side. Point to the whole operation. Keep the remaining operand's evaluation and any required parentheses.
 - bit_xor_one: a runtime or basis `xor` with literal `1` on either side and a nonliteral operand on the other side. Point to the whole operation and suggest negating the other operand while evaluating it once.
+- coherent_same_arms: a `qif` or `qmatch` with at least two arms, all naming the same operation with the same written path. Point to the whole coherent expression. Inline blocks, operation constructors, and different spellings of an operation are outside this rule. Review whether the repetition is intentional and preserve coherent control, input evaluation, and the returned owners.
 - empty_static_fold: a `for static` or `qfor static` whose half-open range has equal literal natural bounds within the concrete unsigned 32-bit range. Point to the range. The result is the initial carry, whose evaluation and ownership transitions must be preserved. Symbolic bounds and arithmetic are outside this rule.
+- if_known_bit_branch: a runtime `if` tests a local Bit name and a statement-free branch returns that name directly. Point to the returned name and report the Bit established by entering that branch. When both branches return the same simple result, `if_same_then_else` covers the conditional.
 - if_not_else: a runtime `if` with a leading `not` on its Bit condition. Point to the conditional and suggest reversing the branches and using the inner condition.
 - if_repeated_condition: a runtime `if` repeats the same local Bit name as the enclosing `if`. The inner `if` must be the direct result of one enclosing branch with no statements. Point to the inner condition and report the Bit value established by the enclosing branch. Preserve the selected inner block's statements and bindings.
 - if_same_then_else: a runtime `if` whose two statement-free branches explicitly yield the same simple name, literal Bit, or unit value. Point to the conditional. The advisory asks to preserve evaluation of the condition.
@@ -393,13 +471,15 @@ The original three rules default to warning. Suggestions are prose.
 - redundant_locals: an ordinary `let` that rebinds a visible runtime local to itself using a simple name pattern and a name initializer. Point to the whole statement.
 - redundant_static_arithmetic: a static natural expression with `n + 0`, `0 + n`, `n - 0`, `n * 1`, or `1 * n` where `n` is a nonliteral natural expression. Point to the whole operation. The rule matches these forms directly from the syntax.
 - redundant_static_comparison: an `if static` comparing a visible static natural name with itself. Point to the comparison and report its selected branch. Arithmetic, calls, and `requires` predicates are outside this rule.
+- static_multiply_zero: a static natural multiplication with literal zero on either side and a nonliteral operand on the other side. Point to the whole operation. The result is zero after successful evaluation of the other operand. Preserve any required evaluation and checks.
+- static_self_subtraction: a static natural subtraction with the same visible static natural name on both sides. Point to the whole operation and report the fixed result. Calls and compound operands are outside this rule.
 - let_underscore_untyped: an ordinary `let _ = ...` that ignores a literal Bit or Unit, the result of a supported local classical Unit call, or the result of the bare `measure_z` or `discard` primitive. Point to the whole statement. The diagnostic names the classical result and identifies any explicit consumption of a quantum owner by the primitive. The wildcard itself performs no quantum disposal.
 - let_unit_value: an ordinary named `let` whose initializer is a direct call to the bare `discard` primitive or to a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the whole statement. The diagnostic distinguishes binding a classical Unit value from explicitly consuming a quantum owner. It asks to preserve the quantum transition and its evaluation order.
 - single_arm_match: an ordinary runtime or basis `match` with one arm and a selector other than an explicit enum variant. Point to the whole match. Preserve evaluation of the selector, including any explicit quantum operation, and the selected arm's statements and bindings.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Twenty-eight rules default
+The human rule catalog shows each rule's default level. Thirty-two rules default
 to `allow` and can be enabled individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -416,7 +496,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (8), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (9), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, and `correction`. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows these four fields on stdout. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -436,7 +516,9 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | bit_complement | complexity | advisory | Combining a Bit with its complement gives a fixed result. |
 | bit_identity | complexity | advisory | The remaining operand supplies the Bit and retains its evaluation. |
 | bit_xor_one | complexity | advisory | A negation spells out the operation on the remaining Bit. |
+| coherent_same_arms | complexity | advisory | Repeated operation names can indicate an omitted distinction between coherent arms. |
 | empty_static_fold | complexity | advisory | An empty range leaves the initial carry as the result. |
+| if_known_bit_branch | complexity | advisory | Entering the branch establishes the value of the tested Bit. |
 | if_not_else | idiom | advisory | A positive Bit condition can make branch order easier to follow. |
 | if_repeated_condition | complexity | advisory | The enclosing branch already determines the repeated Bit condition. |
 | if_same_then_else | complexity | advisory | Matching branch results can indicate a repeated branch. |
@@ -453,6 +535,8 @@ The idiom group covers local conventions, import hygiene, and stdlib idioms; com
 | redundant_locals | idiom | advisory | A local binding already supplies the same name. |
 | redundant_static_arithmetic | complexity | advisory | A natural expression can omit arithmetic with an identity literal. |
 | redundant_static_comparison | complexity | advisory | Comparing a static natural name with itself yields a fixed result. |
+| static_multiply_zero | complexity | advisory | Multiplication by zero leaves a fixed result after the other operand evaluates. |
+| static_self_subtraction | complexity | advisory | Subtracting a natural from itself yields zero. |
 | single_arm_match | complexity | advisory | A single exhaustive arm still requires preserving selector evaluation. |
 | unit_arg | resource | advisory | Evaluating a classical Unit argument can involve an explicit quantum operation. |
 
@@ -640,20 +724,23 @@ These options are available on standalone `qlifmt`. Managed
 qlidoc calls the linked Qleisli `parse_documented_module` and uses the same
 syntax inventory for Markdown and HTML. It renders module docs, public
 declaration signatures, reexports, and attached doc comments.
-`--document-private-items` includes nonpublic declarations. Handwritten qrate
-documentation remains a separate input. Users can document syntactically valid
+`--document-private-items` includes nonpublic declarations. Handwritten Markdown
+has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
 format leaves example execution and Qleisli verification unrun.
 
-Markdown remains the default. Select `--output-format=html` or
+Markdown remains the default for Qleisli source inputs. Select `--output-format=html` or
 `--output-format=both` using either equality or space-separated syntax. Each
 format writes an index and `modules/<relative-source-path-without-.qli>` pages
 with the corresponding `.md` or `.html` extension. HTML also writes
 `assets/qlidoc.css`, `assets/qlidoc.js`, and `search.html`. The search
 page lists declarations and links to their existing module-page anchors even
 with JavaScript disabled. On that page, search matches names, qualified paths,
-signatures, and brief attached comment text. Double quotes search for a
-phrase. The search page and its local
+declaration kinds, signatures, and brief attached comment text. An unquoted
+term of four or more characters also matches a declaration name or qualified
+path with one insertion, deletion, replacement or adjacent transposition. Double quotes search for a
+literal phrase. Search results for a reexport with a unique documented target
+open the original declaration. The search page and its local
 assets work from a directly opened file and from a static site below an HTTPS
 path prefix. No server-side search, network index request, or external assets
 are needed. The header links to search from every page, and the slash key
@@ -669,6 +756,17 @@ output bytes for the same sources and visibility. The output leaf is `public`
 for public declarations or `all` when private declarations are requested. HTML
 adds the suffix `-html` and dual output adds `-both`. Bundled std output prefixes
 the leaf with `stdlib-`.
+
+`qlidoc README.md` selects a single Markdown file and generates HTML. Open
+`index.html` or the generated page under `guides/`. Managed HTML and dual
+output render the captured `.md` files under the manifest's `[docs].root` as
+`guides/<relative-path-without-.md>.html`, with links from the index. Links to
+other included guides keep queries and fragments and use the corresponding
+HTML extension. Guide headings have anchors derived from their text. Markdown
+comments are omitted from guide pages. Markdown inputs can produce a document
+with zero Qleisli source files. Their HTML
+identity binds the captured relative paths and bytes. Module-only Markdown
+output retains its existing inventory.
 
 HTML indexes QLT draft declarations under the selected source root with
 reference pages under `tests/`. Managed documentation also indexes QLT under
@@ -704,8 +802,9 @@ The managed child receives frozen test-root QLT in a separate
 `--qrate-tests=PATH` staging directory when such files exist.
 The standalone default address uses
 this identity for HTML and dual output. Managed HTML combines it with the
-ordinary qrate input identity for the address. The Qleisli source count and
-source identity still describe only the captured `.qli` inputs. The ordinary
+ordinary qrate input identity for the address. For bundled std, the HTML
+identity also binds the embedded verification plan and record bytes. The Qleisli
+source count and source identity still describe only the captured `.qli` inputs. The ordinary
 qrate input identity still covers the manifest and declared roots. The result
 records `include_source` and `include_proofs` for HTML output. Markdown
 retains its previous result fields and addresses.
@@ -723,6 +822,34 @@ HTML modes, a relative `.md` link to a generated module is redirected to its
 `.html` page. The link retains its query and fragment, so a link such as
 `peer.md#decl-identity` can use the generated HTML declaration anchor.
 Other relative Markdown links and external URLs retain their destinations.
+
+#### Bundled std verification records
+
+For `--stdlib`, each selected format writes `evidence.md` or `evidence.html`.
+The index links to the records, and the affected public declarations link to
+the corresponding entries. Entries include the exact Qleisli example sources,
+expected and observed outcomes, and input and tool identities. Ordinary
+checking and execution have separate statuses. The identity example requires
+bit `0` with probability 1. The Bell-pair example requires exactly outcomes
+`00` and `11`, each with expected probability 0.5. The distribution must
+normalize to 1 and match the expected probabilities within an absolute
+tolerance of `1e-9`. This comparison uses simulator probabilities.
+
+The `std::transform::qft2` declaration carries an editorial reference to
+`Qleisli.QftGraph.check_fourier`. The entry shows the Lean proposition,
+parameters, premises, axioms and replay environment. The recorded check replays
+the theorem's module with imports from the pinned Qleisli and mathlib
+environment. The editorial association carries no machine-checked
+correspondence between the theorem and the Qleisli declaration.
+
+Documentation generation reads the embedded records. Example execution and
+proof replay are explicit developer operations performed by
+`scripts/verify_stdlib_evidence.py`. Records bind the reviewed plan, bundled
+stdlib source and manifest, example sources, and proof inputs. A missing
+record is shown as `Not verified`. A stale or incompatible record is shown
+as `Mismatched record`. Matched records can show failures independently of
+the ordinary check or the proof replay. The release verifier requires current,
+successful records. This mechanism is scoped to the linked stdlib.
 
 Managed documentation sizes its child stdout budget from the captured source
 paths and the requested formats. It validates the complete inventory and

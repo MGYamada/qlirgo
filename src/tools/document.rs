@@ -72,6 +72,7 @@ fn stdout_limit(
         .qlt
         .keys()
         .chain(reference.qrate_tests.keys())
+        .chain(reference.markdown.keys())
         .chain(reference.html.proofs.into_iter().flat_map(Files::keys))
         .map(|path| {
             serde_json::to_string(path)
@@ -167,6 +168,11 @@ pub(crate) fn prepare(
         "--qrate-tests",
         &mut args,
     )?;
+    let docs_stage = stage_reference_root(
+        (!reference.markdown.is_empty()).then_some(reference.markdown),
+        "--qrate-docs",
+        &mut args,
+    )?;
     let tool = super::executable::SelectedExecutable::capture(&super::selection::find_tool(
         "qlidoc", explicit,
     )?)?;
@@ -192,9 +198,13 @@ pub(crate) fn prepare(
                 stage_parent.path(),
                 stage.parent().expect("stage parent"),
             ];
-            for (_, path) in [proof_stage.as_ref(), test_stage.as_ref()]
-                .into_iter()
-                .flatten()
+            for (_, path) in [
+                proof_stage.as_ref(),
+                test_stage.as_ref(),
+                docs_stage.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
             {
                 staged_paths.push(path);
             }

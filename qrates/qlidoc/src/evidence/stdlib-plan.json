@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "qleisli_commit": "c0bbd76238a773b3c532611782fe9d46fc2750be",
+  "edition": "2026",
+  "probability_tolerance": 1e-9,
+  "examples": {
+    "identity-measurement": {
+      "api": "std::gate::id",
+      "anchor": "decl-id",
+      "source": "use std::gate::id;\n\nobserve fn main() -> Bit {\n    measure_z(id[type(Bit)](init0()))\n}\n",
+      "expected": { "kind": "deterministic", "bits": "0" }
+    },
+    "bell-pair": {
+      "api": "std::gate::cnot",
+      "anchor": "decl-cnot",
+      "source": "use std::gate::cnot;\n\nobserve fn main() -> (Bit, Bit) {\n    let (left, right) = cnot(h(init0()), init0());\n    (measure_z(left), measure_z(right))\n}\n",
+      "expected": { "kind": "distribution", "probabilities": { "00": 0.5, "11": 0.5 } }
+    }
+  },
+  "proof": {
+    "api": "std::transform::qft2",
+    "anchor": "decl-qft2",
+    "module": "Qleisli.QftGraph",
+    "theorem": "Qleisli.QftGraph.check_fourier",
+    "lean_toolchain": "leanprover/lean4:v4.30.0",
+    "lean_commit": "d024af099ca4bf2c86f649261ebf59565dc8c622",
+    "lake_manifest_sha256": "sha256:b20b277cfda76e3b62fbaac5ccffa00c331fa4d320c30c108f3fed3a80b73936",
+    "mathlib_revision": "c5ea00351c28e24afc9f0f84379aa41082b1188f"
+  }
+}

@@ -53,7 +53,7 @@ Add a development/CI verifier for examples in handwritten and generated document
 
 Start with ordinary checking under the linked Qleisli version. Check examples against frozen source/document bytes, record the tool identity and expectation, and use the same documentation artifact that is being validated. Reject unsupported annotations instead of silently treating them as successful checks.
 
-Keep `qlirgo doc` and qlidoc syntax-only. The development example verifier is an independent check; it does not change documentation generation into type, ownership, contract, or execution verification. Keep `qlirgo test` explicitly unavailable until a QLT protocol and backend are integrated. Future test/doctest execution needs an explicit command contract and source/evidence binding.
+Keep documentation generation syntax-only. The development example verifier provides a separate source check. The explicit `qlirgo doc --test` mode runs named Markdown examples under its [execution contract](specification.md#executable-markdown-examples). Keep `qlirgo test` explicitly unavailable until a QLT protocol and backend are integrated.
 
 Use the same scenario foundation for a small set of package/tooling repair exercises: invalid or missing editions, unsafe input paths, source changes, lint warnings, and formatting differences. State the expected diagnostic and correction. Quantum algorithm lessons and physical/mathematical acceptance criteria belong to the Qleisli project; qlirgo can check approved examples at their declared level.
 
@@ -126,7 +126,7 @@ Completion requires defined criteria, validation of subject identity and record 
 | --- | --- | --- |
 | Toolchain selection and experimental gates | Supported editions/profiles/channels/gates, checker/stdlib identity, captured-source checking protocol, and any required proof environment | Validate an explicitly selected implementation, preserve identities, and fail without fallback or implicit installation |
 | Structured repairs | Source-bound edits, UTF-8 ranges, applicability, and semantics of the relevant diagnostics | Validate stale inputs, paths/ranges and edit conflicts; apply only declared supported edits and rerun appropriate checks |
-| QLT and executable doctests | Test discovery/execution, outcomes, limits, source/tool binding, and any evidence protocol | Orchestrate that protocol without invoking Rust tests, Rustdoc, or package-supplied shell code |
+| QLT execution | Test discovery and execution, outcomes, limits, source and tool binding, and any evidence protocol | Orchestrate QLT through its own protocol. Executable Markdown examples follow their separate documented contract. |
 
 The qlinties expansion keeps the Qleisli dependency at the published `=0.3.0`. A later dependency update requires an explicit decision and compatibility review. Manifest schema 2 continues to require edition `"2026"` and reject unknown fields. New toolchain, channel, feature, dependency, or audit fields require their own supported contracts.
 

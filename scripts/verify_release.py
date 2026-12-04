@@ -524,7 +524,8 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 "Unexpected std documentation mode")
         require(Path(result["artifact_path"]).resolve() == destination, "Incorrect std documentation output path")
         generated = files_under(destination)
-        expected = {"index.md", "index.html", "search.html", "assets/qlidoc.css", "assets/qlidoc.js"}
+        expected = {"index.md", "index.html", "search.html", "evidence.md", "evidence.html",
+                    "assets/qlidoc.css", "assets/qlidoc.js"}
         expected.update(f"{section}/std/{name}.{extension}" for name in modules
                         for section in ("modules", "source") for extension in ("md", "html"))
         require(set(generated) == expected, "Incomplete std documentation inventory")
@@ -534,8 +535,45 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
         for extension in ("md", "html"):
             require(f"modules/std/gate.{extension}#decl-id".encode() in generated[f"modules/std/prelude.{extension}"],
                     "Missing std prelude declaration link")
+            for module, anchor in (("gate", "identity-measurement"), ("gate", "bell-pair"),
+                                   ("transform", "lean-proof")):
+                require(f"evidence.{extension}#{anchor}".encode() in generated[f"modules/std/{module}.{extension}"],
+                        "Missing stdlib verification record link: " + anchor)
+        html = generated["evidence.html"]
+        require(html.count(b"<dt>Execution</dt><dd>Matched</dd>") == 2
+                and html.count(b"<dt>Ordinary check</dt><dd>Passed</dd>") == 2
+                and b"<dt>Lean replay</dt><dd>Verified</dd>" in html
+                and b"Qleisli.QftGraph.check_fourier" in html,
+                "Missing, failed, or stale stdlib evidence")
         require(b'<span class="kw-quantum">qif</span>' in generated["source/std/transform.html"],
                 "Missing quantum syntax highlighting in the bundled source")
+
+
+def verify_markdown_documentation(binaries, tools, environment, render_environment):
+    with tempfile.TemporaryDirectory(prefix="qlirgo-release-guide-") as directory:
+        root = Path(directory).resolve()
+        document = root / "README.md"
+        document.write_text(
+            '# Release guide\n\n'
+            '<!-- qlirgo-example {"id":"zero","edition":"2026","expect":"run",'
+            '"files":["example.qli"],"entry":"example::emit_bit","bits":"0"} -->\n'
+            '```qli\npub observe fn emit_bit() -> Bit { measure_z(init0()) }\n```\n',
+            encoding="utf-8",
+        )
+        output = root / "html"
+        rendered = invoke(binaries["qlidoc"], [str(document), "--output=" + str(output)],
+                          render_environment, "qlidoc")["result"]
+        require(rendered["tool"] == tools["qlidoc"] and rendered["source_count"] == 0
+                and rendered["qleisli_check"] == {"status": "not_run", "reason": "no_sources"}
+                and b"Release guide" in (output / "guides/README.html").read_bytes(),
+                "Standalone Markdown must generate HTML without source checking")
+        report = invoke(binaries["qlirgo"], ["doc", "--test", str(document)], environment, "qlirgo")
+        result = report["result"]
+        require(report["command"] == "doc-test" and result["tool"] == tools["qlirgo"]
+                and result["document_id"] == input_id("qlirgo.doctest.markdown.v1", {"README.md": document.read_bytes()})
+                and result["summary"] == {"status": "passed", "selected": 1, "matched": 1}
+                and result["examples"][0]["observed"] == {"0": 1.0},
+                "Installed qlirgo did not verify the named Markdown example")
 
 
 def verify_empty_test(binary, manifest, environment, native_marker):
@@ -603,13 +641,13 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 8 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 9 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
             "bit_identity": "allow",
-            "bit_xor_one": "allow", "double_inverse": "warning", "double_negation": "allow",
-            "empty_static_fold": "allow", "eq_op": "allow", "if_not_else": "allow",
+            "bit_xor_one": "allow", "coherent_same_arms": "allow", "double_inverse": "warning", "double_negation": "allow",
+            "empty_static_fold": "allow", "eq_op": "allow", "if_known_bit_branch": "allow", "if_not_else": "allow",
             "if_repeated_condition": "allow", "if_same_then_else": "allow",
             "let_and_return": "allow", "let_underscore_untyped": "allow", "let_unit_value": "allow",
             "literal_bit_expression": "allow", "literal_if_condition": "allow", "literal_match_scrutinee": "allow",
@@ -619,6 +657,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "redundant_repeat_one": "warning", "redundant_repeat_zero": "allow",
             "redundant_static_arithmetic": "allow",
             "redundant_static_comparison": "allow", "single_arm_match": "allow",
+            "static_multiply_zero": "allow", "static_self_subtraction": "allow",
             "unit_arg": "allow", "unused_classical_parameter": "allow", "unused_import": "warning",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
@@ -644,6 +683,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         verify_editor_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_formatter_config(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_std_documentation(binaries["qlidoc"], explanation_environment, tools["qlidoc"], std, qleisli_source_root)
+        verify_markdown_documentation(binaries, tools, environment, explanation_environment)
         require(not any(marker.exists() for marker in markers.values()), "Formatting or documentation invoked Cargo or Rustdoc")
 
         with tempfile.TemporaryDirectory(prefix="qlirgo-release-empty-") as directory:

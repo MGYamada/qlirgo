@@ -6,6 +6,7 @@ use crate::report::{Diagnostic, Report};
 
 mod build;
 mod cli;
+mod doctest;
 mod environment;
 mod manifest;
 mod operations;
