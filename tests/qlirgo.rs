@@ -36,6 +36,40 @@ fn result(report: &Report) -> &Value {
 }
 
 #[test]
+fn build_indexes_public_types_and_reexports() {
+    let qrate = qrate();
+    let root = qrate.path();
+    fs::write(
+        root.join("src/types.qli"),
+        "pub enum Choice { First, Second }\npub struct Record { pub bit: Bit }\nenum Hidden { Value }\n",
+    ).unwrap();
+    fs::write(
+        root.join("src/api.qli"),
+        "pub use types::{Record, Choice};\npub unitary fn identity(q: Q<Bit>) -> Q<Bit> { q }\n",
+    )
+    .unwrap();
+    let build = run(root, "build", &[]);
+    assert_eq!(build.exit_code, 0, "{:?}", build.envelope);
+    let artifact = root.join(result(&build)["artifact_path"].as_str().unwrap());
+    let index: Value =
+        serde_json::from_slice(&fs::read(artifact.join("module-index.json")).unwrap()).unwrap();
+    assert_eq!(
+        index,
+        json!([
+            {"name":"api","path":"api.qli","declarations":[
+                {"name":"Choice","kind":"reexport"},
+                {"name":"Record","kind":"reexport"},
+                {"name":"identity","kind":"unitary"}
+            ]},
+            {"name":"types","path":"types.qli","declarations":[
+                {"name":"Choice","kind":"enum"},
+                {"name":"Record","kind":"struct"}
+            ]}
+        ])
+    );
+}
+
+#[test]
 fn lint_recovers_in_both_entry_points_with_an_explicit_native_checker() {
     let qrate = qrate();
     fs::write(

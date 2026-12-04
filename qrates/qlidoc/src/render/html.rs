@@ -245,16 +245,29 @@ fn render_guides(
         })?;
         let path = format!("guides/{stem}.html");
         let mut events: Vec<_> = Parser::new_ext(source, PROSE_OPTIONS).collect();
-        let heading = guide_headings(&mut events);
+        let (heading, aliases) = guide_headings(&mut events);
         let title = heading.as_deref().unwrap_or(label);
         let mut content = String::new();
         if heading.is_none() {
             write!(content, "<h1>{}</h1>", escaped(title)).unwrap();
         }
-        render_prose(
+        let prose = prose_events(hide_markdown_comments(events.into_iter()), |url| {
+            guide_destination(label, url, guides)
+        });
+        html::push_html(
             &mut content,
-            hide_markdown_comments(events.into_iter()),
-            |url| guide_destination(label, url, guides),
+            prose.into_iter().flat_map(|event| {
+                let alias = match &event {
+                    Event::Start(Tag::Heading { id: Some(id), .. }) => aliases.get(id.as_ref()),
+                    _ => None,
+                };
+                let anchor = alias.map(|id| {
+                    Event::Html(
+                        format!(r#"<span id="{}" aria-hidden="true"></span>"#, escaped(id)).into(),
+                    )
+                });
+                [anchor, Some(event)].into_iter().flatten()
+            }),
         );
         write!(
             index,
@@ -300,10 +313,38 @@ fn hide_markdown_comments<'a>(
     })
 }
 
-fn guide_headings(events: &mut [Event<'_>]) -> Option<String> {
+#[derive(Default)]
+struct HeadingIds {
+    used: BTreeSet<String>,
+    next_suffix: BTreeMap<String, usize>,
+}
+
+impl HeadingIds {
+    fn allocate(&mut self, base: String, first_suffix: usize) -> String {
+        let base = if base.is_empty() {
+            "section".into()
+        } else {
+            base
+        };
+        if self.used.insert(base.clone()) {
+            return base;
+        }
+        let number = self.next_suffix.entry(base.clone()).or_insert(first_suffix);
+        loop {
+            let anchor = format!("{base}-{number}");
+            *number += 1;
+            if self.used.insert(anchor.clone()) {
+                return anchor;
+            }
+        }
+    }
+}
+
+fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String, String>) {
     let mut title = None;
-    let mut anchors = BTreeSet::new();
-    let mut next_suffix = BTreeMap::new();
+    let mut current = HeadingIds::default();
+    let mut legacy = HeadingIds::default();
+    let mut aliases = BTreeMap::new();
     for index in 0..events.len() {
         let Event::Start(Tag::Heading { level, .. }) = &events[index] else {
             continue;
@@ -321,29 +362,37 @@ fn guide_headings(events: &mut [Event<'_>]) -> Option<String> {
         if level == HeadingLevel::H1 && title.is_none() && !text.trim().is_empty() {
             title = Some(text.trim().to_owned());
         }
-        let base = text
+        let old_base = text
             .split(|character: char| !(character.is_alphanumeric() || character == '_'))
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("-")
             .to_lowercase();
-        let base = if base.is_empty() { "section" } else { &base };
-        let mut anchor = base.to_owned();
-        if !anchors.insert(anchor.clone()) {
-            let number = next_suffix.entry(base.to_owned()).or_insert(2);
-            loop {
-                anchor = format!("{base}-{number}");
-                *number += 1;
-                if anchors.insert(anchor.clone()) {
-                    break;
+        let base = text
+            .trim()
+            .to_lowercase()
+            .chars()
+            .filter_map(|character| {
+                if character.is_whitespace() {
+                    Some('-')
+                } else {
+                    (character.is_alphanumeric() || matches!(character, '-' | '_'))
+                        .then_some(character)
                 }
-            }
+            })
+            .collect();
+        let anchor = current.allocate(base, 1);
+        let previous = legacy.allocate(old_base, 2);
+        if previous != anchor {
+            aliases.insert(anchor.clone(), previous);
         }
         if let Event::Start(Tag::Heading { id, .. }) = &mut events[index] {
             *id = Some(anchor.into());
         }
     }
-    title
+    // The same fragment cannot identify two headings. Canonical IDs take precedence.
+    aliases.retain(|_, previous| !current.used.contains(previous));
+    (title, aliases)
 }
 
 fn guide_destination<'a>(label: &str, url: CowStr<'a>, guides: &Files) -> CowStr<'a> {
@@ -355,13 +404,19 @@ fn guide_destination<'a>(label: &str, url: CowStr<'a>, guides: &Files) -> CowStr
     }
     let split = url.find(['?', '#']).unwrap_or(url.len());
     let (path, suffix) = url.split_at(split);
-    if let Some(stem) = path.strip_suffix(".md") {
-        let directory = label.rsplit_once('/').map(|(directory, _)| directory);
-        if resolve_relative(directory, path).is_some_and(|name| guides.contains_key(&name)) {
-            return format!("{stem}.html{suffix}").into();
-        }
-    }
-    url
+    let directory = label.rsplit_once('/').map(|(directory, _)| directory);
+    html_destination(path, suffix)
+        .filter(|_| {
+            resolve_relative(directory, path).is_some_and(|name| guides.contains_key(&name))
+        })
+        .map_or(url, CowStr::from)
+}
+
+fn html_destination(path: &str, suffix: &str) -> Option<String> {
+    let (prefix, name) = path.split_at(path.rfind('/').map_or(0, |index| index + 1));
+    let name = decode_path_segment(name)?;
+    let stem = name.strip_suffix(".md")?;
+    Some(format!("{prefix}{}.html{suffix}", url_path(stem)))
 }
 
 fn supplemental_page(
@@ -739,8 +794,15 @@ fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) 
 fn render_prose<'a>(
     output: &mut String,
     parser: impl Iterator<Item = Event<'a>>,
-    mut destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
+    destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
 ) {
+    html::push_html(output, prose_events(parser, destination).into_iter());
+}
+
+fn prose_events<'a>(
+    parser: impl Iterator<Item = Event<'a>>,
+    mut destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
+) -> Vec<Event<'a>> {
     let mut events = Vec::new();
     let mut code: Option<String> = None;
     for event in parser {
@@ -780,7 +842,7 @@ fn render_prose<'a>(
             event => events.push(event),
         }
     }
-    html::push_html(output, events.into_iter());
+    events
 }
 
 struct ModuleLinks<'a> {
@@ -799,10 +861,10 @@ impl ModuleLinks<'_> {
         }
         let split = url.find(['?', '#']).unwrap_or(url.len());
         let (path, suffix) = url.split_at(split);
-        if let Some(markdown_stem) = path.strip_suffix(".md") {
-            if self.is_module_page(path) {
-                url = format!("{markdown_stem}.html{suffix}").into();
-            }
+        if let Some(destination) =
+            html_destination(path, suffix).filter(|_| self.is_module_page(path))
+        {
+            url = destination.into();
         }
         if let Some(module_url) = self.summary_url {
             if url.is_empty() || url.starts_with(['#', '?']) {

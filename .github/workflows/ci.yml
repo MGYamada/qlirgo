@@ -67,12 +67,21 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path="$release_source_dir/Cargo.toml" > "$RUNNER_TEMP/archive-dependencies.json"
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/archive-dependencies.json" --manifest-path="$release_source_dir/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_release.py" --source-root="$release_source_dir" --bin-dir="$release_source_dir/target/release" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+      - name: Test stdlib documentation search in Chromium
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        shell: bash
+        run: |
+          browser_test_dir="$RUNNER_TEMP/qlidoc-browser"
+          npm install --prefix "$browser_test_dir" --no-audit --no-fund --save-exact playwright-core@1.62.1
+          NODE_PATH="$browser_test_dir/node_modules" node qrates/qlidoc/tests/search.cjs \
+            "$RUNNER_TEMP/qlirgo-source/target/release/qlidoc" "$(command -v google-chrome)"
       - name: Verify declared documentation examples
         shell: bash
         run: |
           release_source_dir="$RUNNER_TEMP/qlirgo-source"
           python3 scripts/verify_doc_examples.py --root="$release_source_dir" \
             --document=README.crates.md --document=docs/adoption-plan.md \
+            --document=manual/src/quickstart.md --document=manual/src/linting.md \
             --bin-dir="$release_source_dir/target/release" --output="$RUNNER_TEMP/documentation-examples.json"
           python3 scripts/test_doc_examples.py --bin-dir="$release_source_dir/target/release"
           python3 scripts/test_stdlib_evidence.py

@@ -394,21 +394,10 @@ pub fn cli(args: &[OsString]) -> ExitCode {
         let configured_file_list = report.envelope.command == "fmt"
             && options.emit.unwrap_or_default() == EmitMode::Files
             && result["format_config"]["settings"]["print_misformatted_file_names"] == true;
-        if (options.files_with_diff || configured_file_list)
-            && (report.exit_code == 0
-                || report
-                    .envelope
-                    .diagnostics
-                    .iter()
-                    .all(|item| item.severity != "error" || item.id == "formatting_required"))
-        {
-            let files = result["changed_files"].as_array().expect("changed paths");
-            let mut text = String::new();
-            for file in files {
-                text.push_str(file.as_str().expect("changed path"));
-                text.push('\n');
+        if options.files_with_diff || configured_file_list {
+            if let Some(files) = support::report::changed_file_list(&report) {
+                return emit_preview(files.as_bytes(), &report);
             }
-            return emit_preview(text.as_bytes(), &report);
         }
         if options.emit == Some(EmitMode::Diff) && result["formatted_source_id"].is_string() {
             let patch = result["diff"].as_str().expect("validated patch");
