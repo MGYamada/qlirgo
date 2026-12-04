@@ -185,7 +185,8 @@ fn capture_checker() -> Result<SelectedExecutable, Diagnostic> {
             format!("Cannot resolve selected Qleisli native checker: {error}"),
         )
     })?;
-    SelectedExecutable::capture(&resolved)
+    // Qleisli canonicalizes the checker path before running native acceptance.
+    SelectedExecutable::capture_reopenable(&resolved)
         .map_err(|error| Diagnostic::error("doc_test_checker", "qlirgo", error.message))
 }
 

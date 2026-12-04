@@ -200,7 +200,8 @@ original module names, normal visibility and captured manifest configuration.
 The two input forms are mutually exclusive. `--test` has no rendering options.
 
 The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
-to run. It resolves any symlinks before capturing the selected executable.
+to run. It resolves any symlinks and captures the selected checker in a
+private executable file with a path Qleisli can resolve during native acceptance.
 Each runnable example begins with a one-line
 `<!-- qlirgo-example {…} -->` annotation with `"expect":"run"`. Other
 documentation expectation kinds are handled by the development verifier.
