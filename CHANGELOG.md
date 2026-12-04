@@ -1,5 +1,11 @@
 # Changelog
 
+## qlirgo 0.3.0 — 2026-12-04
+
+- Create and adopt local library qrates, inspect manifests, edit qrate versions and diagnose bundle setup with the qlirgo CLI.
+- Publish the mdBook user manual with reproducible builds and live GitHub Pages verification.
+- Improve qlidoc guide navigation and declaration search, and add three opt-in qlinties advisories.
+
 ## qlirgo 0.3.0-beta — 2026-12-04
 
 - Diagnose missing or incompatible tools and check the configured native checker with `qlirgo doctor`.
