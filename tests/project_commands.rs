@@ -119,3 +119,95 @@ fn metadata_reads_a_legacy_manifest_without_roots_or_checker() {
     assert_eq!(report["result"]["manifest"], "Qargo.toml");
     assert!(!project.join("src").exists());
 }
+
+#[test]
+fn set_version_previews_and_preserves_every_other_manifest_byte() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("editable");
+    fs::create_dir(&project).unwrap();
+    report(&project, &["init"], 0);
+    let primary = project.join("Qlirgo.toml");
+    let legacy = project.join("Qargo.toml");
+    let original = fs::read_to_string(&primary)
+        .unwrap()
+        .replace(
+            "version = \"0.1.0\"",
+            "version   =  '0.1.0'   # package version",
+        )
+        .replace('\n', "\r\n");
+    fs::write(&primary, &original).unwrap();
+    let preview = report(&project, &["set-version", "0.2.0-alpha.1", "--dry-run"], 0);
+    assert_eq!(preview["result"]["written"], false);
+    assert_eq!(fs::read_to_string(&primary).unwrap(), original);
+    fs::copy(&primary, &legacy).unwrap();
+    let duplicate = report(&project, &["set-version", "0.2.0-alpha.1"], 1);
+    assert_eq!(duplicate["diagnostics"][0]["id"], "manifest_write_conflict");
+    assert_eq!(fs::read_to_string(&primary).unwrap(), original);
+    fs::remove_file(&primary).unwrap();
+    let applied = report(&project, &["set-version", "0.2.0-alpha.1"], 0);
+    assert_eq!(applied["result"]["manifest"], "Qargo.toml");
+    assert_eq!(applied["result"]["written"], true);
+    assert_eq!(
+        fs::read_to_string(&legacy).unwrap(),
+        original.replace("'0.1.0'", "'0.2.0-alpha.1'")
+    );
+    let repeat = report(&project, &["set-version", "0.2.0-alpha.1"], 0);
+    assert_eq!(repeat["result"]["written"], false);
+    report(&project, &["set-version", "0.2.0-alpha.01"], 2);
+    report(&project, &["metadata", "--dry-run"], 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn set_version_cannot_edit_through_a_concurrent_writer_or_symlink() {
+    use rustix::fs::{FlockOperation, flock};
+    use std::os::unix::fs::symlink;
+
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("locked");
+    fs::create_dir(&project).unwrap();
+    report(&project, &["init"], 0);
+    let path = project.join("Qlirgo.toml");
+    let original = fs::read(&path).unwrap();
+    let held = fs::File::open(&project).unwrap();
+    flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
+    let failed = report(&project, &["set-version", "1.0.0"], 1);
+    assert_eq!(failed["diagnostics"][0]["id"], "manifest_write_lock");
+    assert_eq!(fs::read(&path).unwrap(), original);
+    drop(held);
+    let external = home.path().join("external");
+    fs::rename(&path, &external).unwrap();
+    symlink(&external, &path).unwrap();
+    report(&project, &["set-version", "1.0.0"], 1);
+    assert_eq!(fs::read(&external).unwrap(), original);
+}
+
+#[test]
+fn doctor_checks_the_installed_bundle_and_reports_an_unset_checker() {
+    let home = tempfile::tempdir().unwrap();
+    let ready = report(home.path(), &["doctor"], 0);
+    assert_eq!(ready["result"]["checks"].as_array().unwrap().len(), 4);
+    assert!(
+        ready["result"]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|check| check["status"] == "ready")
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(home.path())
+        .env_remove("QLEISLI_KERNEL")
+        .args(["doctor", "--format=json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let missing: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(missing["result"]["checks"][3]["status"], "missing");
+    assert!(
+        missing["diagnostics"][0]["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("QLEISLI_KERNEL")
+    );
+}

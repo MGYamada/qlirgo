@@ -51,6 +51,9 @@ Keep the files from the checker distribution together and set
 export QLEISLI_KERNEL=/absolute/path/to/bin/qleisli-kernel
 ```
 
+With qlirgo 0.3.0-beta or later, run `qlirgo doctor` to verify the native
+checker and the other executables selected for the bundle.
+
 Checking, building, and linting nonempty qrate sources and running executable
 documentation examples require the checker. Formatting and documentation
 generation use the linked syntax parser and can run before checker setup.

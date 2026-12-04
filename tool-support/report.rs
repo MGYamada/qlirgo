@@ -345,6 +345,29 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     writeln!(output, "  Created: {path}")?;
                 }
             }
+        } else if report.envelope.format == "qlirgo.result" && report.envelope.command == "doctor" {
+            writeln!(output, "qlirgo doctor: {}", report.envelope.outcome)?;
+            for check in result["checks"].as_array().into_iter().flatten() {
+                writeln!(
+                    output,
+                    "  {}: {}",
+                    check["name"].as_str().unwrap_or(""),
+                    check["status"].as_str().unwrap_or("")
+                )?;
+            }
+        } else if report.envelope.format == "qlirgo.result"
+            && report.envelope.command == "set-version"
+        {
+            let name = result["manifest"].as_str().unwrap_or("");
+            let previous = result["previous_version"].as_str().unwrap_or("");
+            let version = result["version"].as_str().unwrap_or("");
+            if result["written"] == true {
+                writeln!(output, "Updated {name}: {previous} → {version}")?;
+            } else if result["dry_run"] == true && previous != version {
+                writeln!(output, "Would update {name}: {previous} → {version}")?;
+            } else {
+                writeln!(output, "{name} already declares {version}")?;
+            }
         } else if report.envelope.command == "list-rules" {
             writeln!(
                 output,

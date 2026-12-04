@@ -1,5 +1,10 @@
 # Changelog
 
+## qlirgo 0.3.0-beta — 2026-12-04
+
+- Diagnose missing or incompatible tools and check the configured native checker with `qlirgo doctor`.
+- Inspect and edit a qrate version using `qlirgo metadata` and `qlirgo set-version [--dry-run]`.
+
 ## qlirgo 0.3.0-alpha — 2026-12-04
 
 - Create or adopt a local qrate with `qlirgo new` or `qlirgo init` and inspect its manifest with `qlirgo metadata`.

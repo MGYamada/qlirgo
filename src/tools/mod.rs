@@ -94,6 +94,22 @@ fn run_staged<T>(
     Ok(accepted)
 }
 
+pub(crate) fn inspect_version(
+    name: &str,
+    orchestrator: &ToolIdentity,
+) -> Result<Value, Diagnostic> {
+    let path = selection::find_tool(name, None)?;
+    let tool = SelectedExecutable::capture(&path)?;
+    let mut command = tool.command()?;
+    command.args(["--version", "--format=json"]);
+    let output = process::bounded_output(&mut command, 16 * 1024)?;
+    tool.verify()?;
+    let result = response::version_response(&output.stdout, output.status, name, tool.digest())?;
+    orchestrator.verify()?;
+    output.accept();
+    Ok(result)
+}
+
 pub(crate) fn lint(
     sources: &FrozenSources,
     configuration: &Files,

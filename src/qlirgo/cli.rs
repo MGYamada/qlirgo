@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME]\nqlirgo init [PATH] [--name NAME]\nqlirgo metadata [--manifest-path=PATH]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME]\nqlirgo init [PATH] [--name NAME]\nqlirgo metadata [--manifest-path=PATH]\nqlirgo doctor\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlinties --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -18,6 +18,8 @@ struct Options {
     manifest: Option<PathBuf>,
     source: Option<PathBuf>,
     project_name: Option<String>,
+    project_version: Option<String>,
+    dry_run: bool,
     qlinties: Option<PathBuf>,
     lint_config: Option<PathBuf>,
     scope_reporting: ScopeReporting,
@@ -66,6 +68,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             }
             options.manifest =
                 Some(path_argument("--manifest-path", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--dry-run" {
+            if std::mem::replace(&mut options.dry_run, true) {
+                return Err(usage("--dry-run may only be supplied once."));
+            }
         } else if arg == "--name" || arg.starts_with("--name=") {
             if options.project_name.is_some() {
                 return Err(usage("--name may only be supplied once."));
@@ -175,7 +181,17 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             return Err(usage(format!("Unknown option: {arg}")));
         } else if options.command.is_empty() {
             if ![
-                "check", "build", "lint", "fmt", "test", "doc", "new", "init", "metadata",
+                "check",
+                "build",
+                "lint",
+                "fmt",
+                "test",
+                "doc",
+                "new",
+                "init",
+                "metadata",
+                "doctor",
+                "set-version",
             ]
             .contains(&arg)
             {
@@ -188,6 +204,13 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(diagnostic);
             }
             options.command = arg.into();
+        } else if options.command == "set-version" && options.project_version.is_none() {
+            if !super::manifest::valid_qrate_version(arg) {
+                return Err(usage(
+                    "Expected a canonical MAJOR.MINOR.PATCH qrate version with an optional prerelease suffix.",
+                ));
+            }
+            options.project_version = Some(arg.into());
         } else if ["lint", "fmt", "doc", "new", "init"].contains(&options.command.as_str())
             && options.source.is_none()
             && !arg.is_empty()
@@ -199,6 +222,9 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     }
     if options.command.is_empty() {
         return Err(usage("A command is required. Use qlirgo --help."));
+    }
+    if options.dry_run && options.command != "set-version" {
+        return Err(usage("--dry-run applies only to set-version."));
     }
     if options.project_name.is_some() && !matches!(options.command.as_str(), "new" | "init") {
         return Err(usage("--name applies only to new and init."));
@@ -286,7 +312,9 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             "--include-source and --include-proofs require HTML output.",
         ));
     }
-    if ["help", "version"].contains(&options.command.as_str()) && options.manifest.is_some() {
+    if ["help", "version", "doctor"].contains(&options.command.as_str())
+        && options.manifest.is_some()
+    {
         return Err(usage("--manifest-path requires a qrate command."));
     }
     if matches!(options.command.as_str(), "new" | "init") {
@@ -315,6 +343,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     Ok(match options.command.as_str() {
         "help" => Request::Help,
         "version" => Request::Version,
+        "doctor" => Request::Doctor,
+        "set-version" => Request::SetVersion {
+            manifest: options.manifest,
+            version: options
+                .project_version
+                .ok_or_else(|| usage("set-version requires VERSION."))?,
+            dry_run: options.dry_run,
+        },
         "metadata" => Request::Metadata {
             manifest: options.manifest,
         },

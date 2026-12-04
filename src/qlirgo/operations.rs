@@ -13,7 +13,7 @@ use super::environment::EffectiveStd;
 use super::manifest;
 use super::request::{QrateOperation, Request};
 use super::subject::CapturedSubject;
-use super::{FORMAT, build, cli, error, project};
+use super::{FORMAT, build, cli, doctor, error, project, version};
 
 fn failed(command: &str, diagnostic: Diagnostic, result: Value) -> Report {
     let mut report = Report::fail(FORMAT, command, diagnostic, 1);
@@ -101,6 +101,12 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             "version",
             tool_info("qlirgo", crate::VERSION)?,
         )),
+        Request::Doctor => doctor::inspect(),
+        Request::SetVersion {
+            manifest,
+            version,
+            dry_run,
+        } => version::set(manifest.as_deref(), version, *dry_run),
         Request::Scaffold { kind, path, name } => project::scaffold(*kind, path, name.as_deref()),
         Request::Metadata { manifest } => project::metadata(manifest.as_deref()),
         Request::Qrate {

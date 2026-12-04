@@ -58,6 +58,19 @@ pub(super) struct Tool {
     profile: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionTool {
+    tool: Tool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum VersionResult {
+    Direct(Tool),
+    Wrapped(VersionTool),
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct LintResult {
@@ -89,6 +102,42 @@ pub(super) fn tool_matches(tool: &Value, name: &str, digest: &str) -> bool {
         && tool["qleisli_version"] == QLEISLI_VERSION
         && tool["profile"] == PROFILE
         && tool["executable_sha256"] == digest
+}
+
+pub(super) fn version_response(
+    bytes: &[u8],
+    status: i32,
+    name: &str,
+    digest: &str,
+) -> Result<Value, Diagnostic> {
+    let report: Response<VersionResult> = serde_json::from_slice(bytes)
+        .map_err(|_| transport("Selected tool returned an invalid version report."))?;
+    let identity = match (name, report.result) {
+        ("qlidoc", VersionResult::Direct(tool))
+        | ("qlinties" | "qlifmt", VersionResult::Wrapped(VersionTool { tool })) => tool,
+        _ => {
+            return Err(transport(
+                "Selected tool returned an incompatible version result.",
+            ));
+        }
+    };
+    let tool = serde_json::to_value(identity)
+        .map_err(|_| transport("Selected tool version could not be decoded."))?;
+    if status != 0
+        || report.format != format!("{name}.result")
+        || report.version != 1
+        || report.command != "version"
+        || report.outcome != "ok"
+        || !report.diagnostics.is_empty()
+        || !tool_matches(&tool, name, digest)
+    {
+        return Err(Diagnostic::error(
+            "tool_incompatible",
+            "tool",
+            "The selected tool does not match this qlirgo build's required product version, Qleisli release, profile or executable identity.",
+        ));
+    }
+    Ok(tool)
 }
 
 fn step_valid(step: &Value, source_count: usize) -> bool {

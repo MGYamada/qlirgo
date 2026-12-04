@@ -590,6 +590,9 @@ def qrate_inputs_empty(root):
 
 
 def verify_project_workflow(binary, environment):
+    doctor = invoke(binary, ["doctor"], environment, "qlirgo")["result"]
+    require([item["status"] for item in doctor["checks"]] == ["ready"] * 4,
+            "Installed bundle failed its readiness checks")
     with tempfile.TemporaryDirectory(prefix="qlirgo-starter-") as directory:
         project = Path(directory) / "first qrate"
         created = invoke(binary, ["new", str(project), "--name=first"], environment, "qlirgo")
@@ -599,6 +602,17 @@ def verify_project_workflow(binary, environment):
         metadata = invoke(binary, ["metadata", *selection], environment, "qlirgo")["result"]
         require(metadata["qrate"] == {"name": "first", "version": "0.1.0", "edition": "2026"},
                 "Unexpected starter metadata")
+        original = (project / "Qlirgo.toml").read_bytes()
+        preview = invoke(binary, ["set-version", "0.1.1", "--dry-run", *selection], environment, "qlirgo")["result"]
+        require(not preview["written"] and (project / "Qlirgo.toml").read_bytes() == original,
+                "Version preview changed the manifest")
+        changed = invoke(binary, ["set-version", "0.1.1", *selection], environment, "qlirgo")["result"]
+        require(changed["written"] and changed["previous_version"] == "0.1.0",
+                "Version update did not report the expected change")
+        adopted = Path(directory) / "adopted"
+        adopted.mkdir()
+        invoke(binary, ["init", str(adopted)], environment, "qlirgo")
+        require((adopted / "Qlirgo.toml").is_file(), "Adoption did not create a manifest")
         for command in (["check"], ["build"], ["lint"], ["fmt", "--check"],
                         ["doc", "--output-format=html"], ["doc", "--test"]):
             completed = invoke(binary, [*command, *selection], environment, "qlirgo")
