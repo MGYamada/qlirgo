@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 11;
+pub const CATALOG_VERSION: u32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -690,23 +690,298 @@ pub const UNUSED_STATIC_PARAMETER: Rule = Rule {
     suggestion: "Review the parameter and any callers before changing the declaration's interface.",
 };
 
+pub const BIT_COMPLEMENTED_CONJUNCTIONS: Rule = Rule {
+    id: "bit_complemented_conjunctions",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a and b) xor ((not b) and a) }",
+    corrected_example: Some("fn sample(a: Bit, _b: Bit) -> Bit { a }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An xor combines two conjunctions with a shared Bit and opposite tests of another Bit.",
+    rationale: "Exactly one of the complementary conjunctions holds whenever the shared Bit is one.",
+    suggestion: "Use the shared Bit directly.",
+};
+
+pub const BIT_DUPLICATE_CONJUNCTION: Rule = Rule {
+    id: "bit_duplicate_conjunction",
+    example: "classical fn sample(a: Bit, b: Bit) -> Bit { (a and b) xor (b and a) }",
+    corrected_example: Some("classical fn sample(_a: Bit, _b: Bit) -> Bit { 0 }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An xor combines the same conjunction of two local Bits twice.",
+    rationale: "Conjunction is commutative and equal Bits cancel in xor.",
+    suggestion: "Use Bit 0 for these local operands.",
+};
+
+pub const BIT_XOR_SHARED_OPERAND: Rule = Rule {
+    id: "bit_xor_shared_operand",
+    example: "fn sample(a: Bit, b: Bit, c: Bit) -> Bit { (a xor b) xor (c xor a) }",
+    corrected_example: Some("fn sample(_a: Bit, b: Bit, c: Bit) -> Bit { b xor c }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two nested xor expressions share a local Bit.",
+    rationale: "Each local Bit that occurs in both pairs cancels.",
+    suggestion: "Keep the xor of the remaining Bits, or use Bit 0 if both pairs cancel.",
+};
+
+pub const FINISH_UNIT_ROUND_TRIP: Rule = Rule {
+    id: "finish_unit_round_trip",
+    example: "fn sample() -> Unit { finish(unit(())) }",
+    corrected_example: Some("fn sample() -> Unit { () }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "The unit primitive creates a zero-axis owner immediately consumed by finish.",
+    rationale: "Using a quantum Unit boundary in both directions can obscure a plain Unit result.",
+    suggestion: "Use a Unit literal if the round trip is not intentional.",
+};
+
+pub const FRESH_BIT_IMMEDIATELY_CONSUMED: Rule = Rule {
+    id: "fresh_bit_immediately_consumed",
+    example: "observe fn sample() -> Bit { measure_z(init0()) }",
+    corrected_example: Some("observe fn sample() -> Bit { let q = h(init0()); measure_z(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A fresh Bit from the standard init0 definition is immediately measured or discarded.",
+    rationale: "Immediate consumption can reveal that a planned operation was omitted.",
+    suggestion: "Review whether the direct measurement or discard of the fresh owner is intentional.",
+};
+
+pub const IF_BIT_MASK: Rule = Rule {
+    id: "if_bit_mask",
+    example: "fn sample(select: Bit, value: Bit) -> Bit { if select { value } else { 0 } }",
+    corrected_example: Some("fn sample(select: Bit, value: Bit) -> Bit { select and value }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "One branch returns a local Bit and the other returns zero.",
+    rationale: "A conjunction expresses a Bit gated by the condition.",
+    suggestion: "Combine the returned Bit with the condition or its negation, according to the branch.",
+};
+
+pub const IF_COMPLEMENTED_CONDITION: Rule = Rule {
+    id: "if_complemented_condition",
+    example: "fn sample(bit: Bit, a: Bit, b: Bit) -> Bit { if bit { if not bit { a } else { b } } else { a } }",
+    corrected_example: Some(
+        "fn sample(bit: Bit, a: Bit, b: Bit) -> Bit { if bit { b } else { a } }",
+    ),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An inner conditional negates the Bit already tested by its enclosing branch.",
+    rationale: "Entering the outer branch determines the value of the inner condition.",
+    suggestion: "Use the selected inner block and preserve its statements and bindings.",
+};
+
+pub const LET_TUPLE_AND_RETURN: Rule = Rule {
+    id: "let_tuple_and_return",
+    example: "fn sample(x: Bit, y: Bit) -> (Bit, Bit) { let (a, b) = (x, y); (a, b) }",
+    corrected_example: Some("fn sample(x: Bit, y: Bit) -> (Bit, Bit) { (x, y) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "The block destructures its last bound value and reconstructs the same tuple.",
+    rationale: "A tuple returned in the same shape and order can be returned directly.",
+    suggestion: "Return the initializer once, preserving its evaluation and ownership transfers.",
+};
+
+pub const MATCH_VARIANT_IDENTITY: Rule = Rule {
+    id: "match_variant_identity",
+    example: "enum Mode { A, B }\nfn sample(mode: Mode) -> Mode { match mode { Mode::A => Mode::A, Mode::B => Mode::B } }",
+    corrected_example: Some("enum Mode { A, B }\nfn sample(mode: Mode) -> Mode { mode }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Each arm of this exhaustive enum match returns its own variant.",
+    rationale: "The match reproduces the selector without changing its value.",
+    suggestion: "Use the selector directly and retain its evaluation.",
+};
+
+pub const MERGE_ADJACENT_IMPORTS: Rule = Rule {
+    id: "merge_adjacent_imports",
+    example: "use std::gate::x;\nuse std::gate::z;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { z(x(q)) }",
+    corrected_example: Some(
+        "use std::gate::{x, z};\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { z(x(q)) }",
+    ),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Consecutive imports with the same parent path and visibility are written separately.",
+    rationale: "A grouped import keeps sibling declarations together.",
+    suggestion: "Group these imports under their common parent path.",
+};
+
+pub const REDUNDANT_UNIT_STATEMENT: Rule = Rule {
+    id: "redundant_unit_statement",
+    example: "fn sample(bit: Bit) -> Bit { (); bit }",
+    corrected_example: Some("fn sample(bit: Bit) -> Bit { bit }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A statement evaluates only a Unit literal.",
+    rationale: "Evaluating this literal has no effects and its value is ignored.",
+    suggestion: "Remove the Unit literal statement.",
+};
+
+pub const SHADOWED_BY_LITERAL_BINDING: Rule = Rule {
+    id: "shadowed_by_literal_binding",
+    example: "fn sample(bit: Bit) -> Bit { let bit = 0; bit }",
+    corrected_example: Some("fn sample(_input: Bit) -> Bit { let bit = 0; bit }"),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Bit or Unit literal is assigned a name that already denotes a runtime binding.",
+    rationale: "The new literal hides the previous binding without reading it.",
+    suggestion: "Use a distinct name if both bindings should be visible.",
+};
+
+pub const SINGLE_MEMBER_IMPORT_GROUP: Rule = Rule {
+    id: "single_member_import_group",
+    example: "use std::gate::{x};\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { x(q) }",
+    corrected_example: Some("use std::gate::x;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { x(q) }"),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A braced import statement contains a single written leaf.",
+    rationale: "A direct import is easier to read when a group has one member.",
+    suggestion: "Use the direct import path and retain any comments.",
+};
+
+pub const SPLIT_JOIN_ROUND_TRIP: Rule = Rule {
+    id: "split_join_round_trip",
+    example: "fn sample(a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, Q<Bit>) { split(join(a, b)) }",
+    corrected_example: Some("fn sample(a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, Q<Bit>) { (a, b) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "The split primitive immediately separates the owners passed to join.",
+    rationale: "A temporary owned register adds a structural step when the separate owners are needed.",
+    suggestion: "Return the owners together in their original order, evaluating each input once.",
+};
+
+pub const STATIC_FACTOR_COMMON_NAT: Rule = Rule {
+    id: "static_factor_common_nat",
+    example: "static fn sample[const n: Nat]() -> Nat { n * 2 + 3 * n }",
+    corrected_example: Some("static fn sample[const n: Nat]() -> Nat { n * 5 }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A sum combines two positive literal multiples of the same static natural.",
+    rationale: "Factoring these terms retains the same checked unsigned arithmetic boundary.",
+    suggestion: "Multiply the common natural by the sum of the two coefficients.",
+};
+
+pub const STATIC_OFFSET_CANCELLATION: Rule = Rule {
+    id: "static_offset_cancellation",
+    example: "static fn sample[const n: Nat]() -> Nat { (n + 2) - 2 }",
+    corrected_example: None,
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A nonzero literal offset is applied to a static natural and then reversed.",
+    rationale: "The original natural is recovered whenever the intermediate arithmetic succeeds.",
+    suggestion: "Review the offset operations and preserve their overflow or underflow checks.",
+};
+
+pub const STATIC_SHIFTED_COMPARISON: Rule = Rule {
+    id: "static_shifted_comparison",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n < n + 1 { b } else { not b } }",
+    corrected_example: None,
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An if static compares a natural name with the same natural shifted by a nonzero literal.",
+    rationale: "The shift fixes the ordering when the shifted value is defined.",
+    suggestion: "Review the fixed branch and preserve the checked arithmetic that computes the offset.",
+};
+
+pub const SYMBOLIC_EMPTY_STATIC_FOLD: Rule = Rule {
+    id: "symbolic_empty_static_fold",
+    example: "fn sample[const n: Nat](bit: Bit) -> Bit { for static _i in n..n carry state = bit { yield not state; } }",
+    corrected_example: Some("fn sample[const _n: Nat](bit: Bit) -> Bit { bit }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both ends of a static fold range refer to the same visible natural.",
+    rationale: "A half-open range with equal bounds has no iterations.",
+    suggestion: "Use the initial carry once if the empty range is intentional.",
+};
+
+pub const SYMBOLIC_SINGLE_ITERATION_STATIC_FOLD: Rule = Rule {
+    id: "symbolic_single_iteration_static_fold",
+    example: "fn sample[const n: Nat](bit: Bit) -> Bit { for static _i in n..n + 1 carry state = bit { yield not state; } }",
+    corrected_example: None,
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "One bound of a static fold differs from the other by one around the same natural.",
+    rationale: "The fold executes one iteration whenever its bounds are defined.",
+    suggestion: "Review the single iteration and preserve bound checks and carry evaluation.",
+};
+
+pub const TRIVIAL_STATIC_REQUIREMENT: Rule = Rule {
+    id: "trivial_static_requirement",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit requires 1 <= 2 { b }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A static requirement compares two concrete naturals and always holds.",
+    rationale: "An unconditional requirement can obscure the real constraints on the declaration.",
+    suggestion: "Remove the requirement if it is not intentional documentation.",
+};
+
+pub const UNCHANGED_STATIC_TUPLE_CARRY: Rule = Rule {
+    id: "unchanged_static_tuple_carry",
+    example: "fn sample(a: Bit, b: Bit) -> (Bit, Bit) { for static _i in 0..2 carry (x, y) = (a, b) { yield (x, y); } }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> (Bit, Bit) { (a, b) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Every iteration of a nonempty literal-range static fold reconstructs its tuple carry unchanged.",
+    rationale: "A statement-free carry that retains its shape and order does not change across iterations.",
+    suggestion: "Return the initial carry once if the fold is unnecessary.",
+};
+
+pub const UNUSED_CLASSICAL_LOCAL: Rule = Rule {
+    id: "unused_classical_local",
+    example: "fn sample(b: Bit) -> Bit { let unused = not b; b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { let _unused = not b; b }"),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A locally bound Bit or Unit with a recognized initializer has no use before its binding ends.",
+    rationale: "An unused binding can conceal a missing result or a deliberate side effect.",
+    suggestion: "Use the value or mark the binding as intentional, preserving any evaluation and quantum operations.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 54] = [
+pub const RULES: [Rule; 76] = [
     ABSOLUTE_PATHS,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
+    BIT_COMPLEMENTED_CONJUNCTIONS,
+    BIT_DUPLICATE_CONJUNCTION,
     BIT_FACTOR_COMMON_OPERAND,
     BIT_IDENTITY,
     BIT_MIXED_ABSORPTION,
     BIT_NESTED_COMPLEMENT,
     BIT_XOR_NEGATED_OPERANDS,
     BIT_XOR_ONE,
+    BIT_XOR_SHARED_OPERAND,
     COHERENT_SAME_ARMS,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EMPTY_STATIC_FOLD,
     EQ_OP,
+    FINISH_UNIT_ROUND_TRIP,
+    FRESH_BIT_IMMEDIATELY_CONSUMED,
+    IF_BIT_MASK,
     IF_BIT_XOR,
+    IF_COMPLEMENTED_CONDITION,
     IF_FIXED_BIT_RESULT,
     IF_KNOWN_BIT_BRANCH,
     IF_NOT_ELSE,
@@ -714,6 +989,7 @@ pub const RULES: [Rule; 54] = [
     IF_SAME_THEN_ELSE,
     IMMEDIATE_RECORD_PROJECTION,
     LET_AND_RETURN,
+    LET_TUPLE_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
     LET_UNIT_VALUE,
     LITERAL_BIT_EXPRESSION,
@@ -722,6 +998,8 @@ pub const RULES: [Rule; 54] = [
     LITERAL_STATIC_ARITHMETIC,
     LITERAL_STATIC_IF_CONDITION,
     MATCH_SAME_ARMS,
+    MATCH_VARIANT_IDENTITY,
+    MERGE_ADJACENT_IMPORTS,
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
@@ -730,17 +1008,29 @@ pub const RULES: [Rule; 54] = [
     REDUNDANT_REPEAT_ZERO,
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
+    REDUNDANT_UNIT_STATEMENT,
+    SHADOWED_BY_LITERAL_BINDING,
     SINGLE_ARM_MATCH,
     SINGLE_ITERATION_STATIC_FOLD,
+    SINGLE_MEMBER_IMPORT_GROUP,
+    SPLIT_JOIN_ROUND_TRIP,
     STATIC_AFFINE_COMPARISON,
+    STATIC_FACTOR_COMMON_NAT,
     STATIC_IF_SAME_RESULT,
     STATIC_MULTIPLY_ZERO,
     STATIC_NAT_UPPER_BOUND_COMPARISON,
     STATIC_NAT_ZERO_COMPARISON,
+    STATIC_OFFSET_CANCELLATION,
     STATIC_REPEATED_ADDEND,
     STATIC_SELF_SUBTRACTION,
+    STATIC_SHIFTED_COMPARISON,
+    SYMBOLIC_EMPTY_STATIC_FOLD,
+    SYMBOLIC_SINGLE_ITERATION_STATIC_FOLD,
+    TRIVIAL_STATIC_REQUIREMENT,
     UNCHANGED_STATIC_FOLD_CARRY,
+    UNCHANGED_STATIC_TUPLE_CARRY,
     UNIT_ARG,
+    UNUSED_CLASSICAL_LOCAL,
     UNUSED_CLASSICAL_PARAMETER,
     UNUSED_IMPORT,
     UNUSED_STATIC_FOLD_INDEX,

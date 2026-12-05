@@ -4,13 +4,13 @@ This local qrate contains one short Qleisli management sample, `src/smoke.qli`, 
 
 qlinties is part of the standard Rust bundle alongside qlifmt and qlidoc. Snapshot, diagnostic, identity and syntax utilities come from the neutral Rust modules in `tool-support/`. qlifmt formats Qleisli sources; qlidoc generates Markdown from syntax and doc comments. QLT execution remains unavailable. Qlirgo never substitutes Cargo tests or Rustdoc for Qleisli tools. Build records, lint results, formatting, and generated documentation are metadata, not mathematical evidence.
 
-`qlinties --list-rules --format=json` returns rule catalog version 10. The
+`qlinties --list-rules --format=json` returns rule catalog version 12. The
 catalog is available outside a qrate and without a native checker. The default
 warnings are `unused_import`, `redundant_repeat_one`, and `double_inverse`.
 Use an explicit `--lint-config` to enable other rules, including
-`nested_bit_repetition` for repeated operands in nested Bit operations,
-`static_nat_zero_comparison` for static comparisons with a fixed result, and
-`unchanged_static_fold_carry` for a static fold whose body returns its carry.
+`bit_xor_shared_operand` for two xor pairs with a shared Bit,
+`static_factor_common_nat` for checked natural arithmetic, and
+`split_join_round_trip` for a structural quantum ownership round trip.
 Lint diagnostics join to catalog entries by diagnostic ID. See
 [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 

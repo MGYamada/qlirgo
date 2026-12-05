@@ -38,37 +38,42 @@ fn result(report: &Report) -> &Value {
 #[test]
 fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
     let qrate = qrate();
-    let source = "static fn double[const n: Nat]() -> Nat { n + n }";
-    fs::write(qrate.path().join("src/sizes.qli"), source).unwrap();
-    let tool = concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"));
-    let default = run(qrate.path(), "lint", &[tool, "--deny-warnings"]);
-    assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
-    assert!(default.envelope.diagnostics.is_empty());
-    let path = qrate.path().join("lint.json");
-    let config = format!("--lint-config={}", path.display());
-    for (level, severity, reason) in [
-        ("warn", "warning", "denied_warnings"),
-        ("deny", "error", "denied_lints"),
+    for (rule, expression) in [
+        ("static_repeated_addend", "n + n"),
+        ("static_factor_common_nat", "n * 2 + 3 * n"),
     ] {
-        fs::write(
-            &path,
-            json!({
-                "version": 1,
-                "settings": [{"kind": "rule", "id": "static_repeated_addend", "level": level}]
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let report = run(qrate.path(), "lint", &[tool, &config, "--deny-warnings"]);
-        assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
-        assert_eq!(result(&report)["steps"][2]["reason"], reason);
-        let [diagnostic] = report.envelope.diagnostics.as_slice() else {
-            panic!("{:?}", report.envelope.diagnostics);
-        };
-        assert_eq!(diagnostic.id, "static_repeated_addend");
-        assert_eq!(diagnostic.severity, severity);
-        let location = diagnostic.primary.as_ref().unwrap();
-        assert_eq!(&source[location.start..location.end], "n + n");
+        let source = format!("static fn dimension[const n: Nat]() -> Nat {{ {expression} }}");
+        fs::write(qrate.path().join("src/sizes.qli"), &source).unwrap();
+        let tool = concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"));
+        let default = run(qrate.path(), "lint", &[tool, "--deny-warnings"]);
+        assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
+        assert!(default.envelope.diagnostics.is_empty());
+        let path = qrate.path().join("lint.json");
+        let config = format!("--lint-config={}", path.display());
+        for (level, severity, reason) in [
+            ("warn", "warning", "denied_warnings"),
+            ("deny", "error", "denied_lints"),
+        ] {
+            fs::write(
+                &path,
+                json!({
+                    "version": 1,
+                    "settings": [{"kind": "rule", "id": rule, "level": level}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let report = run(qrate.path(), "lint", &[tool, &config, "--deny-warnings"]);
+            assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+            assert_eq!(result(&report)["steps"][2]["reason"], reason);
+            let [diagnostic] = report.envelope.diagnostics.as_slice() else {
+                panic!("{:?}", report.envelope.diagnostics);
+            };
+            assert_eq!(diagnostic.id, rule);
+            assert_eq!(diagnostic.severity, severity);
+            let location = diagnostic.primary.as_ref().unwrap();
+            assert_eq!(&source[location.start..location.end], expression);
+        }
     }
 }
 

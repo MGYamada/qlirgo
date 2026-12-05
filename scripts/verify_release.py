@@ -679,7 +679,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 11 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 12 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
@@ -714,6 +714,28 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "unused_static_fold_index": "allow",
             "unused_static_local": "allow",
             "unused_static_parameter": "allow",
+            "bit_complemented_conjunctions": "allow",
+            "bit_duplicate_conjunction": "allow",
+            "bit_xor_shared_operand": "allow",
+            "finish_unit_round_trip": "allow",
+            "fresh_bit_immediately_consumed": "allow",
+            "if_bit_mask": "allow",
+            "if_complemented_condition": "allow",
+            "let_tuple_and_return": "allow",
+            "match_variant_identity": "allow",
+            "merge_adjacent_imports": "allow",
+            "redundant_unit_statement": "allow",
+            "shadowed_by_literal_binding": "allow",
+            "single_member_import_group": "allow",
+            "split_join_round_trip": "allow",
+            "static_factor_common_nat": "allow",
+            "static_offset_cancellation": "allow",
+            "static_shifted_comparison": "allow",
+            "symbolic_empty_static_fold": "allow",
+            "symbolic_single_iteration_static_fold": "allow",
+            "trivial_static_requirement": "allow",
+            "unchanged_static_tuple_carry": "allow",
+            "unused_classical_local": "allow",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]

@@ -493,8 +493,8 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Thirty-five rules default
-to `allow` and can be enabled individually or by group. For an operation on
+The human rule catalog shows each rule's default level. Catalog 12 has 73
+opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
 independently. Repeated names remain eligible for `eq_op`.
@@ -510,7 +510,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (11), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (12), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -589,6 +589,42 @@ The unused static rules belong to the idiom group. They accept an underscore
 prefix as an explicit indication of disuse and conservatively suppress
 findings when another binding or reference with the same spelling is visited.
 The other new rules belong to the complexity group.
+
+#### Catalog 12 additions
+
+The 22 additions are advisory and default to `allow`. The three default
+warnings keep their levels. A policy that enables a whole group also enables
+that group's new rules. Every finding refers to the original QLI bytes.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `bit_complemented_conjunctions` | complexity | Two conjunctions share a bare local Bit and test opposite values of a different bare local Bit. Their xor equals the shared Bit. |
+| `bit_duplicate_conjunction` | complexity | Two conjunctions of the same pair of distinct bare local Bits cancel in xor, regardless of operand order. |
+| `bit_xor_shared_operand` | complexity | The outer xor combines two xor pairs with a shared bare local Bit. A pair must contain two distinct Bit names. Shared Bits cancel. |
+| `finish_unit_round_trip` | resource | An unshadowed `finish(unit(()))` creates and consumes a zero-axis owner. |
+| `fresh_bit_immediately_consumed` | resource | An unshadowed `measure_z` or `discard` directly consumes the output of the checked standard definition `std::state::init0`. The qualified path, a resolved import, and the implicit prelude spelling qualify. |
+| `if_bit_mask` | complexity | A local Bit selects between a different bare local Bit and literal zero in statement-free runtime branches. The result is a conjunction with the condition or its negation. |
+| `if_complemented_condition` | complexity | A statement-free runtime branch ends in an `if` whose condition is the negation of the tested local Bit. Point to the inner condition and name its established value. |
+| `let_tuple_and_return` | complexity | The block's last `let` destructures a tuple and the block returns the same binding names in the same shape and order. Point to the returned tuple. |
+| `match_variant_identity` | complexity | At least two arms of an exhaustive runtime or basis match immediately return their respective written label variants. A selector written as a variant uses the literal-selector rule. |
+| `merge_adjacent_imports` | idiom | Consecutive ungrouped use statements have the same parent path and visibility with only whitespace between them. Point to the complete run. |
+| `redundant_unit_statement` | complexity | An expression statement consists solely of a Unit literal. |
+| `shadowed_by_literal_binding` | idiom | An ordinary named `let` initialized by a Bit or Unit literal hides a visible runtime binding. An underscore-prefixed name is outside the rule. |
+| `single_member_import_group` | idiom | A braced use statement has only one leaf. Point to the use statement. |
+| `split_join_round_trip` | resource | Unshadowed `split` directly separates the owners passed to unshadowed `join`. Preserve evaluation order and both owners when simplifying. |
+| `static_factor_common_nat` | complexity | A sum adds two multiples of the same visible Nat. Both literal factors exceed one and their sum fits the checked unsigned 32-bit range. |
+| `static_offset_cancellation` | complexity | Addition and subtraction of the same nonzero literal offset recover a visible Nat when the intermediate value is defined. Preserve overflow and underflow checks. |
+| `static_shifted_comparison` | complexity | An `if static` compares a visible Nat with the same Nat plus or minus a nonzero literal offset. The branch is fixed when the shifted value is defined. |
+| `symbolic_empty_static_fold` | complexity | A `for static` or `qfor static` uses the same visible Nat for both bounds. Preserving the initial carry includes evaluating it once. |
+| `symbolic_single_iteration_static_fold` | complexity | A static fold uses the bounds `n..n + 1` or `n - 1..n` for a visible Nat. The range has one iteration whenever both bounds are defined. |
+| `trivial_static_requirement` | idiom | A `requires` predicate compares two in-range Nat literals and always holds. Point to the comparison. |
+| `unchanged_static_tuple_carry` | complexity | A nonempty literal-range static fold reconstructs its tuple carry with the same binding names, order and shape in a statement-free body. This takes precedence over the single-iteration range finding. |
+| `unused_classical_local` | idiom | An ordinary named `let` is never read within its lexical scope. Eligible initializers include a Bit or Unit literal, a Bit operation, another eligible local binding, a known classical Unit call, or an unshadowed `measure_z` or `discard` call. Underscore-prefixed names are excluded. Any initializer effects must be preserved. |
+
+Bit patterns apply to runtime and basis expressions wherever the syntax
+is shared. A tuple pattern must reconstruct every matched component.
+Permuted components and wildcard patterns fall outside the tuple rules.
+The resource rules recognize specific checked calls and report advisory metadata.
 
 ## Formatting and documentation
 
