@@ -110,3 +110,36 @@ lists the additions. If a policy enables the `complexity` or `idiom`
 group, check the catalog of the installed release before using that policy
 across versions. Use `qlinties --list-rules --format=json` to read the
 installed catalog in a script.
+
+## Try the expanded catalog
+
+Catalog 12 adds 22 opt-in rules. Run `qlinties --list-rules --format=json`
+to check whether the installed bundle provides them. Try this Bit expression
+in `src/masks.qli`.
+
+<!-- qlirgo-example {"id":"manual-catalog-twelve-xor","edition":"2026","expect":"check","files":["masks.qli"]} -->
+
+```qli
+fn parity(a: Bit, b: Bit, c: Bit) -> Bit {
+    (a xor b) xor (c xor a)
+}
+```
+
+Enable the rule by adding this item to the policy's `settings` array.
+
+```json
+{"kind": "rule", "id": "bit_xor_shared_operand", "level": "warn"}
+```
+
+```sh
+qlirgo lint --lint-config=lint.json
+qlinties --explain bit_xor_shared_operand
+```
+
+The warning points to the outer xor. The two occurrences of `a` cancel
+and the result is `b xor c`. For other starting points, try
+`static_factor_common_nat` for static arithmetic, `unused_classical_local`
+for bindings, or `split_join_round_trip` for quantum ownership structure.
+The [full list](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#catalog-12-additions)
+describes each rule's scope and which arithmetic checks or effects a
+rewrite needs to preserve.

@@ -1294,7 +1294,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 11);
+    assert_eq!(result["catalog_version"], 12);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1329,18 +1329,25 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "absolute_paths",
             "bit_annihilator",
             "bit_complement",
+            "bit_complemented_conjunctions",
+            "bit_duplicate_conjunction",
             "bit_factor_common_operand",
             "bit_identity",
             "bit_mixed_absorption",
             "bit_nested_complement",
             "bit_xor_negated_operands",
             "bit_xor_one",
+            "bit_xor_shared_operand",
             "coherent_same_arms",
             "double_inverse",
             "double_negation",
             "empty_static_fold",
             "eq_op",
+            "finish_unit_round_trip",
+            "fresh_bit_immediately_consumed",
+            "if_bit_mask",
             "if_bit_xor",
+            "if_complemented_condition",
             "if_fixed_bit_result",
             "if_known_bit_branch",
             "if_not_else",
@@ -1348,6 +1355,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "if_same_then_else",
             "immediate_record_projection",
             "let_and_return",
+            "let_tuple_and_return",
             "let_underscore_untyped",
             "let_unit_value",
             "literal_bit_expression",
@@ -1356,6 +1364,8 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "literal_static_arithmetic",
             "literal_static_if_condition",
             "match_same_arms",
+            "match_variant_identity",
+            "merge_adjacent_imports",
             "needless_bool",
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
@@ -1364,17 +1374,29 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_repeat_zero",
             "redundant_static_arithmetic",
             "redundant_static_comparison",
+            "redundant_unit_statement",
+            "shadowed_by_literal_binding",
             "single_arm_match",
             "single_iteration_static_fold",
+            "single_member_import_group",
+            "split_join_round_trip",
             "static_affine_comparison",
+            "static_factor_common_nat",
             "static_if_same_result",
             "static_multiply_zero",
             "static_nat_upper_bound_comparison",
             "static_nat_zero_comparison",
+            "static_offset_cancellation",
             "static_repeated_addend",
             "static_self_subtraction",
+            "static_shifted_comparison",
+            "symbolic_empty_static_fold",
+            "symbolic_single_iteration_static_fold",
+            "trivial_static_requirement",
             "unchanged_static_fold_carry",
+            "unchanged_static_tuple_carry",
             "unit_arg",
+            "unused_classical_local",
             "unused_classical_parameter",
             "unused_import",
             "unused_static_fold_index",
@@ -1446,7 +1468,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 11);
+        assert_eq!(result["catalog_version"], 12);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,
@@ -1821,6 +1843,157 @@ fn source_ids_are_portable_and_content_sensitive() {
     let source_id = |report: &Report| report.envelope.result.as_ref().unwrap()["source_id"].clone();
     assert_eq!(source_id(&first), source_id(&second));
     assert_ne!(source_id(&first), source_id(&changed));
+}
+
+#[test]
+fn catalog_twelve_checks_scope_effects_and_exact_source_ranges() {
+    let bits = r#"
+classical fn flip(b: Bit) -> Bit { not b }
+classical fn shared(a: Bit, b: Bit, c: Bit) -> Bit { (a xor b) xor (c xor a) }
+fn equal_pairs(a: Bit, b: Bit) -> Bit { (a xor b) xor (b xor a) }
+fn two_and(a: Bit, b: Bit) -> Bit { (a and b) xor (b and a) }
+fn shared_call(a: Bit, b: Bit, c: Bit) -> Bit { (a xor flip(b)) xor (c xor a) }
+fn complementary(a: Bit, b: Bit) -> Bit { (not b and a) xor (b and a) }
+fn different(a: Bit, b: Bit, c: Bit) -> Bit { (not b and c) xor (b and a) }
+fn mask(a: Bit, b: Bit) -> Bit { if a { 0 } else { b } }
+fn mask_call(a: Bit, b: Bit) -> Bit { if a { 0 } else { flip(b) } }
+fn negated(a: Bit, b: Bit) -> Bit { if a { b } else { if not a { 1 } else { 0 } } }
+fn rebound(a: Bit, b: Bit) -> Bit {
+    if a { let a = b; if not a { 1 } else { 0 } } else { b }
+}
+enum Choice { Left, Right }
+classical fn same_variant(choice: Choice) -> Choice {
+    match choice { Choice::Left => Choice::Left, Choice::Right => Choice::Right }
+}
+fn swap_variant(choice: Choice) -> Choice {
+    match choice { Choice::Left => Choice::Right, Choice::Right => Choice::Left }
+}
+fn repack(a: Bit, b: Bit, c: Bit) -> (Bit, (Bit, Bit)) {
+    let (head, (left, right)) = (a, (b, c)); (head, (left, right))
+}
+fn permute(a: Bit, b: Bit) -> (Bit, Bit) {
+    let (left, right) = (a, b); (right, left)
+}
+fn unit(b: Bit) -> Bit { (); b }
+fn lexical(b: Bit) -> Bit {
+    let result = not b;
+    if b { let result = 0; result } else { b }
+}
+fn reads_prior(b: Bit) -> Bit { let result = not b; let result = not result; result }
+fn intentional(b: Bit) -> Bit { let _unused = not b; b }
+observe fn keep_measurement(q: Q<Bit>) -> Unit { let outcome = measure_z(q); () }
+"#;
+    let statics = r#"
+static fn factor[const n: Nat]() -> Nat { 2 * n + n * 3 }
+static fn different[const n: Nat, const m: Nat]() -> Nat { n * 2 + m * 3 }
+static fn too_large[const n: Nat]() -> Nat { n * 4294967295 + 2 * n }
+static fn underflow_check[const n: Nat]() -> Nat requires n >= 2 { 2 + (n - 2) }
+static fn overflow_check[const n: Nat]() -> Nat { (n + 2) - 2 }
+static fn unequal_offsets[const n: Nat]() -> Nat requires n + 2 >= 3 { (n + 2) - 3 }
+fn fixed[const n: Nat](b: Bit) -> Bit requires n >= 2 { if static n - 2 >= n { b } else { not b } }
+fn unequal_bases[const n: Nat, const m: Nat](b: Bit) -> Bit {
+    if static n + 2 >= m { b } else { not b }
+}
+fn trivial[const n: Nat](b: Bit) -> Bit requires 2 != 3 { b }
+fn necessary[const n: Nat](b: Bit) -> Bit requires n != 3 { b }
+fn empty[const n: Nat](b: Bit) -> Bit { for static _i in n..n carry next = b { yield not next; } }
+fn single[const n: Nat](b: Bit) -> Bit requires n >= 1 {
+    for static _i in n - 1..n carry next = b { yield not next; }
+}
+fn many[const n: Nat](b: Bit) -> Bit {
+    for static _i in n..n + 2 carry next = b { yield not next; }
+}
+unitary fn tuple_carry(a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, Q<Bit>) {
+    qfor static _i in 0..1 carry (x, y) = (a, b) { yield (x, y); }
+}
+fn swapped_carry(a: Bit, b: Bit) -> (Bit, Bit) {
+    for static _i in 0..2 carry (x, y) = (a, b) { yield (y, x); }
+}
+"#;
+    let imports = r#"#![no_implicit_prelude]
+use std::gate::x;
+use std::gate::z;
+use std::gate::t;
+// This comment keeps the next import separate.
+use std::gate::s;
+use std::gate::{sdg};
+unitary fn gates(q: Q<Bit>) -> Q<Bit> { sdg(s(t(z(x(q))))) }
+"#;
+    let resources = r#"
+fn round_trip(a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, Q<Bit>) { split(join(a, b)) }
+fn unit_round_trip() -> Unit { finish(unit(())) }
+observe fn consume() -> Unit { discard(std::state::init0()) }
+observe fn prepared() -> Bit { measure_z(h(init0())) }
+"#;
+    let shadowed_init = r#"
+fn init0() -> Q<Bit> { h(std::state::init0()) }
+observe fn observe_shadow() -> Bit { measure_z(init0()) }
+"#;
+    let shadowed_consumer = r#"
+observe fn measure_z(q: Q<Bit>) -> Bit { discard(q); 0 }
+observe fn call_shadow() -> Bit { measure_z(std::state::init0()) }
+"#;
+    let resolved = r#"#![no_implicit_prelude]
+use std::state::init0;
+observe fn fresh() -> Bit { measure_z(init0()) }
+"#;
+    let files = [
+        ("bits.qli", bits),
+        ("statics.qli", statics),
+        ("imports.qli", imports),
+        ("resources.qli", resources),
+        ("shadowed_init.qli", shadowed_init),
+        ("shadowed_consumer.qli", shadowed_consumer),
+        ("resolved.qli", resolved),
+    ];
+    let mut expected = [
+        ("bits.qli", "bit_xor_shared_operand", "(a xor b) xor (c xor a)"),
+        ("bits.qli", "bit_xor_shared_operand", "(a xor b) xor (b xor a)"),
+        ("bits.qli", "bit_duplicate_conjunction", "(a and b) xor (b and a)"),
+        ("bits.qli", "bit_complemented_conjunctions", "(not b and a) xor (b and a)"),
+        ("bits.qli", "if_bit_mask", "if a { 0 } else { b }"),
+        ("bits.qli", "if_complemented_condition", "not a"),
+        ("bits.qli", "match_variant_identity", "match choice { Choice::Left => Choice::Left, Choice::Right => Choice::Right }"),
+        ("bits.qli", "let_tuple_and_return", "(head, (left, right))"),
+        ("bits.qli", "redundant_unit_statement", "();"),
+        ("bits.qli", "unused_classical_local", "result"),
+        ("bits.qli", "shadowed_by_literal_binding", "result"),
+        ("bits.qli", "unused_classical_local", "outcome"),
+        ("statics.qli", "static_factor_common_nat", "2 * n + n * 3"),
+        ("statics.qli", "static_offset_cancellation", "2 + (n - 2)"),
+        ("statics.qli", "static_offset_cancellation", "(n + 2) - 2"),
+        ("statics.qli", "static_shifted_comparison", "n - 2 >= n"),
+        ("statics.qli", "trivial_static_requirement", "2 != 3"),
+        ("statics.qli", "symbolic_empty_static_fold", "n..n"),
+        ("statics.qli", "symbolic_single_iteration_static_fold", "n - 1..n"),
+        ("statics.qli", "unchanged_static_tuple_carry", "(x, y)"),
+        ("imports.qli", "merge_adjacent_imports", "use std::gate::x;\nuse std::gate::z;\nuse std::gate::t;"),
+        ("imports.qli", "single_member_import_group", "use std::gate::{sdg};"),
+        ("resources.qli", "split_join_round_trip", "split(join(a, b))"),
+        ("resources.qli", "finish_unit_round_trip", "finish(unit(()))"),
+        ("resources.qli", "fresh_bit_immediately_consumed", "discard(std::state::init0())"),
+        ("resolved.qli", "fresh_bit_immediately_consumed", "measure_z(init0())"),
+    ];
+    let ids = expected.iter().map(|(_, id, _)| *id).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(ids.len(), 22);
+    let settings = ids.into_iter().map(|id| serde_json::json!({
+        "kind": "rule", "id": id, "level": "warn",
+    })).collect::<Vec<_>>();
+    let config = serde_json::json!({"version": 1, "settings": settings});
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let report = lint_with_policy(&files, &config.to_string());
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    assert_eq!(report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed");
+    let mut actual = report.envelope.diagnostics.iter().map(|item| {
+        assert_eq!(item.severity, "warning");
+        assert_eq!(item.category, "lint");
+        let location = item.primary.as_ref().unwrap();
+        let (path, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
+        (*path, item.id.as_str(), &source[location.start..location.end])
+    }).collect::<Vec<_>>();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
 }
 
 #[test]

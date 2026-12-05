@@ -32,6 +32,8 @@ use super::rules::{
 use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
+mod patterns;
+
 const FORMAT: &str = "qlinties.result";
 const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
@@ -340,6 +342,7 @@ fn lint_project(
         }
         let mut visitor = Visitor::for_checked_module(module);
         visitor.module(&module.ast);
+        visitor.import_layout(&module.ast.uses);
         let level = |rule: &Rule, span| policy.level(rule, &path, span, Some(&module.ast));
         let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
             let Some(severity) = level(rule, span).severity() else {
@@ -756,18 +759,26 @@ fn repeated_bit_condition(outer: &Ident, branch: &Block, established: bool) -> O
     let ExprKind::If { condition, .. } = &branch.result.kind else {
         return None;
     };
-    if !matches!(&condition.kind, ExprKind::Name(inner) if inner.text == outer.text) {
-        return None;
-    }
-    Some(Finding::new(
-        &IF_REPEATED_CONDITION,
-        condition.span,
-        if established {
-            "The enclosing branch already establishes this Bit as 1."
-        } else {
-            "The enclosing branch already establishes this Bit as 0."
-        },
-    ))
+    let (rule, message) = match &condition.kind {
+        ExprKind::Name(inner) if inner.text == outer.text => (
+            &IF_REPEATED_CONDITION,
+            format!(
+                "The enclosing branch already establishes this Bit as {}.",
+                u8::from(established)
+            ),
+        ),
+        ExprKind::Not(inner) if matches!(&inner.kind, ExprKind::Name(name) if name.text == outer.text) => {
+            (
+                &rules::IF_COMPLEMENTED_CONDITION,
+                format!(
+                    "The enclosing branch establishes this condition as {}.",
+                    u8::from(!established)
+                ),
+            )
+        }
+        _ => return None,
+    };
+    Some(Finding::new(rule, condition.span, message))
 }
 
 fn coherent_same_arms<'a>(
@@ -794,6 +805,13 @@ fn coherent_same_arms<'a>(
 enum BindingKind {
     Static,
     Value,
+    ClassicalLocal(usize),
+}
+
+impl BindingKind {
+    fn is_value(&self) -> bool {
+        !matches!(self, Self::Static)
+    }
 }
 
 #[derive(Default)]
@@ -803,28 +821,38 @@ struct Visitor<'a> {
     active_binders: BTreeMap<&'a str, BindingKind>,
     unused_parameters: BTreeMap<&'a str, Span>,
     unused_static: BTreeMap<&'a str, (Span, &'static Rule)>,
+    unused_locals: BTreeSet<usize>,
     binding_undo: Vec<(&'a str, Option<BindingKind>)>,
     qualified_calls: Vec<&'a Ident>,
-    bare_observation_primitives: BTreeSet<&'static str>,
+    bare_primitives: BTreeSet<&'static str>,
     classical_unit_calls: BTreeSet<&'a str>,
+    bare_std_init0: bool,
     findings: Vec<Finding>,
 }
 
 impl<'a> Visitor<'a> {
     fn for_checked_module(module: &'a SourceModule) -> Self {
         // The fixed Qleisli prelude cannot export language primitive spellings.
-        let bare_observation_primitives = ["measure_z", "discard"]
+        let has_declaration = |name: &str| {
+            module.ast.decls.iter().any(|decl| decl.name.text == name)
+                || module
+                    .ast
+                    .type_decls
+                    .iter()
+                    .any(|decl| decl.name.text == name)
+        };
+        let bare_primitives = ["measure_z", "discard", "split", "join", "finish", "unit"]
             .into_iter()
-            .filter(|name| {
-                !module.imports.contains_key(*name)
-                    && !module.ast.decls.iter().any(|decl| decl.name.text == *name)
-                    && !module
-                        .ast
-                        .type_decls
-                        .iter()
-                        .any(|decl| decl.name.text == *name)
-            })
+            .filter(|name| !module.imports.contains_key(*name) && !has_declaration(name))
             .collect();
+        let bare_std_init0 = match module.imports.get("init0") {
+            Some(import) => {
+                import.module == "std::state"
+                    && import.name == "init0"
+                    && matches!(import.kind, ImportKind::Function(_))
+            }
+            None => !module.ast.no_implicit_prelude && !has_declaration("init0"),
+        };
         let classical_unit_calls = module
             .ast
             .decls
@@ -839,8 +867,9 @@ impl<'a> Visitor<'a> {
             .collect();
         Self {
             source: &module.source,
-            bare_observation_primitives,
+            bare_primitives,
             classical_unit_calls,
+            bare_std_init0,
             ..Self::default()
         }
     }
@@ -860,7 +889,7 @@ impl<'a> Visitor<'a> {
                 if args.is_empty() && self.classical_unit_calls.contains(name) {
                     return Some(ValueOrigin::ClassicalUnitCall);
                 }
-                if args.len() == 1 && self.bare_observation_primitives.contains(name) {
+                if args.len() == 1 && self.bare_primitives.contains(name) {
                     return match name {
                         "measure_z" => Some(ValueOrigin::MeasureZ),
                         "discard" => Some(ValueOrigin::Discard),
@@ -1041,7 +1070,11 @@ impl<'a> Visitor<'a> {
         for requirement in &decl.requires {
             match requirement {
                 Requirement::Access(constraint) => self.name(&constraint.name),
-                Requirement::Predicate(predicate) => self.predicate(predicate),
+                Requirement::Predicate(predicate) => {
+                    self.findings
+                        .extend(patterns::trivial_requirement(predicate));
+                    self.predicate(predicate);
+                }
             }
         }
         for parameter in &decl.params {
@@ -1205,7 +1238,7 @@ impl<'a> Visitor<'a> {
                 "The same static natural is added twice.",
             )
         } else {
-            return None;
+            return self.static_arithmetic_pattern(natural);
         };
         Some(Finding::new(rule, natural.span, message))
     }
@@ -1265,31 +1298,32 @@ impl<'a> Visitor<'a> {
                 )
             }
             _ => {
-                let (left, left_offset) = static_offset(&predicate.left)?;
-                let (right, right_offset) = static_offset(&predicate.right)?;
-                if !self.same_static_name(left, right) {
-                    return None;
+                if let (Some((left, left_offset)), Some((right, right_offset))) = (
+                    static_offset(&predicate.left),
+                    static_offset(&predicate.right),
+                ) {
+                    if !self.same_static_name(left, right) {
+                        return None;
+                    }
+                    (
+                        left_offset.cmp(&right_offset),
+                        &rules::STATIC_AFFINE_COMPARISON,
+                        "When both sums are defined, their literal offsets select the first static branch.",
+                        "When both sums are defined, their literal offsets select the second static branch.",
+                    )
+                } else {
+                    return self.shifted_comparison(predicate);
                 }
-                (
-                    left_offset.cmp(&right_offset),
-                    &rules::STATIC_AFFINE_COMPARISON,
-                    "When both sums are defined, their literal offsets select the first static branch.",
-                    "When both sums are defined, their literal offsets select the second static branch.",
-                )
             }
-        };
-        let selects_first = match predicate.comparison {
-            Compare::Eq => order.is_eq(),
-            Compare::Ne => order.is_ne(),
-            Compare::Lt => order.is_lt(),
-            Compare::Le => order.is_le(),
-            Compare::Gt => order.is_gt(),
-            Compare::Ge => order.is_ge(),
         };
         Some(Finding::new(
             rule,
             predicate.left.span.cover(predicate.right.span),
-            if selects_first { first } else { second },
+            if patterns::compare(predicate.comparison, order) {
+                first
+            } else {
+                second
+            },
         ))
     }
 
@@ -1306,6 +1340,18 @@ impl<'a> Visitor<'a> {
     }
 
     fn block(&mut self, block: &'a Block) {
+        if let Some(StmtKind::Let { pattern, .. }) = block.statements.last().map(|stmt| &stmt.kind)
+        {
+            if matches!(pattern.kind, PatternKind::Tuple(_))
+                && patterns::repacks(pattern, &block.result)
+            {
+                self.findings.push(Finding::new(
+                    &rules::LET_TUPLE_AND_RETURN,
+                    block.result.span,
+                    rules::LET_TUPLE_AND_RETURN.description,
+                ));
+            }
+        }
         if let (Some(last), ExprKind::Name(result)) = (block.statements.last(), &block.result.kind)
         {
             if matches!(&last.kind, StmtKind::Let { pattern, .. }
@@ -1332,7 +1378,7 @@ impl<'a> Visitor<'a> {
                     if matches!((&pattern.kind, &value.kind),
                         (PatternKind::Name(name), ExprKind::Name(initializer))
                         if name.text == initializer.text
-                            && self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value))
+                            && self.active_binders.get(name.text.as_str()).is_some_and(BindingKind::is_value))
                     {
                         self.findings.push(Finding::new(
                             &REDUNDANT_LOCALS,
@@ -1341,7 +1387,7 @@ impl<'a> Visitor<'a> {
                         ));
                     }
                     self.expr(value);
-                    self.pattern(pattern);
+                    self.bind_local(pattern, value);
                 }
                 StmtKind::MutableLet { pattern, value, .. } => {
                     self.expr(value);
@@ -1351,13 +1397,24 @@ impl<'a> Visitor<'a> {
                     self.name(target);
                     self.expr(value);
                 }
-                StmtKind::Expr(expression) => self.expr(expression),
+                StmtKind::Expr(expression) => {
+                    if matches!(expression.kind, ExprKind::Unit) {
+                        self.findings.push(Finding::new(
+                            &rules::REDUNDANT_UNIT_STATEMENT,
+                            statement.span,
+                            rules::REDUNDANT_UNIT_STATEMENT.description,
+                        ));
+                    }
+                    self.expr(expression);
+                }
             }
         }
         self.expr(&block.result);
         for statement in &block.statements {
-            if let StmtKind::StaticLet { name, .. } = &statement.kind {
-                self.report_unused_static(name);
+            match &statement.kind {
+                StmtKind::StaticLet { name, .. } => self.report_unused_static(name),
+                StmtKind::Let { pattern, .. } => self.report_unused_local(pattern),
+                _ => {}
             }
         }
         self.restore_binders(checkpoint);
@@ -1370,6 +1427,7 @@ impl<'a> Visitor<'a> {
         literal: Option<&VariantValue>,
         arms: &'a [MatchArm<A>],
         result: impl Fn(&'a A) -> Option<SimpleResult<'a>>,
+        variant: impl Fn(&'a A) -> Option<&'a VariantValue>,
     ) {
         if literal.is_some_and(|value| {
             arms.iter().any(|arm| {
@@ -1384,6 +1442,21 @@ impl<'a> Visitor<'a> {
             ));
         }
         match arms {
+            [_, _, ..]
+                if literal.is_none()
+                    && arms.iter().all(|arm| {
+                        variant(&arm.body).is_some_and(|value| {
+                            value.type_name.text == arm.label.type_name.text
+                                && value.variant.text == arm.label.variant.text
+                        })
+                    }) =>
+            {
+                self.findings.push(Finding::new(
+                    &rules::MATCH_VARIANT_IDENTITY,
+                    span,
+                    rules::MATCH_VARIANT_IDENTITY.description,
+                ));
+            }
             [_] if literal.is_none() => self.findings.push(Finding::new(
                 &SINGLE_ARM_MATCH,
                 span,
@@ -1407,15 +1480,18 @@ impl<'a> Visitor<'a> {
     }
 
     fn local_bit_name(&self, expression: BitExpr<'a>) -> Option<&'a str> {
-        expression
-            .name()
-            .filter(|name| self.active_binders.get(name) == Some(&BindingKind::Value))
+        expression.name().filter(|name| {
+            self.active_binders
+                .get(name)
+                .is_some_and(BindingKind::is_value)
+        })
     }
 
-    fn local_conjunction(&self, expression: BitExpr<'a>) -> Option<[&'a str; 2]> {
-        let (true, [left, right]) = expression.binary()? else {
+    fn local_bit_pair(&self, expression: BitExpr<'a>, conjunction: bool) -> Option<[&'a str; 2]> {
+        let (is_and, [left, right]) = expression.binary()?;
+        if is_and != conjunction {
             return None;
-        };
+        }
         let (left, right) = (self.local_bit_name(left)?, self.local_bit_name(right)?);
         (left != right).then_some([left, right])
     }
@@ -1429,18 +1505,8 @@ impl<'a> Visitor<'a> {
                     "Negating both operands leaves the xor result unchanged.",
                 ));
             }
-            if let (Some(first), Some(second)) =
-                (self.local_conjunction(left), self.local_conjunction(right))
-            {
-                let mut shared = first.into_iter().filter(|name| second.contains(name));
-                if let Some(common) = shared.next().filter(|_| shared.next().is_none()) {
-                    self.findings.push(Finding::new(
-                        &rules::BIT_FACTOR_COMMON_OPERAND,
-                        span,
-                        format!("Both conjunctions test the local Bit `{common}`."),
-                    ));
-                }
-            }
+            let finding = self.paired_bit_idiom(span, left, right);
+            self.findings.extend(finding);
         }
         for (outer, nested) in [(left, right), (right, left)] {
             let (Some(outer), Some((nested_and, [a, b]))) =
@@ -1537,7 +1603,7 @@ impl<'a> Visitor<'a> {
                 }
             }
         }
-        None
+        self.bit_mask(span, condition, first, second)
     }
 
     fn record_projection(&mut self, span: Span) {
@@ -1561,6 +1627,10 @@ impl<'a> Visitor<'a> {
                     literal,
                     &selection.arms,
                     SimpleResult::basis,
+                    |body| match &body.kind {
+                        BasisExprKind::Variant(value) => Some(value),
+                        _ => None,
+                    },
                 );
                 self.basis(&selection.scrutinee);
                 for arm in &selection.arms {
@@ -1700,7 +1770,10 @@ impl<'a> Visitor<'a> {
 
     fn bit_complement(&mut self, span: Span, name: &Ident, negated: &Ident, is_and: bool) {
         if name.text == negated.text
-            && self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value)
+            && self
+                .active_binders
+                .get(name.text.as_str())
+                .is_some_and(BindingKind::is_value)
         {
             self.findings.push(Finding::new(
                 &BIT_COMPLEMENT,
@@ -1735,10 +1808,12 @@ impl<'a> Visitor<'a> {
         if left == right || (repeated != left && repeated != right) {
             return;
         }
-        if [left, right]
-            .into_iter()
-            .any(|name| self.active_binders.get(name) != Some(&BindingKind::Value))
-        {
+        if [left, right].into_iter().any(|name| {
+            !self
+                .active_binders
+                .get(name)
+                .is_some_and(BindingKind::is_value)
+        }) {
             return;
         }
         let message = if is_and {
@@ -1826,6 +1901,14 @@ impl<'a> Visitor<'a> {
                     literal,
                     &selection.arms,
                     SimpleResult::block,
+                    |body| match &body.result.kind {
+                        ExprKind::Variant(value)
+                            if body.statements.is_empty() && !body.implicit_result =>
+                        {
+                            Some(value)
+                        }
+                        _ => None,
+                    },
                 );
                 self.expr(&selection.scrutinee);
                 for arm in &selection.arms {
@@ -1985,8 +2068,10 @@ impl<'a> Visitor<'a> {
                 body,
                 ..
             } => {
-                self.findings
-                    .extend(static_fold_finding(start, end, carry, body));
+                let finding = self
+                    .extra_static_fold(start, end, carry, body)
+                    .or_else(|| static_fold_finding(start, end, carry, body));
+                self.findings.extend(finding);
                 self.natural(start);
                 self.natural(end);
                 self.expr(initial);
@@ -1998,7 +2083,14 @@ impl<'a> Visitor<'a> {
                     visitor.report_unused_static(index);
                 });
             }
-            ExprKind::Name(name) => self.name(name),
+            ExprKind::Name(name) => {
+                if let Some(BindingKind::ClassicalLocal(start)) =
+                    self.active_binders.get(name.text.as_str())
+                {
+                    self.unused_locals.remove(start);
+                }
+                self.name(name);
+            }
             ExprKind::Bit(_) | ExprKind::Unit => {}
             ExprKind::Tuple(items) => {
                 for item in items {
@@ -2067,6 +2159,8 @@ impl<'a> Visitor<'a> {
                 static_args,
                 args,
             } => {
+                let finding = self.resource_pattern(expression);
+                self.findings.extend(finding);
                 self.call(callee);
                 for arg in static_args {
                     self.static_op(arg);
@@ -2129,7 +2223,11 @@ impl<'a> Visitor<'a> {
                     ));
                 }
                 if let ExprKind::Name(name) = &condition.kind {
-                    if self.active_binders.get(name.text.as_str()) == Some(&BindingKind::Value) {
+                    if self
+                        .active_binders
+                        .get(name.text.as_str())
+                        .is_some_and(BindingKind::is_value)
+                    {
                         for (branch, result, established) in [
                             (then_branch, then_result, true),
                             (else_branch, else_result, false),

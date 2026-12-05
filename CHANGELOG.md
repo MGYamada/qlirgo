@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expand lint catalog 12 to 76 rules with 22 opt-in advisories for Bit expressions, static naturals and folds, imports, local bindings and patterns, and structural quantum operations.
+
 - Improve manifest diagnostics, support safe version edits of explicitly selected custom manifests, and diagnose mixed tool installations.
 - Preserve formatting selections and inline comments, refine signature and argument layout, and add an opt-in compact function-body setting.
 - Add checked lint explanation examples, count warnings in human summaries, and report the outermost nested literal arithmetic expression once.
