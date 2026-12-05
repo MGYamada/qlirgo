@@ -1306,6 +1306,19 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         .collect();
     assert_eq!(groups, ["idiom", "complexity", "resource"]);
     let rules = result["rules"].as_array().unwrap();
+    let fields = [
+        "id",
+        "group",
+        "promotion",
+        "default_severity",
+        "description",
+        "rationale",
+    ];
+    for rule in rules {
+        let entry = rule.as_object().unwrap();
+        assert_eq!(entry.len(), fields.len(), "{entry:?}");
+        assert!(fields.iter().all(|field| entry.contains_key(*field)));
+    }
     let ids: Vec<_> = rules
         .iter()
         .map(|rule| rule["id"].as_str().unwrap())
@@ -1440,6 +1453,8 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
             "description": rule.description,
             "rationale": rule.rationale,
             "correction": rule.suggestion,
+            "example": rule.example,
+            "corrected_example": rule.corrected_example,
         }));
     }
     let human = command().arg("--explain=unused_import").output().unwrap();
@@ -1806,4 +1821,60 @@ fn source_ids_are_portable_and_content_sensitive() {
     let source_id = |report: &Report| report.envelope.result.as_ref().unwrap()["source_id"].clone();
     assert_eq!(source_id(&first), source_id(&second));
     assert_ne!(source_id(&first), source_id(&changed));
+}
+
+#[test]
+fn explanation_examples_exercise_every_catalogued_rule() {
+    use qlinties_engine::rules::RULES;
+    for rules in RULES.chunks(8) {
+        let mut input = Vec::new();
+        let mut scopes = Vec::new();
+        for rule in rules {
+            for (kind, source) in [
+                ("example", Some(rule.example)),
+                ("corrected", rule.corrected_example),
+            ] {
+                let Some(source) = source else { continue };
+                let path = format!("{kind}_{}.qli", rule.id);
+                scopes.push(serde_json::json!({
+                    "module": path,
+                    "reason": "Check the explanation example",
+                    "settings": [{"kind": "rule", "id": rule.id, "level": "warn"}],
+                }));
+                input.push((path, source, rule.id, kind == "example"));
+            }
+        }
+        let files = input
+            .iter()
+            .map(|(path, source, _, _)| (path.as_str(), *source))
+            .collect::<Vec<_>>();
+        let policy = serde_json::json!({
+            "version": 1,
+            "settings": (["complexity", "idiom", "resource"].map(|id| {
+                serde_json::json!({"kind": "group", "id": id, "level": "allow"})
+            })),
+            "scopes": scopes,
+        });
+        let report = lint_with_policy(&files, &policy.to_string());
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+        for (path, source, id, should_warn) in input {
+            let findings: Vec<_> = report
+                .envelope
+                .diagnostics
+                .iter()
+                .filter_map(|item| {
+                    let location = item.primary.as_ref()?;
+                    (item.id == id && location.path == path).then_some(location)
+                })
+                .collect();
+            assert_eq!(!findings.is_empty(), should_warn, "{path}: {source}");
+            if id == "nested_literal_static_arithmetic" && should_warn {
+                assert_eq!(findings.len(), 1);
+                assert_eq!(
+                    &source[findings[0].start..findings[0].end],
+                    "((1 + 2) + 3) + 4"
+                );
+            }
+        }
+    }
 }

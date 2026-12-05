@@ -60,13 +60,18 @@ pub(super) struct StdIdentity {
     pub manifest_sha256: String,
 }
 
+pub(crate) struct Rendered {
+    pub(crate) files: Files,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+}
+
 pub(super) fn render(
     files: &Files,
     include_private: bool,
     output_format: OutputFormat,
     std: Option<&StdIdentity>,
     reference: &super::ReferenceInputs<'_>,
-) -> Result<Files, Diagnostic> {
+) -> Result<Rendered, Diagnostic> {
     let document = Document::parse(files, include_private)?;
     let evidence = std
         .map(|identity| evidence::Evidence::load(&document, identity, files))
@@ -75,10 +80,15 @@ pub(super) fn render(
     if output_format != OutputFormat::Html {
         markdown::render(&mut output, &document, std, evidence.as_ref());
     }
-    if output_format != OutputFormat::Markdown {
-        html::render(&mut output, &document, std, reference, evidence.as_ref())?;
-    }
-    Ok(output)
+    let diagnostics = if output_format != OutputFormat::Markdown {
+        html::render(&mut output, &document, std, reference, evidence.as_ref())?
+    } else {
+        Vec::new()
+    };
+    Ok(Rendered {
+        files: output,
+        diagnostics,
+    })
 }
 
 fn url_path(path: &str) -> String {

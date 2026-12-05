@@ -1,7 +1,5 @@
 //! Run only explicitly selected documentation examples through the linked checker and simulator.
 
-mod annotation;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -12,15 +10,35 @@ use qleisli::sim::{SimulationLimits, run_closed};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::qlidoc_engine::examples::extract_document;
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{Files, FrozenSources, digest_files, portable_relative};
+use crate::support::document_examples::{
+    Example, Expectation, MAX_BITS, MAX_INPUT_MODULES, MAX_OUTCOMES, TOLERANCE, module_name,
+    normalized,
+};
 use crate::support::source::capture_markdown;
 use crate::tools::SelectedExecutable;
 
-use self::annotation::{Example, MAX_BITS, MAX_INPUT_MODULES, MAX_OUTCOMES, TOLERANCE};
 use super::environment::EffectiveStd;
 use super::request::DocumentTestSelection;
 use super::{FORMAT, manifest};
+
+impl Expectation {
+    pub fn matches(&self, observed: &BTreeMap<String, f64>) -> bool {
+        match self {
+            Self::Bits { bits } => observed.len() == 1 && observed.contains_key(bits),
+            Self::Distribution { probabilities } => {
+                probabilities.len() == observed.len()
+                    && probabilities.iter().all(|(bits, expected)| {
+                        observed
+                            .get(bits)
+                            .is_some_and(|p| (p - expected).abs() <= TOLERANCE)
+                    })
+            }
+        }
+    }
+}
 
 const COMMAND: &str = "doc-test";
 const EXAMPLE_MANIFEST: &[u8] = b"schema-version = 2\n[qrate]\nname = \"documentation-example\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[source]\nroot = \"src\"\n[tests]\nroot = \"tests\"\n[docs]\nroot = \"docs\"\n";
@@ -72,7 +90,7 @@ struct Observation<'a> {
     entry: &'a str,
     document: &'a str,
     line: usize,
-    expected: &'a annotation::Expectation,
+    expected: &'a Expectation,
     source_id: Option<String>,
     verification: &'static str,
     execution: &'static str,
@@ -99,7 +117,10 @@ impl<'a> Observation<'a> {
 
 pub(super) fn execute(selection: &DocumentTestSelection) -> Result<Report, Diagnostic> {
     let suite = Suite::capture(selection)?;
-    let examples = annotation::extract(&suite.documents)?;
+    let mut examples = Vec::new();
+    for (label, bytes) in &suite.documents {
+        extract_document(label, bytes, &mut examples)?;
+    }
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let tool = orchestrator.to_value();
     let standard = EffectiveStd::capture(&tool)?;
@@ -200,6 +221,39 @@ fn at_example(example: &Example, code: &str, message: impl std::fmt::Display) ->
     diagnostic
 }
 
+fn preparation_error(
+    suite: &Suite,
+    example: &Example,
+    sources: &FrozenSources,
+    failure: &qleisli::frontend::compile::Error,
+    stage_path: &str,
+) -> Diagnostic {
+    let source = failure
+        .module()
+        .and_then(|module| {
+            let label = format!("{}.qli", module.replace("::", "/"));
+            let text = std::str::from_utf8(sources.files().get(&label)?).ok()?;
+            let offset = failure.span().start;
+            if !text.is_char_boundary(offset) {
+                return None;
+            }
+            let (line, column) = crate::report::coordinates(text, offset);
+            let label = suite
+                .source_root
+                .as_deref()
+                .filter(|_| suite.local.contains_key(&label))
+                .map_or_else(|| label.clone(), |root| format!("{root}/{label}"));
+            Some(format!("{label}:{line}:{column}: "))
+        })
+        .unwrap_or_default();
+    let message = failure.message().replace(stage_path, "<private>");
+    at_example(
+        example,
+        "doc_test_compile",
+        format!("{source}{}: {message}", failure.code()),
+    )
+}
+
 fn combined(suite: &Suite, example: &Example) -> Result<FrozenSources, Diagnostic> {
     if suite.local.len() + example.files.len() > MAX_INPUT_MODULES {
         return Err(at_example(
@@ -276,7 +330,7 @@ fn compile(
         .files()
         .keys()
         .map(|label| {
-            annotation::module_name(label)
+            module_name(label)
                 .map(|name| (name, stage.root().join(label)))
                 .ok_or_else(|| {
                     at_example(
@@ -288,13 +342,8 @@ fn compile(
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     let stage_path = stage.root().to_string_lossy();
-    let parsed = ParsedProgram::load(modules.clone()).map_err(|error| {
-        at_example(
-            example,
-            "doc_test_compile",
-            error.to_string().replace(stage_path.as_ref(), "<private>"),
-        )
-    })?;
+    let parsed = ParsedProgram::load(modules.clone())
+        .map_err(|error| preparation_error(suite, example, &sources, &error, &stage_path))?;
     for (name, path) in modules {
         let label = path.strip_prefix(stage.root()).expect("staged source path");
         let portable = portable_relative(label)?;
@@ -338,7 +387,7 @@ fn compile(
             BTreeMap::new(),
             BTreeMap::new(),
         )
-        .map_err(|error| at_example(example, "doc_test_compile", error))?;
+        .map_err(|error| preparation_error(suite, example, &sources, &error, &stage_path))?;
     let checker_path = checker.launch_path()?;
     let kernel = Kernel::new(checker_path, Edition::E2026);
     let result = selected
@@ -398,7 +447,7 @@ fn simulate(
             .collect();
         observed.insert(bits, probability.min(1.0));
     }
-    if !annotation::normalized(&observed) {
+    if !normalized(&observed) {
         return Err("The simulator returned a distribution with invalid support or mass.".into());
     }
     Ok(observed)

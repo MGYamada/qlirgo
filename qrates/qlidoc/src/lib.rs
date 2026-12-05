@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub(crate) mod examples;
 mod render;
 
 pub use crate::support;
@@ -114,7 +115,7 @@ impl ReferenceInputs<'_> {
         files: &Files,
         include_private: bool,
         format: OutputFormat,
-    ) -> Result<Files, Diagnostic> {
+    ) -> Result<render::Rendered, Diagnostic> {
         render::render(files, include_private, format, None, self)
     }
 
@@ -483,6 +484,10 @@ fn run_with_verifier(
         Ok(files) => files,
         Err(error) => return bound_failure(error, result),
     };
+    let render::Rendered {
+        files: rendered,
+        diagnostics,
+    } = rendered;
     let output = opts.output.unwrap_or_else(|| {
         let leaf = output_format.output_leaf(opts.include_private);
         let leaf = if std.is_some() {
@@ -538,7 +543,9 @@ fn run_with_verifier(
     match verify(&identity).and_then(|()| publish(&output, &rendered)) {
         Ok(()) => {
             result["artifact_path"] = json!(output_label);
-            Report::ok(FORMAT, "doc", result)
+            let mut report = Report::ok(FORMAT, "doc", result);
+            report.envelope.diagnostics = diagnostics;
+            report
         }
         Err(error) => bound_failure(error, result),
     }
@@ -642,6 +649,7 @@ pub fn render_reference(
         qrate_name: None,
     }
     .render(files, include_private, format)
+    .map(|rendered| rendered.files)
 }
 
 fn absolute_normalized(path: &Path) -> Result<PathBuf, Diagnostic> {

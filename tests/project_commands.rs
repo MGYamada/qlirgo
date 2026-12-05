@@ -324,6 +324,188 @@ fn set_version_cannot_edit_through_a_concurrent_writer_or_symlink() {
     assert_eq!(fs::read(&external).unwrap(), original);
 }
 
+#[cfg(unix)]
+#[test]
+fn version_edit_refuses_read_only_and_hard_linked_manifests_and_allows_custom_names() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    report(root, &["init", "--name=sample"], 0);
+    let original = root.join("Qlirgo.toml");
+    let candidate = root.join("custom.toml");
+    let bytes = fs::read(&original).unwrap();
+    fs::set_permissions(&original, fs::Permissions::from_mode(0o444)).unwrap();
+    let failure = report(root, &["set-version", "0.2.0"], 1);
+    assert_eq!(failure["diagnostics"][0]["id"], "project_write");
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+
+    fs::set_permissions(&original, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::hard_link(&original, &candidate).unwrap();
+    let failure = report(
+        root,
+        &["set-version", "0.2.0", "--manifest-path=custom.toml"],
+        1,
+    );
+    assert_eq!(failure["diagnostics"][0]["id"], "project_write");
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    assert_eq!(fs::read(&candidate).unwrap(), bytes);
+
+    fs::remove_file(&candidate).unwrap();
+    fs::write(&candidate, &bytes).unwrap();
+    let preview = report(
+        root,
+        &[
+            "set-version",
+            "0.2.0",
+            "--manifest-path=custom.toml",
+            "--dry-run",
+        ],
+        0,
+    );
+    assert_eq!(preview["result"]["written"], false);
+    let written = report(
+        root,
+        &["set-version", "0.2.0", "--manifest-path=custom.toml"],
+        0,
+    );
+    assert_eq!(written["result"]["written"], true);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    assert!(
+        fs::read_to_string(&candidate)
+            .unwrap()
+            .contains("version = \"0.2.0\"")
+    );
+}
+
+#[test]
+fn reports_every_missing_manifest_root_and_explains_edition_only_manifests() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let path = root.join("Qlirgo.toml");
+    fs::write(&path, "schema-version=2\n[qrate]\nname='local'\nversion='0.1.0'\nedition='2026'\n[source]\nroot='src'\n").unwrap();
+    let report_missing = report(root, &["check"], 1);
+    let diagnostic = &report_missing["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "invalid_manifest");
+    assert_eq!(diagnostic["primary"], Value::Null);
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("[tests], [docs]")
+    );
+    assert!(
+        diagnostic["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("[tests]\nroot = \"tests\"")
+    );
+    assert!(
+        !diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("TOML parse error")
+    );
+
+    fs::write(&path, "schema-version=2\n[qrate]\nedition='2026'\n").unwrap();
+    for command in ["check", "init"] {
+        let result = report(root, &[command], 1);
+        let diagnostic = &result["diagnostics"][0];
+        assert_eq!(diagnostic["id"], "edition_only_manifest");
+        assert!(
+            diagnostic["message"]
+                .as_str()
+                .unwrap()
+                .contains("[qrate].name, [qrate].version")
+        );
+        assert!(
+            diagnostic["suggestion"]
+                .as_str()
+                .unwrap()
+                .contains("[source]")
+        );
+        assert!(!root.join("src").exists());
+    }
+}
+
+#[test]
+fn init_counts_one_qli_source_in_the_singular() {
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir(home.path().join("src")).unwrap();
+    fs::write(
+        home.path().join("src/lib.qli"),
+        b"fn f(b: Bit) -> Bit { b }\n",
+    )
+    .unwrap();
+    let response = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(home.path())
+        .args(["init", "--name=sample"])
+        .output()
+        .unwrap();
+    assert!(response.status.success());
+    let text = String::from_utf8(response.stdout).unwrap();
+    assert!(text.contains("(1 QLI source)"), "{text}");
+}
+
+#[test]
+fn passing_lint_summaries_include_the_warning_count() {
+    let home = tempfile::tempdir().unwrap();
+    report(home.path(), &["init", "--name=sample"], 0);
+    let source = home.path().join("src/lib.qli");
+    for (text, expected) in [
+        ("use std::gate::s;\nfn keep(b: Bit) -> Bit { b }\n", true),
+        ("fn keep(b: Bit) -> Bit { b }\n", false),
+    ] {
+        fs::write(&source, text).unwrap();
+        for (binary, argument) in [
+            (env!("CARGO_BIN_EXE_qlirgo"), "lint"),
+            (env!("CARGO_BIN_EXE_qlinties"), "src"),
+        ] {
+            let output = Command::new(binary)
+                .current_dir(home.path())
+                .arg(argument)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let summary = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(summary.contains("Warnings: 1"), expected, "{summary}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_advice_names_installation_without_command_specific_overrides() {
+    let home = tempfile::tempdir().unwrap();
+    let isolated = home.path().join("qlirgo");
+    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &isolated).unwrap();
+    let output = Command::new(&isolated)
+        .current_dir(home.path())
+        .env_remove("PATH")
+        .env_remove("QLEISLI_KERNEL")
+        .args(["doctor", "--format=json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for (check, diagnostic) in response["result"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(response["diagnostics"].as_array().unwrap())
+        .take(3)
+    {
+        assert_eq!(check["status"], "missing");
+        assert!(!diagnostic["message"].as_str().unwrap().contains("--"));
+        assert!(
+            diagnostic["suggestion"]
+                .as_str()
+                .unwrap()
+                .contains("same qlirgo release")
+        );
+    }
+}
+
 #[test]
 fn doctor_checks_the_installed_bundle_and_reports_an_unset_checker() {
     let home = tempfile::tempdir().unwrap();

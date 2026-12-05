@@ -56,6 +56,7 @@ pub(super) struct Settings {
     pub struct_lit_width: usize,
     pub chain_width: usize,
     pub single_line_if_else_max_width: usize,
+    pub single_line_fn_max_width: usize,
     pub disable_all_formatting: bool,
     pub reorder_imports: bool,
     pub remove_nested_parens: bool,
@@ -77,6 +78,7 @@ impl Default for Settings {
             struct_lit_width: 0,
             chain_width: 0,
             single_line_if_else_max_width: 0,
+            single_line_fn_max_width: 0,
             disable_all_formatting: false,
             reorder_imports: false,
             remove_nested_parens: false,
@@ -252,6 +254,10 @@ fn validate(values: &toml::Table) -> Result<Settings, Diagnostic> {
         ("fn_call_width", settings.fn_call_width),
         ("struct_lit_width", settings.struct_lit_width),
         ("chain_width", settings.chain_width),
+        (
+            "single_line_fn_max_width",
+            settings.single_line_fn_max_width,
+        ),
         (
             "single_line_if_else_max_width",
             settings.single_line_if_else_max_width,

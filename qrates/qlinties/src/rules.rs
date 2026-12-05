@@ -23,6 +23,10 @@ pub enum Promotion {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Rule {
     pub id: &'static str,
+    #[serde(skip_serializing)]
+    pub example: &'static str,
+    #[serde(skip_serializing)]
+    pub corrected_example: Option<&'static str>,
     pub group: Group,
     pub promotion: Promotion,
     pub default_severity: &'static str,
@@ -34,6 +38,8 @@ pub struct Rule {
 
 pub const UNUSED_CLASSICAL_PARAMETER: Rule = Rule {
     id: "unused_classical_parameter",
+    example: "fn sample(unused: Bit) -> Bit { 1 }",
+    corrected_example: Some("fn sample(_unused: Bit) -> Bit { 1 }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -44,6 +50,8 @@ pub const UNUSED_CLASSICAL_PARAMETER: Rule = Rule {
 
 pub const UNUSED_IMPORT: Rule = Rule {
     id: "unused_import",
+    example: "use std::gate::x;\nfn sample(b: Bit) -> Bit { b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "warning",
@@ -54,6 +62,8 @@ pub const UNUSED_IMPORT: Rule = Rule {
 
 pub const REDUNDANT_REPEAT_ONE: Rule = Rule {
     id: "redundant_repeat_one",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { power(x, 1)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { x(q) }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "warning",
@@ -64,6 +74,8 @@ pub const REDUNDANT_REPEAT_ONE: Rule = Rule {
 
 pub const REDUNDANT_REPEAT_ZERO: Rule = Rule {
     id: "redundant_repeat_zero",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { power(x, 0)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { q }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -74,6 +86,8 @@ pub const REDUNDANT_REPEAT_ZERO: Rule = Rule {
 
 pub const DOUBLE_INVERSE: Rule = Rule {
     id: "double_inverse",
+    example: "use std::gate::s;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(s))(q) }",
+    corrected_example: Some("use std::gate::s;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { s(q) }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "warning",
@@ -84,6 +98,8 @@ pub const DOUBLE_INVERSE: Rule = Rule {
 
 pub const ABSOLUTE_PATHS: Rule = Rule {
     id: "absolute_paths",
+    example: "use std::gate::x;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::x(q) }",
+    corrected_example: Some("use std::gate::x;\nunitary fn sample(q: Q<Bit>) -> Q<Bit> { x(q) }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -94,6 +110,8 @@ pub const ABSOLUTE_PATHS: Rule = Rule {
 
 pub const BIT_ANNIHILATOR: Rule = Rule {
     id: "bit_annihilator",
+    example: "fn sample(b: Bit) -> Bit { b and 0 }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -104,6 +122,8 @@ pub const BIT_ANNIHILATOR: Rule = Rule {
 
 pub const BIT_COMPLEMENT: Rule = Rule {
     id: "bit_complement",
+    example: "fn sample(b: Bit) -> Bit { b and not b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -114,6 +134,8 @@ pub const BIT_COMPLEMENT: Rule = Rule {
 
 pub const BIT_IDENTITY: Rule = Rule {
     id: "bit_identity",
+    example: "fn sample(b: Bit) -> Bit { b and 1 }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -124,6 +146,8 @@ pub const BIT_IDENTITY: Rule = Rule {
 
 pub const BIT_XOR_ONE: Rule = Rule {
     id: "bit_xor_one",
+    example: "fn sample(b: Bit) -> Bit { b xor 1 }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { not b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -134,6 +158,8 @@ pub const BIT_XOR_ONE: Rule = Rule {
 
 pub const COHERENT_SAME_ARMS: Rule = Rule {
     id: "coherent_same_arms",
+    example: "unitary fn sample(c: Q<Bit>, q: Q<Bit>) -> (Q<Bit>, Q<Bit>) {\n    qif(c, q) { 0 => x, 1 => x }\n}",
+    corrected_example: None,
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -144,6 +170,8 @@ pub const COHERENT_SAME_ARMS: Rule = Rule {
 
 pub const DOUBLE_NEGATION: Rule = Rule {
     id: "double_negation",
+    example: "fn sample(b: Bit) -> Bit { not not b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -154,6 +182,8 @@ pub const DOUBLE_NEGATION: Rule = Rule {
 
 pub const EMPTY_STATIC_FOLD: Rule = Rule {
     id: "empty_static_fold",
+    example: "fn sample(b: Bit) -> Bit { for static i in 3..3 carry v = b { yield not v; } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -164,6 +194,8 @@ pub const EMPTY_STATIC_FOLD: Rule = Rule {
 
 pub const NEEDLESS_BOOL: Rule = Rule {
     id: "needless_bool",
+    example: "fn sample(b: Bit) -> Bit { if b { 1 } else { 0 } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -174,6 +206,8 @@ pub const NEEDLESS_BOOL: Rule = Rule {
 
 pub const NESTED_BIT_REPETITION: Rule = Rule {
     id: "nested_bit_repetition",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { a xor (b xor a) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -184,6 +218,8 @@ pub const NESTED_BIT_REPETITION: Rule = Rule {
 
 pub const EQ_OP: Rule = Rule {
     id: "eq_op",
+    example: "fn sample(b: Bit) -> Bit { b xor b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -194,6 +230,8 @@ pub const EQ_OP: Rule = Rule {
 
 pub const IF_KNOWN_BIT_BRANCH: Rule = Rule {
     id: "if_known_bit_branch",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { if a { a } else { b } }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { if a { 1 } else { b } }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -204,6 +242,10 @@ pub const IF_KNOWN_BIT_BRANCH: Rule = Rule {
 
 pub const IF_NOT_ELSE: Rule = Rule {
     id: "if_not_else",
+    example: "fn sample(flag: Bit, a: Bit, b: Bit) -> Bit { if not flag { a } else { b } }",
+    corrected_example: Some(
+        "fn sample(flag: Bit, a: Bit, b: Bit) -> Bit { if flag { b } else { a } }",
+    ),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -214,6 +256,8 @@ pub const IF_NOT_ELSE: Rule = Rule {
 
 pub const IF_REPEATED_CONDITION: Rule = Rule {
     id: "if_repeated_condition",
+    example: "fn sample(flag: Bit, b: Bit) -> Bit { if flag { if flag { b } else { 1 } } else { 0 } }",
+    corrected_example: Some("fn sample(flag: Bit, b: Bit) -> Bit { if flag { b } else { 0 } }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -224,6 +268,8 @@ pub const IF_REPEATED_CONDITION: Rule = Rule {
 
 pub const IF_SAME_THEN_ELSE: Rule = Rule {
     id: "if_same_then_else",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { if a { b } else { b } }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -234,6 +280,8 @@ pub const IF_SAME_THEN_ELSE: Rule = Rule {
 
 pub const LET_AND_RETURN: Rule = Rule {
     id: "let_and_return",
+    example: "fn sample(b: Bit) -> Bit { let value = not b; value }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { not b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -244,6 +292,8 @@ pub const LET_AND_RETURN: Rule = Rule {
 
 pub const LITERAL_BIT_EXPRESSION: Rule = Rule {
     id: "literal_bit_expression",
+    example: "fn sample() -> Bit { 1 and 0 }",
+    corrected_example: Some("fn sample() -> Bit { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -254,6 +304,8 @@ pub const LITERAL_BIT_EXPRESSION: Rule = Rule {
 
 pub const LITERAL_IF_CONDITION: Rule = Rule {
     id: "literal_if_condition",
+    example: "fn sample(b: Bit) -> Bit { if 1 { not b } else { b } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { not b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -264,6 +316,8 @@ pub const LITERAL_IF_CONDITION: Rule = Rule {
 
 pub const LITERAL_MATCH_SCRUTINEE: Rule = Rule {
     id: "literal_match_scrutinee",
+    example: "enum Choice { First, Second }\nfn sample() -> Bit { match Choice::Second { Choice::First => 0, Choice::Second => 1 } }",
+    corrected_example: Some("fn sample() -> Bit { 1 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -274,6 +328,8 @@ pub const LITERAL_MATCH_SCRUTINEE: Rule = Rule {
 
 pub const LITERAL_STATIC_ARITHMETIC: Rule = Rule {
     id: "literal_static_arithmetic",
+    example: "static fn sample() -> Nat { 2 + 3 }",
+    corrected_example: Some("static fn sample() -> Nat { 5 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -284,6 +340,8 @@ pub const LITERAL_STATIC_ARITHMETIC: Rule = Rule {
 
 pub const LITERAL_STATIC_IF_CONDITION: Rule = Rule {
     id: "literal_static_if_condition",
+    example: "fn sample(b: Bit) -> Bit { if static 1 < 2 { b } else { not b } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -294,6 +352,8 @@ pub const LITERAL_STATIC_IF_CONDITION: Rule = Rule {
 
 pub const LET_UNDERSCORE_UNTYPED: Rule = Rule {
     id: "let_underscore_untyped",
+    example: "fn sample() -> Bit { let _ = 0; 1 }",
+    corrected_example: Some("fn sample() -> Bit { 1 }"),
     group: Group::Resource,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -304,6 +364,10 @@ pub const LET_UNDERSCORE_UNTYPED: Rule = Rule {
 
 pub const LET_UNIT_VALUE: Rule = Rule {
     id: "let_unit_value",
+    example: "classical fn receipt() -> Unit { () }\nfn sample() -> Unit { let marker = receipt(); marker }",
+    corrected_example: Some(
+        "classical fn receipt() -> Unit { () }\nfn sample() -> Unit { receipt() }",
+    ),
     group: Group::Resource,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -314,6 +378,8 @@ pub const LET_UNIT_VALUE: Rule = Rule {
 
 pub const MATCH_SAME_ARMS: Rule = Rule {
     id: "match_same_arms",
+    example: "enum Choice { First, Second }\nfn sample(c: Choice) -> Bit { match c { Choice::First => 1, Choice::Second => 1 } }",
+    corrected_example: Some("enum Choice { First, Second }\nfn sample(c: Choice) -> Bit { 1 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -324,6 +390,8 @@ pub const MATCH_SAME_ARMS: Rule = Rule {
 
 pub const REDUNDANT_LOCALS: Rule = Rule {
     id: "redundant_locals",
+    example: "fn sample(b: Bit) -> Bit { let b = b; not b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { not b }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -334,6 +402,8 @@ pub const REDUNDANT_LOCALS: Rule = Rule {
 
 pub const REDUNDANT_STATIC_ARITHMETIC: Rule = Rule {
     id: "redundant_static_arithmetic",
+    example: "static fn sample[const n: Nat]() -> Nat { n + 0 }",
+    corrected_example: Some("static fn sample[const n: Nat]() -> Nat { n }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -344,6 +414,8 @@ pub const REDUNDANT_STATIC_ARITHMETIC: Rule = Rule {
 
 pub const REDUNDANT_STATIC_COMPARISON: Rule = Rule {
     id: "redundant_static_comparison",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n <= n { b } else { not b } }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -354,6 +426,8 @@ pub const REDUNDANT_STATIC_COMPARISON: Rule = Rule {
 
 pub const SINGLE_ARM_MATCH: Rule = Rule {
     id: "single_arm_match",
+    example: "enum Only { Item }\nfn sample(c: Only, b: Bit) -> Bit { match c { Only::Item => b } }",
+    corrected_example: Some("enum Only { Item }\nfn sample(c: Only, b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -364,6 +438,8 @@ pub const SINGLE_ARM_MATCH: Rule = Rule {
 
 pub const STATIC_MULTIPLY_ZERO: Rule = Rule {
     id: "static_multiply_zero",
+    example: "static fn sample[const n: Nat]() -> Nat { n * 0 }",
+    corrected_example: Some("static fn sample[const n: Nat]() -> Nat { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -374,6 +450,8 @@ pub const STATIC_MULTIPLY_ZERO: Rule = Rule {
 
 pub const STATIC_NAT_ZERO_COMPARISON: Rule = Rule {
     id: "static_nat_zero_comparison",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n >= 0 { b } else { not b } }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -384,6 +462,8 @@ pub const STATIC_NAT_ZERO_COMPARISON: Rule = Rule {
 
 pub const STATIC_SELF_SUBTRACTION: Rule = Rule {
     id: "static_self_subtraction",
+    example: "static fn sample[const n: Nat]() -> Nat { n - n }",
+    corrected_example: Some("static fn sample[const n: Nat]() -> Nat { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -394,6 +474,8 @@ pub const STATIC_SELF_SUBTRACTION: Rule = Rule {
 
 pub const UNCHANGED_STATIC_FOLD_CARRY: Rule = Rule {
     id: "unchanged_static_fold_carry",
+    example: "fn sample(b: Bit) -> Bit { for static i in 1..3 carry v = b { yield v; } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -404,6 +486,8 @@ pub const UNCHANGED_STATIC_FOLD_CARRY: Rule = Rule {
 
 pub const UNIT_ARG: Rule = Rule {
     id: "unit_arg",
+    example: "classical fn receipt() -> Unit { () }\nfn sink(_: Unit) -> Bit { 1 }\nfn sample() -> Bit { sink(receipt()) }",
+    corrected_example: None,
     group: Group::Resource,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -414,6 +498,8 @@ pub const UNIT_ARG: Rule = Rule {
 
 pub const BIT_FACTOR_COMMON_OPERAND: Rule = Rule {
     id: "bit_factor_common_operand",
+    example: "fn sample(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) xor (a and c) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit, c: Bit) -> Bit { a and (b xor c) }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -424,6 +510,8 @@ pub const BIT_FACTOR_COMMON_OPERAND: Rule = Rule {
 
 pub const BIT_MIXED_ABSORPTION: Rule = Rule {
     id: "bit_mixed_absorption",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { a and (b xor a) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { a and not b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -434,6 +522,8 @@ pub const BIT_MIXED_ABSORPTION: Rule = Rule {
 
 pub const BIT_NESTED_COMPLEMENT: Rule = Rule {
     id: "bit_nested_complement",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { a and (b and not a) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { 0 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -444,6 +534,8 @@ pub const BIT_NESTED_COMPLEMENT: Rule = Rule {
 
 pub const BIT_XOR_NEGATED_OPERANDS: Rule = Rule {
     id: "bit_xor_negated_operands",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (not a) xor (not b) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { a xor b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -454,6 +546,8 @@ pub const BIT_XOR_NEGATED_OPERANDS: Rule = Rule {
 
 pub const IF_BIT_XOR: Rule = Rule {
     id: "if_bit_xor",
+    example: "fn sample(flag: Bit, other: Bit) -> Bit { if flag { not other } else { other } }",
+    corrected_example: Some("fn sample(flag: Bit, other: Bit) -> Bit { flag xor other }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -464,6 +558,8 @@ pub const IF_BIT_XOR: Rule = Rule {
 
 pub const IF_FIXED_BIT_RESULT: Rule = Rule {
     id: "if_fixed_bit_result",
+    example: "fn sample(flag: Bit) -> Bit { if flag { flag } else { not flag } }",
+    corrected_example: Some("fn sample(flag: Bit) -> Bit { 1 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -474,6 +570,8 @@ pub const IF_FIXED_BIT_RESULT: Rule = Rule {
 
 pub const IMMEDIATE_RECORD_PROJECTION: Rule = Rule {
     id: "immediate_record_projection",
+    example: "struct Pair { first: Bit, second: Bit }\nfn sample(a: Bit, b: Bit) -> Bit { Pair { first: a, second: b }.first }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { a }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -484,6 +582,8 @@ pub const IMMEDIATE_RECORD_PROJECTION: Rule = Rule {
 
 pub const NESTED_LITERAL_STATIC_ARITHMETIC: Rule = Rule {
     id: "nested_literal_static_arithmetic",
+    example: "static fn sample() -> Nat { ((1 + 2) + 3) + 4 }",
+    corrected_example: Some("static fn sample() -> Nat { 10 }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -494,6 +594,8 @@ pub const NESTED_LITERAL_STATIC_ARITHMETIC: Rule = Rule {
 
 pub const SINGLE_ITERATION_STATIC_FOLD: Rule = Rule {
     id: "single_iteration_static_fold",
+    example: "fn sample(b: Bit) -> Bit { for static _i in 2..3 carry v = b { yield not v; } }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { not b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -504,6 +606,8 @@ pub const SINGLE_ITERATION_STATIC_FOLD: Rule = Rule {
 
 pub const STATIC_AFFINE_COMPARISON: Rule = Rule {
     id: "static_affine_comparison",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n + 1 < 2 + n { b } else { not b } }",
+    corrected_example: None,
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -514,6 +618,8 @@ pub const STATIC_AFFINE_COMPARISON: Rule = Rule {
 
 pub const STATIC_IF_SAME_RESULT: Rule = Rule {
     id: "static_if_same_result",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n == 0 { b } else { b } }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -524,6 +630,8 @@ pub const STATIC_IF_SAME_RESULT: Rule = Rule {
 
 pub const STATIC_NAT_UPPER_BOUND_COMPARISON: Rule = Rule {
     id: "static_nat_upper_bound_comparison",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit { if static n <= 4294967295 { b } else { not b } }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -534,6 +642,8 @@ pub const STATIC_NAT_UPPER_BOUND_COMPARISON: Rule = Rule {
 
 pub const STATIC_REPEATED_ADDEND: Rule = Rule {
     id: "static_repeated_addend",
+    example: "static fn sample[const n: Nat]() -> Nat { n + n }",
+    corrected_example: Some("static fn sample[const n: Nat]() -> Nat { 2 * n }"),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -544,6 +654,10 @@ pub const STATIC_REPEATED_ADDEND: Rule = Rule {
 
 pub const UNUSED_STATIC_FOLD_INDEX: Rule = Rule {
     id: "unused_static_fold_index",
+    example: "fn sample(b: Bit) -> Bit { for static i in 0..2 carry v = b { yield not v; } }",
+    corrected_example: Some(
+        "fn sample(b: Bit) -> Bit { for static _i in 0..2 carry v = b { yield not v; } }",
+    ),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -554,6 +668,8 @@ pub const UNUSED_STATIC_FOLD_INDEX: Rule = Rule {
 
 pub const UNUSED_STATIC_LOCAL: Rule = Rule {
     id: "unused_static_local",
+    example: "fn sample(b: Bit) -> Bit { static let size = 3; b }",
+    corrected_example: Some("fn sample(b: Bit) -> Bit { b }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",
@@ -564,6 +680,8 @@ pub const UNUSED_STATIC_LOCAL: Rule = Rule {
 
 pub const UNUSED_STATIC_PARAMETER: Rule = Rule {
     id: "unused_static_parameter",
+    example: "static fn sample[const size: Nat]() -> Nat { 2 }",
+    corrected_example: Some("static fn sample[const _size: Nat]() -> Nat { 2 }"),
     group: Group::Idiom,
     promotion: Promotion::Advisory,
     default_severity: "allow",

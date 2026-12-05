@@ -578,6 +578,24 @@ mod unix {
         replace_mode: Option<u32>,
         before_install: impl FnOnce() -> Result<(), E>,
     ) -> Result<(), FileInstallError<E>> {
+        install_file_with_probe(
+            root,
+            name,
+            bytes,
+            replace_mode,
+            before_install,
+            |stage, name| fs::renameat_with(stage, name, stage, "complete", RenameFlags::NOREPLACE),
+        )
+    }
+
+    fn install_file_with_probe<E>(
+        root: &InputDirectory,
+        name: &str,
+        bytes: &[u8],
+        replace_mode: Option<u32>,
+        before_install: impl FnOnce() -> Result<(), E>,
+        probe: impl FnOnce(&OwnedFd, &str) -> rustix::io::Result<()>,
+    ) -> Result<(), FileInstallError<E>> {
         let write_error =
             |error: &dyn std::fmt::Display| output_error(format!("Cannot install {name}: {error}"));
         let label = artifact_label(Path::new(name))?;
@@ -608,21 +626,30 @@ mod unix {
                 .map_err(|error| write_error(&error))?;
         }
         candidate.sync_all().map_err(|error| write_error(&error))?;
+        let mut link_install = false;
         if replace_mode.is_none() {
             // Probe within the actual filesystem before the caller creates any qrate roots.
-            fs::renameat_with(
-                &stage.directory,
-                staged_name,
-                &stage.directory,
-                "complete",
-                RenameFlags::NOREPLACE,
-            )
-            .map_err(|error| {
-                write_error(&format!(
-                    "The filesystem must support atomic no-replace rename ({error})."
-                ))
-            })?;
-            staged_name = "complete";
+            match probe(&stage.directory, staged_name) {
+                Ok(()) => staged_name = "complete",
+                Err(
+                    rustix::io::Errno::INVAL | rustix::io::Errno::NOTSUP | rustix::io::Errno::NOSYS,
+                ) => {
+                    fs::linkat(
+                        &stage.directory,
+                        staged_name,
+                        &stage.directory,
+                        "link-probe",
+                        AtFlags::empty(),
+                    )
+                    .map_err(|error| write_error(&format!(
+                        "The filesystem must support atomic no-replace rename or hard links ({error})."
+                    )))?;
+                    fs::unlinkat(&stage.directory, "link-probe", AtFlags::empty())
+                        .map_err(|error| write_error(&error))?;
+                    link_install = true;
+                }
+                Err(error) => return Err(write_error(&error).into()),
+            }
         }
         before_install().map_err(FileInstallError::BeforeInstall)?;
         root.verify().map_err(|error| write_error(&error.message))?;
@@ -634,6 +661,14 @@ mod unix {
         }
         if replace_mode.is_some() {
             fs::renameat(&stage.directory, staged_name, &parent, name)
+        } else if link_install {
+            fs::linkat(
+                &stage.directory,
+                staged_name,
+                &parent,
+                name,
+                AtFlags::empty(),
+            )
         } else {
             fs::renameat_with(
                 &stage.directory,
@@ -792,6 +827,39 @@ mod unix {
                 Err(FileInstallError::Publication(PublicationError::Mismatch))
             ));
             assert_eq!(host_fs::read(path).unwrap(), b"racing writer");
+            assert_eq!(host_fs::read_dir(home).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn manifest_creation_falls_back_to_a_no_replace_hard_link() {
+            let (_temp, home, _) = fixture();
+            let root = InputDirectory::open(&home).unwrap();
+            let path = home.join("new.toml");
+            let no_rename = |_: &OwnedFd, _: &str| Err(rustix::io::Errno::NOTSUP);
+            let result = install_file_with_probe(
+                &root,
+                "new.toml",
+                b"candidate",
+                None,
+                || host_fs::write(&path, b"racing writer"),
+                no_rename,
+            );
+            assert!(matches!(
+                result,
+                Err(FileInstallError::Publication(PublicationError::Mismatch))
+            ));
+            assert_eq!(host_fs::read(&path).unwrap(), b"racing writer");
+            host_fs::remove_file(&path).unwrap();
+            install_file_with_probe(
+                &root,
+                "new.toml",
+                b"candidate",
+                None,
+                || Ok::<_, std::io::Error>(()),
+                no_rename,
+            )
+            .unwrap();
+            assert_eq!(host_fs::read(path).unwrap(), b"candidate");
             assert_eq!(host_fs::read_dir(home).unwrap().count(), 1);
         }
 

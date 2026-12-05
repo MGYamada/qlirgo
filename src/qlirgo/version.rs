@@ -23,7 +23,8 @@ pub(super) fn set(
         })?;
     let previous = &selected.manifest.qrate.version;
     if previous != version {
-        if selected.files.len() != 1 {
+        let conventional = crate::support::manifest::NAMES.contains(&selected.name.as_str());
+        if conventional && selected.files.len() != 1 {
             let mut diagnostic = error(
                 "manifest_write_conflict",
                 "qlirgo",
@@ -44,11 +45,16 @@ pub(super) fn set(
             ));
         }
         if !dry_run {
+            let mut conventional_manifests = selected.files;
+            if !conventional {
+                conventional_manifests.remove(&selected.name);
+            }
             install(
                 &directory,
                 &selected.name,
                 &original,
                 replacement.as_bytes(),
+                &conventional_manifests,
             )?;
         }
     }
@@ -114,8 +120,11 @@ fn install(
     name: &str,
     original: &(Vec<u8>, (u64, u64)),
     bytes: &[u8],
+    conventional_manifests: &Files,
 ) -> Result<(), Diagnostic> {
-    use rustix::fs::{AtFlags, FlockOperation, flock, statat};
+    use rustix::fs::{
+        AtFlags, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, statat,
+    };
 
     use crate::publication::{self, FileInstallError};
 
@@ -128,25 +137,42 @@ fn install(
         )
     })?;
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
-    let expected = if crate::support::manifest::NAMES.contains(&name) {
-        Files::from([(name.to_owned(), original.0.clone())])
-    } else {
-        Files::new()
-    };
-    let mode = statat(&held, name, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|_| changed())?
-        .st_mode
-        & 0o777;
+    // Opening for write checks access without changing the captured file.
+    let writable = openat(
+        &held,
+        name,
+        OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|failure| {
+        error(
+            "project_write",
+            "qlirgo",
+            format!("Cannot write manifest {name:?}: {failure}."),
+        )
+    })?;
+    let stat = fstat(&writable).map_err(|_| changed())?;
+    #[allow(clippy::unnecessary_cast)] // Unix hosts use different device and inode types.
+    let identity = (stat.st_dev as u64, stat.st_ino as u64);
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile || identity != original.1 {
+        return Err(changed());
+    }
+    let mode = stat.st_mode & 0o777;
+    if mode & 0o222 == 0 || stat.st_nlink != 1 {
+        return Err(error(
+            "project_write",
+            "qlirgo",
+            format!("Manifest {name:?} must be writable and have exactly one hard link."),
+        ));
+    }
     #[allow(clippy::unnecessary_cast)] // Unix hosts use different st_mode types.
     let replacement_mode = mode as u32;
     publication::install_file_at(directory, name, bytes, Some(replacement_mode), || {
-        if directory.read_manifests()? != expected
+        let current = statat(&held, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|_| changed())?;
+        if &directory.read_manifests()? != conventional_manifests
             || &directory.read_regular_with_identity(OsStr::new(name))? != original
-            || statat(&held, name, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| changed())?
-                .st_mode
-                & 0o777
-                != mode
+            || current.st_mode != stat.st_mode
+            || current.st_nlink != 1
         {
             return Err(changed());
         }
@@ -166,6 +192,7 @@ fn install(
     _: &str,
     _: &(Vec<u8>, (u64, u64)),
     _: &[u8],
+    _: &Files,
 ) -> Result<(), Diagnostic> {
     Err(edit_error(
         "Version editing is unavailable on this platform.",

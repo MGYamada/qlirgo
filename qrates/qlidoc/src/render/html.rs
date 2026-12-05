@@ -9,6 +9,7 @@ use pulldown_cmark::{
 use qleisli::frontend::lexer::{TokenKind, lex};
 
 use crate::support::{
+    document_examples::{Example, Expectation},
     report::Diagnostic,
     snapshot::{Files, portable_relative},
 };
@@ -31,8 +32,14 @@ pub(super) fn render(
     std: Option<&StdIdentity>,
     inputs: &super::super::ReferenceInputs<'_>,
     evidence: Option<&Evidence>,
-) -> Result<(), Diagnostic> {
+) -> Result<Vec<Diagnostic>, Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
+    let guides = prepare_guides(inputs.markdown)?;
+    let mut warnings = LinkWarnings::default();
+    let links = ReferenceLinks {
+        module_stems: &module_stems,
+        guides: &guides,
+    };
     let brand = if let Some(name) = inputs.qrate_name {
         name
     } else if std.is_some() {
@@ -113,18 +120,16 @@ pub(super) fn render(
                         })
                     }),
                 );
-                let links = ModuleLinks {
-                    stem: module.stem,
-                    module_stems: &module_stems,
-                    summary_url: Some(&module_url),
-                };
-                render_prose(&mut index, parser, |url| links.destination(url));
+                let from = module.path("md");
+                render_prose(&mut index, parser, |url| {
+                    links.destination(&from, Some(&module_url), url)
+                });
             }
             index.push_str("</li>");
         }
         index.push_str("</ul>");
     }
-    render_guides(output, &mut index, inputs.markdown, brand, sidebar)?;
+    render_guides(output, &mut index, &links, brand, sidebar, &mut warnings);
     let mut extra = Vec::new();
     for (root, files) in [
         (ReferenceRoot::Source, Some(inputs.html.qlt)),
@@ -214,12 +219,14 @@ pub(super) fn render(
     let include_source = std.is_some() || inputs.html.include_source;
     for module in &document.modules {
         let path = module.path("html");
-        let links = ModuleLinks {
-            stem: module.stem,
-            module_stems: &module_stems,
-            summary_url: None,
-        };
-        let content = module_page(document, module, include_source, &links, evidence);
+        let content = module_page(
+            document,
+            module,
+            include_source,
+            &links,
+            evidence,
+            &mut warnings,
+        );
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
@@ -239,22 +246,20 @@ pub(super) fn render(
             );
         }
     }
-    Ok(())
+    Ok(warnings.finish())
 }
 
-fn render_guides(
-    output: &mut Files,
-    index: &mut String,
-    guides: &Files,
-    brand: &str,
-    sidebar: &[Module<'_>],
-) -> Result<(), Diagnostic> {
-    if guides.is_empty() {
-        return Ok(());
-    }
-    index.push_str(r#"<h2>Guides</h2><ul class="module-grid">"#);
+struct Guide<'a> {
+    events: Vec<Event<'a>>,
+    heading: Option<String>,
+    aliases: BTreeMap<String, String>,
+    fragments: BTreeMap<String, String>,
+}
+
+fn prepare_guides(guides: &Files) -> Result<BTreeMap<&str, Guide<'_>>, Diagnostic> {
+    let mut prepared = BTreeMap::new();
     for (label, bytes) in guides {
-        let stem = label
+        label
             .strip_suffix(".md")
             .filter(|stem| !stem.is_empty())
             .filter(|_| portable_relative(Path::new(label)).ok().as_deref() == Some(label.as_str()))
@@ -262,22 +267,92 @@ fn render_guides(
         let source = std::str::from_utf8(bytes).map_err(|_| {
             super::super::output_error(format!("Markdown input must be UTF-8: {label}"))
         })?;
+        let mut events = Vec::new();
+        let mut examples = Vec::new();
+        // Keep rendering prose when a guide contains an invalid run annotation.
+        let _ = super::super::examples::extract_document(label, bytes, &mut examples);
+        let mut locations = examples.iter().peekable();
+        for (event, range) in Parser::new_ext(source, PROSE_OPTIONS).into_offset_iter() {
+            if matches!(event, Event::Html(_))
+                && locations
+                    .peek()
+                    .is_some_and(|example| example.location.start == range.start)
+            {
+                let example = locations.next().expect("matching example");
+                events.extend(example_summary(example));
+            } else {
+                events.push(event);
+            }
+        }
+        let (heading, aliases, fragments) = guide_headings(&mut events);
+        prepared.insert(
+            label.as_str(),
+            Guide {
+                events,
+                heading,
+                aliases,
+                fragments,
+            },
+        );
+    }
+    Ok(prepared)
+}
+
+fn example_summary(example: &Example) -> [Event<'static>; 3] {
+    let expected = match &example.expected {
+        Expectation::Bits { bits } if bits.is_empty() => "(no bits)".to_owned(),
+        Expectation::Bits { bits } => bits.to_owned(),
+        Expectation::Distribution { probabilities } => probabilities
+            .iter()
+            .map(|(bits, probability)| format!("{bits}: {probability}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
+    let text = format!(
+        "qlirgo doc --test example {}. Files: {}. Entry: {}. Expected: {expected}. Rendering did not execute this example.",
+        example.id,
+        example.files.keys().cloned().collect::<Vec<_>>().join(", "),
+        example.entry,
+    );
+    [
+        Event::Start(Tag::Paragraph),
+        Event::Text(text.into()),
+        Event::End(TagEnd::Paragraph),
+    ]
+}
+
+fn render_guides(
+    output: &mut Files,
+    index: &mut String,
+    links: &ReferenceLinks<'_>,
+    brand: &str,
+    sidebar: &[Module<'_>],
+    warnings: &mut LinkWarnings,
+) {
+    if links.guides.is_empty() {
+        return;
+    }
+    index.push_str(r#"<h2>Guides</h2><ul class="module-grid">"#);
+    for (&label, guide) in links.guides {
+        let stem = label.strip_suffix(".md").expect("validated guide");
         let path = format!("guides/{stem}.html");
-        let mut events: Vec<_> = Parser::new_ext(source, PROSE_OPTIONS).collect();
-        let (heading, aliases) = guide_headings(&mut events);
-        let title = heading.as_deref().unwrap_or(label);
+        let origin = format!("guides/{label}");
+        let title = guide.heading.as_deref().unwrap_or(label);
         let mut content = String::new();
-        if heading.is_none() {
+        if guide.heading.is_none() {
             write!(content, "<h1>{}</h1>", escaped(title)).unwrap();
         }
-        let prose = prose_events(hide_markdown_comments(events.into_iter()), |url| {
-            guide_destination(label, url, guides)
-        });
+        let prose = prose_events(
+            hide_markdown_comments(guide.events.iter().cloned()),
+            |url| links.reported_destination(&origin, label, url, warnings),
+        );
         html::push_html(
             &mut content,
             prose.into_iter().flat_map(|event| {
                 let alias = match &event {
-                    Event::Start(Tag::Heading { id: Some(id), .. }) => aliases.get(id.as_ref()),
+                    Event::Start(Tag::Heading { id: Some(id), .. }) => {
+                        guide.aliases.get(id.as_ref())
+                    }
                     _ => None,
                 };
                 let anchor = alias.map(|id| {
@@ -301,7 +376,6 @@ fn render_guides(
         );
     }
     index.push_str("</ul>");
-    Ok(())
 }
 
 fn hide_markdown_comments<'a>(
@@ -364,10 +438,18 @@ impl HeadingIds {
     }
 }
 
-fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String, String>) {
+type GuideHeadings = (
+    Option<String>,
+    BTreeMap<String, String>,
+    BTreeMap<String, String>,
+);
+
+fn guide_headings(events: &mut [Event<'_>]) -> GuideHeadings {
     let mut title = None;
     let mut current = HeadingIds::default();
     let mut legacy = HeadingIds::default();
+    let mut authored = HeadingIds::default();
+    let mut fragments = BTreeMap::new();
     let mut aliases = BTreeMap::new();
     let mut headings = Vec::new();
     for index in 0..events.len() {
@@ -393,7 +475,7 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
             .collect::<Vec<_>>()
             .join("-")
             .to_lowercase();
-        let base = text
+        let base: String = text
             .trim()
             .to_lowercase()
             .chars()
@@ -411,7 +493,9 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
     }
     // Reserve each previously published fragment for its original heading.
     for (index, base, previous) in headings {
+        let fragment = authored.allocate(base.clone(), 1, |_| true);
         let anchor = current.allocate(base, 1, |id| id == previous || !legacy.used.contains(id));
+        fragments.insert(fragment, anchor.clone());
         if previous != anchor {
             aliases.insert(anchor.clone(), previous);
         }
@@ -419,24 +503,7 @@ fn guide_headings(events: &mut [Event<'_>]) -> (Option<String>, BTreeMap<String,
             *id = Some(anchor.into());
         }
     }
-    (title, aliases)
-}
-
-fn guide_destination<'a>(label: &str, url: CowStr<'a>, guides: &Files) -> CowStr<'a> {
-    if !allowed_link(&url) {
-        return "#".into();
-    }
-    if web_link(&url) {
-        return url;
-    }
-    let split = url.find(['?', '#']).unwrap_or(url.len());
-    let (path, suffix) = url.split_at(split);
-    let directory = label.rsplit_once('/').map(|(directory, _)| directory);
-    html_destination(path, suffix)
-        .filter(|_| {
-            resolve_relative(directory, path).is_some_and(|name| guides.contains_key(&name))
-        })
-        .map_or(url, CowStr::from)
+    (title, aliases, fragments)
 }
 
 fn html_destination(path: &str, suffix: &str) -> Option<String> {
@@ -555,6 +622,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
         ""
     };
     let title = escaped(title);
+    let brand = escaped(brand);
     // Markdown heading IDs never contain a colon. Reserve it for the
     // navigation controls on guide pages.
     let (content_id, color_scheme_id) = if path.starts_with("guides/") {
@@ -627,15 +695,19 @@ fn module_page(
     document: &Document<'_>,
     module: &Module<'_>,
     show_source: bool,
-    links: &ModuleLinks<'_>,
+    links: &ReferenceLinks<'_>,
     evidence: Option<&Evidence>,
+    warnings: &mut LinkWarnings,
 ) -> String {
     let path = module.path("html");
+    let origin = module.path("md");
+    let label = format!("{}.qli", module.stem);
+    let mut destination = |url| links.reported_destination(&origin, &label, url, warnings);
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
     render_prose(
         &mut page,
         Parser::new_ext(&module.docs, PROSE_OPTIONS),
-        |url| links.destination(url),
+        &mut destination,
     );
     if module.no_implicit_prelude {
         page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
@@ -694,7 +766,7 @@ fn module_page(
         render_prose(
             &mut page,
             Parser::new_ext(&item.docs, PROSE_OPTIONS),
-            |url| links.destination(url),
+            &mut destination,
         );
         if let Some(evidence) = evidence {
             for (anchor, label) in evidence.links(&qualified) {
@@ -724,7 +796,7 @@ fn module_page(
                 render_prose(
                     &mut page,
                     Parser::new_ext(&member.docs, PROSE_OPTIONS),
-                    |url| links.destination(url),
+                    &mut destination,
                 );
             }
             if *omitted_fields {
@@ -837,17 +909,18 @@ fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) 
 fn render_prose<'a>(
     output: &mut String,
     parser: impl Iterator<Item = Event<'a>>,
-    destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
+    destination: impl FnMut(CowStr<'a>) -> Option<CowStr<'a>>,
 ) {
     html::push_html(output, prose_events(parser, destination).into_iter());
 }
 
 fn prose_events<'a>(
     parser: impl Iterator<Item = Event<'a>>,
-    mut destination: impl FnMut(CowStr<'a>) -> CowStr<'a>,
+    mut destination: impl FnMut(CowStr<'a>) -> Option<CowStr<'a>>,
 ) -> Vec<Event<'a>> {
     let mut events = Vec::new();
     let mut code: Option<String> = None;
+    let mut open_links = Vec::new();
     for event in parser {
         if let Some(source) = &mut code {
             match event {
@@ -873,12 +946,21 @@ fn prose_events<'a>(
                 title,
                 id,
             }) => {
-                events.push(Event::Start(Tag::Link {
-                    link_type,
-                    dest_url: destination(dest_url),
-                    title,
-                    id,
-                }));
+                let dest_url = destination(dest_url);
+                open_links.push(dest_url.is_some());
+                if let Some(dest_url) = dest_url {
+                    events.push(Event::Start(Tag::Link {
+                        link_type,
+                        dest_url,
+                        title,
+                        id,
+                    }));
+                }
+            }
+            Event::End(TagEnd::Link) => {
+                if open_links.pop() == Some(true) {
+                    events.push(event);
+                }
             }
             // Keep image descriptions as text without loading author-controlled resources.
             Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => {}
@@ -888,48 +970,127 @@ fn prose_events<'a>(
     events
 }
 
-struct ModuleLinks<'a> {
-    stem: &'a str,
+struct ReferenceLinks<'a> {
     module_stems: &'a BTreeSet<&'a str>,
-    summary_url: Option<&'a str>,
+    guides: &'a BTreeMap<&'a str, Guide<'a>>,
 }
 
-impl ModuleLinks<'_> {
-    fn destination<'a>(&self, mut url: CowStr<'a>) -> CowStr<'a> {
-        if !allowed_link(&url) {
-            return "#".into();
+#[derive(Default)]
+struct LinkWarnings {
+    details: Vec<Diagnostic>,
+    omitted: usize,
+}
+
+impl LinkWarnings {
+    fn reject(&mut self, label: &str, url: &str) {
+        // Bound both the number and size of messages for the parent JSON transport.
+        const MAX_DETAILS: usize = 16;
+        if self.details.len() == MAX_DETAILS {
+            self.omitted += 1;
+        } else {
+            let label = link_preview(label);
+            let url = link_preview(url);
+            self.details.push(Self::warning(format!(
+                "{label:?}: unsupported link destination {url:?}."
+            )));
         }
-        if web_link(&url) {
-            return url;
+    }
+
+    fn finish(mut self) -> Vec<Diagnostic> {
+        if self.omitted > 0 {
+            self.details.push(Self::warning(format!(
+                "Additional rejected links omitted: {}.",
+                self.omitted
+            )));
+        }
+        self.details
+    }
+
+    fn warning(message: String) -> Diagnostic {
+        Diagnostic {
+            severity: "warning".into(),
+            ..Diagnostic::error("doc_link_rejected", "qlidoc", message)
+        }
+    }
+}
+
+fn link_preview(text: &str) -> Cow<'_, str> {
+    const MAX_CHARS: usize = 128;
+    match text.char_indices().nth(MAX_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
+impl ReferenceLinks<'_> {
+    fn destination<'a>(
+        &self,
+        from: &str,
+        summary_url: Option<&str>,
+        mut url: CowStr<'a>,
+    ) -> Option<CowStr<'a>> {
+        if !allowed_link(&url) {
+            return None;
+        }
+        if external_link(&url) {
+            return Some(url);
         }
         let split = url.find(['?', '#']).unwrap_or(url.len());
         let (path, suffix) = url.split_at(split);
-        if let Some(destination) =
-            html_destination(path, suffix).filter(|_| self.is_module_page(path))
-        {
-            url = destination.into();
+        let directory = from.rsplit_once('/').map(|(directory, _)| directory);
+        let target = if path.is_empty() {
+            Some(from.to_owned())
+        } else {
+            resolve_relative(directory, path)
+        };
+        if let Some(target) = target {
+            let guide = target
+                .strip_prefix("guides/")
+                .and_then(|path| self.guides.get(path));
+            let module = target
+                .strip_prefix("modules/")
+                .and_then(|path| path.strip_suffix(".md"))
+                .is_some_and(|stem| self.module_stems.contains(stem));
+            if guide.is_some() || module {
+                let rewritten =
+                    guide
+                        .zip(suffix.split_once('#'))
+                        .and_then(|(guide, (query, fragment))| {
+                            let authored = decode_path_segment(fragment)?;
+                            let actual = guide.fragments.get(authored.as_ref())?;
+                            (actual != authored.as_ref())
+                                .then(|| format!("{query}#{}", url_path(actual)))
+                        });
+                let suffix = rewritten.as_deref().unwrap_or(suffix);
+                if path.is_empty() {
+                    url = suffix.to_owned().into();
+                } else if let Some(destination) = html_destination(path, suffix) {
+                    url = destination.into();
+                }
+            }
         }
-        if let Some(module_url) = self.summary_url {
+        if let Some(module_url) = summary_url {
             if url.is_empty() || url.starts_with(['#', '?']) {
-                return format!("{module_url}{url}").into();
+                return Some(format!("{module_url}{url}").into());
             }
             let (directory, _) = module_url.rsplit_once('/').expect("module URL");
-            return format!("{directory}/{url}").into();
+            return Some(format!("{directory}/{url}").into());
         }
-        url
+        Some(url)
     }
 
-    fn is_module_page(&self, path: &str) -> bool {
-        let directory = self
-            .stem
-            .rsplit_once('/')
-            .map_or_else(|| "modules".into(), |(dir, _)| format!("modules/{dir}"));
-        resolve_relative(Some(&directory), path).is_some_and(|target| {
-            target
-                .strip_prefix("modules/")
-                .and_then(|target| target.strip_suffix(".md"))
-                .is_some_and(|stem| self.module_stems.contains(stem))
-        })
+    fn reported_destination<'a>(
+        &self,
+        from: &str,
+        label: &str,
+        url: CowStr<'a>,
+        warnings: &mut LinkWarnings,
+    ) -> Option<CowStr<'a>> {
+        if !allowed_link(&url) {
+            warnings.reject(label, &url);
+            return None;
+        }
+        self.destination(from, None, url)
     }
 }
 
@@ -984,11 +1145,15 @@ fn allowed_link(url: &str) -> bool {
     }
     let first = url.split(['/', '?', '#']).next().unwrap_or_default();
     // The HTML writer percent-encodes spaces in relative paths.
-    !first.contains(':') || (web_link(url) && !url.chars().any(char::is_whitespace))
+    !first.contains(':') || (external_link(url) && !url.chars().any(char::is_whitespace))
 }
 
-fn web_link(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
+fn external_link(url: &str) -> bool {
+    url.starts_with("https://")
+        || url.starts_with("http://")
+        || url
+            .strip_prefix("mailto:")
+            .is_some_and(|address| !address.is_empty())
 }
 
 pub(super) fn code_block(source: &str) -> String {

@@ -281,6 +281,12 @@ fn emit_human(report: &Report) -> io::Result<()> {
                 explanation["rationale"].as_str().unwrap_or(""),
                 explanation["correction"].as_str().unwrap_or("")
             )?;
+            if let Some(example) = explanation["example"].as_str() {
+                writeln!(output, "\nExample\n{example}")?;
+            }
+            if let Some(corrected) = explanation["corrected_example"].as_str() {
+                writeln!(output, "\nCorrected example\n{corrected}")?;
+            }
         } else if report.envelope.command == "version" {
             writeln!(
                 output,
@@ -336,6 +342,7 @@ fn emit_human(report: &Report) -> io::Result<()> {
                             output,
                             "  Source root: {root} (no QLI sources found). Set [source].root in Qlirgo.toml for another layout."
                         )?,
+                        Some(1) => writeln!(output, "  Source root: {root} (1 QLI source)")?,
                         Some(count) => {
                             writeln!(output, "  Source root: {root} ({count} QLI sources)")?
                         }
@@ -423,7 +430,7 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     writeln!(output, "  Qleisli source/IR check: passed")?;
                 }
             }
-            if report.envelope.command == "lint" && report.exit_code != 0 {
+            if report.envelope.command == "lint" {
                 let diagnostics = &report.envelope.diagnostics;
                 let warnings = diagnostics
                     .iter()
@@ -444,6 +451,9 @@ fn emit_human(report: &Report) -> io::Result<()> {
                         .then_some("denied_warnings")
                     });
                 match reason {
+                    _ if report.exit_code == 0 && warnings != 0 => {
+                        writeln!(output, "  Warnings: {warnings}")?
+                    }
                     Some("denied_warnings") => writeln!(
                         output,
                         "  Lint failed because --deny-warnings rejected {warnings} warning(s)."

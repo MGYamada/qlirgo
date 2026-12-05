@@ -134,7 +134,13 @@ pub(super) fn version_response(
         return Err(Diagnostic::error(
             "tool_incompatible",
             "tool",
-            "The selected tool does not match this qlirgo build's required product version, Qleisli release, profile or executable identity.",
+            format!(
+                "Incompatible tool. Expected product {VERSION}, Qleisli {QLEISLI_VERSION}, profile {PROFILE} and executable identity {digest}; observed product {}, Qleisli {}, profile {} and identity {}.",
+                tool["version"],
+                tool["qleisli_version"],
+                tool["profile"],
+                tool["executable_sha256"],
+            ),
         ));
     }
     Ok(tool)
@@ -448,9 +454,17 @@ pub(super) fn syntax_response<R: DeserializeOwned + Serialize>(
             && diagnostic["id"] == "format_transform_skipped"
             && diagnostic["category"] == "qlifmt"
             && diagnostic["primary"].is_null();
+        let link_warning = status == 0
+            && name == "qlidoc"
+            && fields.contains(&"documentation_input_id")
+            && diagnostic["severity"] == "warning"
+            && diagnostic["id"] == "doc_link_rejected"
+            && diagnostic["category"] == "qlidoc"
+            && diagnostic["primary"].is_null();
         has_error |= diagnostic["severity"] == "error";
         if !closed_object(diagnostic, DIAGNOSTIC_FIELDS)
             || (!transform_warning
+                && !link_warning
                 && (diagnostic["severity"] != "error"
                     || !["qlirgo", "compiler", "tool"]
                         .contains(&diagnostic["category"].as_str().unwrap_or(""))))

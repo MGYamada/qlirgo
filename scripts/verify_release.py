@@ -88,7 +88,7 @@ def unique_object(pairs):
     return result
 
 
-def invoke(binary, args, environment, expected_tool, expected_exit=0, *, source=None):
+def invoke(binary, args, environment, expected_tool, expected_exit=0, *, source=None, expected_warnings=()):
     require(expected_tool in TOOLS, "Expected tool must be explicit")
     output = subprocess.run(
         [str(binary), *args, "--format=json"],
@@ -105,7 +105,8 @@ def invoke(binary, args, environment, expected_tool, expected_exit=0, *, source=
     require(type(report.get("version")) is int and report["version"] == (2 if expected_tool == "qlirgo" else 1), "Incorrect result schema")
     require(report["outcome"] == ("ok" if expected_exit == 0 else "error"), "Incorrect outcome")
     if expected_exit == 0:
-        require(report["diagnostics"] == [], "Unexpected diagnostic")
+        actual = tuple((item["id"], item["severity"]) for item in report["diagnostics"])
+        require(actual == tuple((code, "warning") for code in expected_warnings), "Unexpected diagnostic")
     return report
 
 
@@ -431,6 +432,9 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
     expected_source_id = input_id("qleisli.source.v1", sources)
     configuration = source_configuration(expected)
     manifest = "--manifest-path=" + str(qrate / "Qlirgo.toml")
+    guide_warnings = ("doc_guides_omitted",) if any(
+        label.startswith("docs/") and label.endswith(".md") for label in expected
+    ) else ()
     reports = {}
     for command, selected_tool in (("check", "qlirgo"), ("build", "qlirgo"), ("lint", "qlinties"), ("fmt", "qlifmt"), ("doc", "qlidoc")):
         args = [command, manifest]
@@ -438,7 +442,8 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
             args.append("--deny-warnings")
         elif command == "fmt":
             args.append("--check")
-        report = invoke(binaries["qlirgo"], args, environment, "qlirgo")
+        report = invoke(binaries["qlirgo"], args, environment, "qlirgo",
+                        expected_warnings=guide_warnings if command == "doc" else ())
         require(report["format"] == "qlirgo.result" and report["command"] == command, "Incorrect command envelope")
         result = report["result"]
         check = {"status": "not_run", "reason": "syntax_only"} if command in ("fmt", "doc") else {"status": "passed", "reason": None}
@@ -474,7 +479,8 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
     require(files_under(snapshot) == expected, "Repeated build changed snapshot")
 
     documentation = verify_doc(qrate, reports["doc"], expected_input_id, tools)
-    repeated = invoke(binaries["qlirgo"], ["doc", manifest], environment, "qlirgo")
+    repeated = invoke(binaries["qlirgo"], ["doc", manifest], environment, "qlirgo",
+                      expected_warnings=guide_warnings)
     require(repeated == reports["doc"], "Repeated documentation result changed")
     require(verify_doc(qrate, repeated, expected_input_id, tools) == documentation, "Repeated documentation bytes changed")
 
@@ -721,9 +727,12 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
                     and result["catalog_version"] == policy["catalog_version"] and result["tool"] == tools["qlinties"],
                     "Incorrect explanation result")
             explanation = result["explanation"]
-            require(set(explanation) == {"id", "description", "rationale", "correction"}
+            require(set(explanation) == {"id", "description", "rationale", "correction", "example", "corrected_example"}
                     and all(explanation[key] == rule[key] for key in ("id", "description", "rationale"))
-                    and isinstance(explanation["correction"], str) and explanation["correction"],
+                    and isinstance(explanation["correction"], str) and explanation["correction"]
+                    and isinstance(explanation["example"], str) and explanation["example"]
+                    and (explanation["corrected_example"] is None
+                         or isinstance(explanation["corrected_example"], str) and explanation["corrected_example"]),
                     "Unexpected rule explanation")
         for name in QRATES:
             verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker)

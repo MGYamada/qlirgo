@@ -64,6 +64,21 @@ pub(super) fn scaffold(
             )
         })?,
     };
+    let existing_root = if matches!(kind, Scaffold::Init) {
+        let root = InputDirectory::open(&destination).map_err(|error| {
+            project_error(
+                "project_path",
+                format!(
+                    "Cannot open project directory {destination:?}: {}",
+                    error.message
+                ),
+            )
+        })?;
+        ensure_no_manifest(&root)?;
+        Some(root)
+    } else {
+        None
+    };
     let basename = destination
         .file_name()
         .and_then(|name| name.to_str())
@@ -119,12 +134,7 @@ pub(super) fn scaffold(
             (created, None)
         }
         Scaffold::Init => {
-            let root = InputDirectory::open(&destination).map_err(|error| {
-                project_error(
-                    "project_path",
-                    format!("Cannot open project directory {path:?}: {}", error.message),
-                )
-            })?;
+            let root = existing_root.expect("init captured an existing directory");
             let mut created = Vec::new();
             match initialize(&root, &manifest, &tool, &mut created) {
                 Ok(count) => (created, Some(count)),
@@ -152,6 +162,22 @@ pub(super) fn scaffold(
     Ok(Report::ok(FORMAT, kind.name(), result))
 }
 
+fn ensure_no_manifest(root: &InputDirectory) -> Result<(), Diagnostic> {
+    let manifests = root.read_manifests()?;
+    let Some(name) = crate::support::manifest::selected_name(&manifests)? else {
+        return Ok(());
+    };
+    if let Err(diagnostic) = manifest::parse_manifest(name, &manifests[name]) {
+        if diagnostic.id == "edition_only_manifest" {
+            return Err(diagnostic);
+        }
+    }
+    Err(project_error(
+        "project_exists",
+        "This directory already contains a qrate manifest.",
+    ))
+}
+
 #[cfg(unix)]
 fn initialize(
     root: &InputDirectory,
@@ -161,16 +187,6 @@ fn initialize(
 ) -> Result<Option<usize>, Diagnostic> {
     use rustix::fs::{Mode, OFlags, mkdirat, openat};
 
-    let ensure_no_manifest = || {
-        if !root.read_manifests()?.is_empty() {
-            return Err(project_error(
-                "project_exists",
-                "This directory already contains a qrate manifest.",
-            ));
-        }
-        Ok(())
-    };
-    ensure_no_manifest()?;
     let directory = root.held_file()?;
     let mut captured = ROOTS
         .into_iter()
@@ -178,7 +194,7 @@ fn initialize(
         .collect::<Result<Vec<_>, _>>()?;
     tool.verify()?;
     publication::install_file_at(root, MANIFEST, bytes, None, || {
-        ensure_no_manifest()?;
+        ensure_no_manifest(root)?;
         for (name, child) in ROOTS.into_iter().zip(&mut captured) {
             if child.is_some() {
                 continue;
@@ -206,7 +222,7 @@ fn initialize(
         for directory in captured.iter().flatten() {
             directory.verify()?;
         }
-        ensure_no_manifest()?;
+        ensure_no_manifest(root)?;
         tool.verify()
     })
     .map_err(|failure| match failure {

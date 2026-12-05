@@ -1,23 +1,100 @@
 # qlirgo working guidelines
 
-- The qlirgo standard bundle targets exact Qleisli 0.3.0. Before Qleisli publication qualify the pinned candidates using an isolated local link. Registry lockfiles, clean installation, and official host checks precede formal publication after Qleisli is available. Follow docs/releasing.md and preserve previously published artifacts.
-- Follow QRATEBOUNDARY.md: every internal or external qrate has an independent environment boundary, including its Rust development environment when present. qlinties, qlifmt, and qlidoc are three ordinary qrates; align their versions with qlirgo only for bundle convenience, without privilege. Only std has the reserved bundled distribution identity, versioned alongside Qleisli; its bodies retain ordinary independent checking. Follow docs/qrate-development.md for the independent Cargo environments and extraction verification.
-- For extraction work, enforce the shared-support/linter API separation, wiring-only root adapters, and the acyclic qlirgo-to-components dependency direction in QRATEBOUNDARY.md. Bind the complete Rust project inventory and actual build environment separately from existing Qleisli source/qrate input identities. Root Cargo [package].version is the release-orchestration authority; Rust component manifests retain the full literal product version; bundled qrate manifests retain the canonical three-part base, both validated against it.
-- Follow docs/architecture.md: Exact, Immutable, Bound, Explicit, Independent. Keep typed requests, immutable captured subjects, checked/validated results, and explicit effects separate. Bind results to actual input/tool identities; publisher authentication belongs to distribution policy, and metadata is not mathematical evidence.
-- Qlirgo manages Qleisli qrates; Cargo builds, packages, and installs the Rust implementation outside qlirgo operations. Never invoke Cargo from a qlirgo command or translate qlirgo test/doc into Rust tests/Rustdoc.
-- Legacy qargo started crates.io distribution with 0.1.1. The new standard bundle is prepared under package name qlirgo alongside GitHub source releases, installing all four executables. The public package compiles the canonical qrate sources as internal modules; private engine crates remain development-only. A source-archive check does not establish .crate packaging readiness. Validate the packaged sources and installation before publication; version preparation does not authorize publishing.
-- Starting with 0.1.5, also distribute native Linux x86_64 and macOS x86_64/ARM64 binary archives, install.sh, and SHA256SUMS. Published 0.1.9 retains the Qleisli 0.2.1 Linux ARM64 deferral (issue #18); the new linked target needs fresh host validation. Validate archive inventory, platform linkage, and Cargo-free installation independently. These are implementation distribution operations outside qlirgo commands; binary assets require explicit GitHub release authorization before publication.
-- The standard bundle comprises qlinties, qlifmt, and qlidoc, with literal Rust product versions and literal bundled qrate base versions aligned to the root Cargo package version. Full Rust versions must match for tool transport. Each qrate includes its Rust engine, CLI, Rust test sources, and a minimal src/smoke.qli management sample, with no .qlt files. Keep shared Rust source in tool-support/ outside all three qrates. Each engine must build, test, and run without either peer, its source tree, or its Cargo package. Developer Cargo configuration lives outside the qrates in independent rust/<tool>/ workspaces with their own lockfiles and toolchain declarations. Transfer only the selected qrate and Rust workspace, the neutral support sources, and the selected registry closure during extraction. Use source strings and temporary directories for engine tests; preserve coverage of empty qrate roots.
-- Full independent extraction verification is an optional developer workflow available on demand. Ordinary CI retains lightweight boundary audits and source/package validation.
-- Read docs/specification.md before changing public behavior. Manifest and result schema versions are independent of product versions.
-- Valid Qlirgo.toml manifests, documentation examples, and test fixtures must use schema-version = 2 and explicitly declare edition = "2026" under [qrate]. Never omit or infer the Qleisli edition, supply a default, or accept an unsupported edition. Qleisli and Rust editions are independent; keep the Rust implementation's Cargo.toml edition = "2024" explicit.
-- Preserve ordinary Qleisli checking and its trust boundary. Empty source roots have no Qleisli checking result. Lint results and build records are metadata, not mathematical evidence.
-- Follow docs/ecosystem-policy.md: curated stdlib first; future extensions require trusted sources, authenticated namespaces, and fixed identities. Public registry and automatic semver resolution are deferred. Never introduce arbitrary qrate build hooks, native procedural macros, dependency-install scripts, or global feature unification into qlirgo operations. Rust implementation builds remain outside that boundary.
-- Follow docs/adoption-plan.md for tooling work: local diagnostic explanations, compatibility comparisons, explicit documentation-example checks, then scoped review records. Toolchain selection, structured repairs, and QLT execution require their upstream protocols and separately specified public contracts; the plan does not implement them or authorize changing the Qleisli dependency pin.
-- Follow docs/toolchains.md for qleisliup compatibility. Start with offline proxy/bundle checks; qleisliup selection does not replace the linked Qleisli checker. Do not parse human manager output, couple qlirgo to manager state or a qleisliup library, or treat a repository toolchain pin as captured acceptance configuration before its qlirgo contract is specified.
-- qlifmt and qlidoc use syntax parsing only; their success does not imply type, ownership, or contract verification. qlidoc currently generates Markdown; future HTML may use independent CSS and layout rather than rustdoc's appearance.
-- Specifications, public documentation, diagnostics, and code comments are English. User conversation can follow the user's language.
-- Use lowercase `qlirgo` for the product name except at the beginning of a sentence; preserve literal filenames such as `Qlirgo.toml` and `Qlirgo.lock`.
-- Rust 1.85 is the MSRV; forbid unsafe code. Preserve the immutable beta and historical 0.2.1 package records.
+## Keep this file small
 
-- The linked beta migration is recorded in docs/linked-qleisli-030.md. The stable candidate retains captured configuration, the actual std pairing, parent schemas 2 and child schemas 1, and explicit matching native acceptance.
+Keep `AGENTS.md` and `CLAUDE.md` byte-for-byte identical and within
+**100 lines / 6,000 UTF-8 bytes** each. Update both together. Only the user
+can explicitly raise these limits. Keep working rules and links here,
+specifications in docs, decisions in Issues, and fixture results in Git.
+Keep release and publication history in the [changelog](CHANGELOG.md).
+
+## Start from the specification and architecture
+
+Read the [specification](docs/specification.md) before public behavior changes.
+Follow the five [architecture principles](docs/architecture.md) (Exact,
+Immutable, Bound, Explicit, Independent). Separate typed requests, immutable
+captured subjects, validated results, and explicit effects. Bind results to
+actual input and tool identities.
+Apply publisher authentication as distribution policy. Treat lint results and
+build records solely as metadata.
+
+Use English for specifications, public docs, diagnostics, and code comments.
+User conversation may follow the user's language. Use lowercase `qlirgo`
+except at sentence start. Preserve `Qlirgo.toml` and `Qlirgo.lock` spelling.
+
+## Preserve Qleisli checking and explicit contracts
+
+Keep the exact Qleisli `=0.3.0` pin. Follow the
+[linked migration contract](docs/linked-qleisli-030.md) for captured
+configuration, the actual bundled `std` pairing, and explicit matching native
+acceptance. Preserve ordinary independent checking and skip native checking for
+valid empty sources. Formatting and documentation generation use syntax parsing
+only. Type, ownership, and contract verification require the ordinary checker.
+
+Keep schema versions independent of product versions. Use `schema-version = 2`
+and explicit `[qrate]` `edition = "2026"` in every valid `Qlirgo.toml`, example,
+and fixture. Reject missing or unsupported editions. Parent result schemas
+remain at 2 and child schemas at 1. Keep Rust `edition = "2024"` explicit and
+independent. Rust 1.85 is the MSRV. Forbid unsafe code.
+
+## Keep qrate environments independent
+
+Follow [qrate boundaries](QRATEBOUNDARY.md) and
+[qrate development](docs/qrate-development.md). Each qrate, internal or external,
+owns its environment, including any Rust development environment.
+`qlinties`, `qlifmt`, and `qlidoc` are ordinary qrates bundled for convenience.
+Only `std` has the reserved bundled identity, with versions aligned to Qleisli
+and ordinary independent checking of its bodies.
+
+- Keep each tool's engine, CLI, Rust tests, and minimal `src/smoke.qli` in its
+  qrate. Keep `.qlt` files out of these qrates. Test engines with source strings
+  and temporary directories, including empty qrate roots.
+- Keep neutral sources in `tool-support/` and lint policy and the checker
+  adapter in `qlinties`. Root adapters only wire canonical tool entry points.
+  Keep dependencies acyclic from qlirgo to tools and tools to neutral support.
+- Keep separate `rust/<tool>/` Cargo workspaces with their own lockfiles
+  and toolchain declarations. Each engine must build, test, and run with
+  just its qrate, workspace, neutral sources, and locked dependency closure.
+  Bind the full Rust project inventory and actual build environment separately
+  from Qleisli source and qrate input identities. Full extraction verification
+  is optional and on demand. CI keeps boundary audits and source/package checks.
+
+Cargo builds, packages, and installs the Rust implementation. Qlirgo manages
+Qleisli qrates. Never invoke Cargo from a qlirgo command or substitute Rust
+tests or Rustdoc for `qlirgo test` or `qlirgo doc`.
+
+## Follow the tooling and ecosystem contracts
+
+Follow the [ecosystem policy](docs/ecosystem-policy.md). Start with the curated
+stdlib. Future extensions require trusted sources, authenticated namespaces,
+and fixed identities. Defer public registry and automatic semver resolution.
+Exclude arbitrary qrate build hooks, native procedural macros, dependency
+install scripts, and global feature unification from qlirgo operations.
+
+Follow the [adoption plan](docs/adoption-plan.md) for local diagnostic
+explanations, compatibility comparisons, explicit documentation-example checks,
+then scoped review records. Toolchain selection, structured repairs, and QLT
+execution require upstream protocols and separately specified public contracts.
+
+Follow [qleisliup compatibility](docs/toolchains.md), starting with offline
+proxy and bundle checks. Acceptance stays with the linked checker. Keep qlirgo
+independent of manager state, human output, and library APIs. Capture a
+repository toolchain pin for acceptance only under a specified qlirgo contract.
+
+## Qualify releases and keep published artifacts immutable
+
+Follow the [release checklist](docs/releasing.md). Root Cargo
+`[package].version` governs release orchestration. Validate full literal Rust
+product versions and literal three-part bundled qrate base versions against
+it. Tool transport requires the full matching product version.
+
+Before upstream publication, qualify pinned candidates with an isolated local
+link. Once Qleisli is published, verify registry locks, clean installation, and
+matching native checkers on supported hosts before publishing qlirgo. Ship all
+four executables in the public `qlirgo` package using canonical qrate modules.
+Keep engine crates development-only. Verify GitHub source archives separately
+from `.crate` contents and installation. Validate native archive inventory,
+platform linkage, and Cargo-free installation with `install.sh` and `SHA256SUMS`
+on Linux x86_64 and macOS x86_64/ARM64. Qualify Linux ARM64 before adding it.
+Obtain separate publication authorization, including for GitHub binary assets.
+Preserve published artifacts and records, including beta and 0.2.1.

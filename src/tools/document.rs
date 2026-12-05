@@ -211,7 +211,6 @@ pub(crate) fn prepare(
             {
                 staged_paths.push(path);
             }
-            redact(&mut envelope, &staged_paths);
             let result = envelope.result.as_mut().expect("validated result");
             if result["document_private_items"] != include_private {
                 return Err(transport(
@@ -268,6 +267,12 @@ pub(crate) fn prepare(
                 let expected = reference
                     .render(sources.files(), include_private, format)
                     .map_err(|_| transport("Document tool reported success for invalid syntax."))?;
+                if envelope.diagnostics != expected.diagnostics {
+                    return Err(transport(
+                        "Document diagnostics differ from the captured source documentation.",
+                    ));
+                }
+                let expected = expected.files;
                 let directories: BTreeSet<_> = expected
                     .keys()
                     .flat_map(|label| {
@@ -296,6 +301,7 @@ pub(crate) fn prepare(
                 }
                 Some(expected)
             };
+            redact(&mut envelope, &staged_paths);
             Ok(DocumentPlan {
                 report: Report {
                     envelope,
