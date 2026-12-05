@@ -92,7 +92,7 @@ present, their bytes must match, even when passing an explicit manifest.
 
 ## Preview and write a version change
 
-Return to `existing-lab`. In 0.3.0-beta or the formal candidate, preview
+Return to `existing-lab`. In 0.3.0-beta or 0.3.0, preview
 the new version, apply it and read back the manifest metadata.
 
 ```sh

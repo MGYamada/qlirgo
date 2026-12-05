@@ -10,11 +10,9 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-Use the commands below once the
-[0.3.0 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0)
-is available. The pinned installer supports Linux x86_64 and macOS x86_64/ARM64.
-For the currently published stable bundle, use the
-[0.2.9 release installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9).
+The [0.3.0 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0)
+supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
+in a version-specific prefix.
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.0/install.sh -o install.sh
