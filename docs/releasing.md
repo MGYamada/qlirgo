@@ -17,6 +17,9 @@ the same workflows with the formal latest installer and upgrades from
 `0.2.9` and the qualified beta. Run the published verification workflow once
 for each upgrade source.
 
+Include the guide-fragment and module-index compatibility notes from the
+unreleased changelog in the next 0.3.0 release notes.
+
 For each approved publication, record the exact commit, source and package
 verification, native distribution artifacts and checksums. Publish the
 verified crate, verify exact-version installation and publish the same commit

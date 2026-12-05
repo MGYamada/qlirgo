@@ -118,12 +118,12 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     fs::write(path.join("README.md"), "# Outside the declared root\n").unwrap();
     fs::write(
         path.join("handbook/Overview.md"),
-        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n\n[API](nested/Next%20Steps%2Emd?mode=guide#api-v029)\n\n[Second examples](nested/Next%20Steps.md#examples-1)\n\n[Content section](#content)\n\n## Content\n\n## Color Scheme\n",
+        "# Overview\n\n[Details](nested/Next%20Steps.md?mode=guide#start)\n\n[API](nested/Next%20Steps%2Emd?mode=guide#api-v029)\n\n[Second examples](nested/Next%20Steps.md#examples-2)\n\n[Content section](#content)\n\n## Content\n\n## Color Scheme\n",
     )
     .unwrap();
     fs::write(
         path.join("handbook/nested/Next Steps.md"),
-        "# Next Steps\n\n## Start\n\n## API v0.2.9\n\n## Examples\n\nFirst.\n\n## Examples\n\nSecond.\n\n## Examples-1\n",
+        "# Next Steps\n\n## Start\n\n## API v0.2.9\n\n## Examples\n\nFirst.\n\n## Examples\n\nSecond.\n\n## Examples-1\n\n## A.B\n\n## A B\n",
     )
     .unwrap();
     let render = || {
@@ -140,7 +140,7 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
     let overview = binary_text(&rendered.join("guides/Overview.html"));
     assert!(overview.contains("href=\"nested/Next%20Steps.html?mode=guide#start\""));
     assert!(overview.contains("href=\"nested/Next%20Steps.html?mode=guide#api-v029\""));
-    assert!(overview.contains("href=\"nested/Next%20Steps.html#examples-1\""));
+    assert!(overview.contains("href=\"nested/Next%20Steps.html#examples-2\""));
     assert_eq!(overview.matches("id=\"content\"").count(), 1);
     assert_eq!(overview.matches("id=\"color-scheme\"").count(), 1);
     assert!(overview.contains("<h2 id=\"content\">Content</h2>"));
@@ -155,9 +155,11 @@ fn managed_markdown_is_a_frozen_html_input_with_links() {
         "id=\"api-v0-2-9\" aria-hidden=\"true\"></span>\n<h2 id=\"api-v029\">API v0.2.9</h2>"
     ));
     assert!(next.contains("<h2 id=\"examples\">Examples</h2>\n<p>First.</p>"));
-    assert!(next.contains("id=\"examples-2\" aria-hidden=\"true\"></span>\n<h2 id=\"examples-1\">Examples</h2>\n<p>Second.</p>"));
+    assert!(next.contains("<h2 id=\"examples-2\">Examples</h2>\n<p>Second.</p>"));
     assert_eq!(next.matches("id=\"examples-1\"").count(), 1);
-    assert!(next.contains(r#"<h2 id="examples-1-1">Examples-1</h2>"#));
+    assert!(next.contains(r#"<h2 id="examples-1">Examples-1</h2>"#));
+    assert!(next.contains("id=\"a-b\" aria-hidden=\"true\"></span>\n<h2 id=\"ab\">A.B</h2>"));
+    assert!(next.contains("id=\"a-b-2\" aria-hidden=\"true\"></span>\n<h2 id=\"a-b-1\">A B</h2>"));
     fs::write(path.join("handbook/nested/Next Steps.md"), "# Revised\n").unwrap();
     let second = render();
     assert_eq!(second["source_id"], first["source_id"]);

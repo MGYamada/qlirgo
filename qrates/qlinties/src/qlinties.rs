@@ -707,6 +707,7 @@ enum BindingKind {
 
 #[derive(Default)]
 struct Visitor<'a> {
+    source: &'a str,
     names: BTreeSet<String>,
     active_binders: BTreeMap<&'a str, BindingKind>,
     unused_parameters: BTreeMap<&'a str, Span>,
@@ -745,6 +746,7 @@ impl<'a> Visitor<'a> {
             .map(|decl| decl.name.text.as_str())
             .collect();
         Self {
+            source: &module.source,
             bare_observation_primitives,
             classical_unit_calls,
             ..Self::default()
@@ -1412,6 +1414,14 @@ impl<'a> Visitor<'a> {
             .push(Finding::new(&NESTED_BIT_REPETITION, span, message));
     }
 
+    fn double_inverse(&mut self, span: Span) {
+        self.findings.push(Finding::new(
+            &DOUBLE_INVERSE,
+            span,
+            "Taking the inverse twice is redundant.",
+        ));
+    }
+
     fn static_op(&mut self, operation: &'a StaticOp) {
         match &operation.kind {
             StaticOpKind::Name(name) => self.name(name),
@@ -1432,11 +1442,7 @@ impl<'a> Visitor<'a> {
             }
             StaticOpKind::Inverse(inner) => {
                 if matches!(inner.kind, StaticOpKind::Inverse(_)) {
-                    self.findings.push(Finding::new(
-                        &DOUBLE_INVERSE,
-                        operation.span,
-                        "Taking the inverse twice is redundant.",
-                    ));
+                    self.double_inverse(operation.span);
                 }
                 self.static_op(inner);
             }
@@ -1529,7 +1535,25 @@ impl<'a> Visitor<'a> {
                     }
                 }
             }
-            ExprKind::ApplyStatic { operation, input } | ExprKind::Adjoint { operation, input } => {
+            ExprKind::Adjoint { operation, input } => {
+                if matches!(operation.kind, StaticOpKind::Inverse(_)) {
+                    let start = operation.span.end;
+                    let end = self
+                        .source
+                        .get(start..input.span.start)
+                        .and_then(|suffix| lex(suffix).ok())
+                        .and_then(|tokens| {
+                            tokens
+                                .into_iter()
+                                .find(|token| token.kind == TokenKind::RParen)
+                        })
+                        .map_or(expression.span.end, |token| start + token.span.end);
+                    self.double_inverse(Span::new(expression.span.start, end));
+                }
+                self.static_op(operation);
+                self.expr(input);
+            }
+            ExprKind::ApplyStatic { operation, input } => {
                 self.static_op(operation);
                 self.expr(input);
             }

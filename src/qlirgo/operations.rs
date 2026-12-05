@@ -192,6 +192,8 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 },
                 qrate_tests: &tests_qlt,
                 markdown: &markdown,
+                qrate_name: (format != OutputFormat::Markdown)
+                    .then_some(qrate.manifest().qrate.name.as_str()),
             };
             let address = if format == OutputFormat::Markdown {
                 qrate.input_id().to_owned()

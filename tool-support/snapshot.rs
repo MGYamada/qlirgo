@@ -129,6 +129,9 @@ impl InputDirectory {
     pub fn child(&self, _: &std::ffi::OsStr) -> Result<Self, Diagnostic> {
         Self::open(Path::new(""))
     }
+    pub fn child_if_exists(&self, name: &std::ffi::OsStr) -> Result<Option<Self>, Diagnostic> {
+        self.child(name).map(Some)
+    }
     pub fn directory_identity_if_exists(
         &self,
         _: &std::ffi::OsStr,
@@ -334,13 +337,23 @@ mod anchored {
         }
 
         pub fn child(&self, name: &OsStr) -> Result<Self, Diagnostic> {
+            self.child_if_exists(name)?
+                .ok_or_else(|| io_error(rustix::io::Errno::NOENT))
+        }
+
+        /// Hold a child directory or report its absence without following symlinks.
+        pub fn child_if_exists(&self, name: &OsStr) -> Result<Option<Self>, Diagnostic> {
             if Path::new(name).components().count() != 1
                 || portable_relative(Path::new(name))? != name.to_string_lossy()
             {
                 return Err(input_error("Expected one portable directory component."));
             }
             self.validate()?;
-            self.child_checked(name, &self.stat(name)?)
+            match fs::statat(&self.0.fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => self.child_checked(name, &stat).map(Some),
+                Err(rustix::io::Errno::NOENT) => Ok(None),
+                Err(error) => Err(io_error(error)),
+            }
         }
 
         pub fn directory_identity_if_exists(

@@ -3,13 +3,8 @@
 Install the bundle and select the native checker before running
 `check`, `build`, and `lint`. See [Installation](installation.md).
 
-## Create a qrate with qlirgo 0.3.0
-
-Run `qlirgo new hello` and change into `hello`. The generator writes a library
-source, a manifest and a runnable Markdown example. Use `qlirgo metadata`
-to inspect the qrate, then use the verification commands below. Run
-`qlirgo doc --test` to execute the generated example. For an existing
-directory, run `qlirgo init` to add a manifest and any missing roots.
+The latest formal release supports the manual quickstart below. To generate a
+starter with `qlirgo new`, follow [Generate a qrate](#generate-a-qrate).
 
 ## Create a qrate manually
 
@@ -49,6 +44,20 @@ pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {
     q
 }
 ```
+
+## Generate a qrate
+
+`qlirgo new`, `qlirgo init`, and `qlirgo metadata` require qlirgo 0.3.0-alpha
+or later. Use the published installer's `--version 0.3.0-alpha` option and
+activate the dedicated prefix before running them. [Exact installation steps](installation.md#install-the-alpha-prerelease) · [Alpha installer](https://github.com/MGYamada/qlirgo/releases/download/v0.3.0-alpha/install.sh)
+
+Run `qlirgo new hello` and change into `hello`. The generator writes a library
+source, a manifest and a runnable Markdown example. Use `qlirgo metadata`
+to inspect the qrate, then use the verification commands below. Run
+`qlirgo doc --test` to execute the generated example. For an existing
+directory, run `qlirgo init` to add a manifest and any missing roots.
+If you are using 0.3.0-alpha and will commit the starter to Git, add an
+empty `tests/.gitkeep` file so that clones include the declared test root.
 
 ## Verify the qrate
 

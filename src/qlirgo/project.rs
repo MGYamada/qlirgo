@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::publication::{self, PublicationError};
+use crate::publication::{self, FileInstallError, PublicationError};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{Files, InputDirectory};
 
@@ -11,6 +11,7 @@ use super::{FORMAT, error, manifest, request::Scaffold};
 
 const MANIFEST: &str = "Qlirgo.toml";
 const ROOTS: [&str; 3] = ["src", "tests", "docs"];
+const KEEP: &str = ".gitkeep";
 const STARTER: &str = "pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {\n    q\n}\n";
 const EXAMPLE: &str = r#"# Example
 
@@ -40,8 +41,29 @@ pub(super) fn scaffold(
     path: &Path,
     name: Option<&str>,
 ) -> Result<Report, Diagnostic> {
-    let destination = publication::absolute_normalized(path)
-        .map_err(|error| project_error("project_path", error.to_string()))?;
+    let destination = match kind {
+        Scaffold::New => {
+            let basename = path.file_name().ok_or_else(|| {
+                project_error("project_path", "Supply a new project directory name.")
+            })?;
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            std::fs::canonicalize(parent)
+                .map_err(|error| project_error(
+                    "project_path",
+                    format!("Cannot resolve project parent {parent:?}: {error}. Create the parent directory first."),
+                ))?
+                .join(basename)
+        }
+        Scaffold::Init => std::fs::canonicalize(path).map_err(|error| {
+            project_error(
+                "project_path",
+                format!("Cannot resolve project directory {path:?}: {error}"),
+            )
+        })?,
+    };
     let basename = destination
         .file_name()
         .and_then(|name| name.to_str())
@@ -57,15 +79,24 @@ pub(super) fn scaffold(
     }
     let manifest = manifest_bytes(name);
     let tool = ToolIdentity::capture("qlirgo", crate::VERSION)?;
-    let created = match kind {
+    let (created, source_count) = match kind {
         Scaffold::New => {
-            let parent_path = destination.parent().expect("normalized path has parent");
-            let parent = InputDirectory::open(parent_path)?;
+            let parent_path = destination.parent().expect("project path has parent");
+            let parent = InputDirectory::open(parent_path).map_err(|error| {
+                project_error(
+                    "project_path",
+                    format!(
+                        "Cannot open project parent {parent_path:?}: {}",
+                        error.message
+                    ),
+                )
+            })?;
             let files = Files::from([
                 (MANIFEST.into(), manifest),
                 ("src/lib.qli".into(), STARTER.as_bytes().to_vec()),
                 ("docs/examples.md".into(), EXAMPLE.as_bytes().to_vec()),
                 (".gitignore".into(), b"/target/\n".to_vec()),
+                (format!("tests/{KEEP}"), Vec::new()),
             ]);
             let roots = ROOTS
                 .map(PathBuf::from)
@@ -80,36 +111,45 @@ pub(super) fn scaffold(
                     ),
                     other => project_error("project_write", other.to_string()),
                 })?;
-            roots
+            let created = roots
                 .iter()
                 .map(|root| root.to_string_lossy().into_owned())
                 .chain(files.keys().cloned())
-                .collect()
+                .collect::<Vec<_>>();
+            (created, None)
         }
         Scaffold::Init => {
-            let root = InputDirectory::open(&destination)?;
+            let root = InputDirectory::open(&destination).map_err(|error| {
+                project_error(
+                    "project_path",
+                    format!("Cannot open project directory {path:?}: {}", error.message),
+                )
+            })?;
             let mut created = Vec::new();
-            if let Err(diagnostic) = initialize(&root, &manifest, &tool, &mut created) {
-                if created.is_empty() {
-                    return Err(diagnostic);
+            match initialize(&root, &manifest, &tool, &mut created) {
+                Ok(count) => (created, Some(count)),
+                Err(diagnostic) => {
+                    if created.is_empty() {
+                        return Err(diagnostic);
+                    }
+                    let mut report = Report::fail(FORMAT, kind.name(), diagnostic, 1);
+                    report.envelope.result = Some(json!({"path": path, "created": created}));
+                    return Ok(report);
                 }
-                let mut report = Report::fail(FORMAT, kind.name(), diagnostic, 1);
-                report.envelope.result = Some(json!({"path": path, "created": created}));
-                return Ok(report);
             }
-            created
         }
     };
-    Ok(Report::ok(
-        FORMAT,
-        kind.name(),
-        json!({
-            "path": path,
-            "manifest": MANIFEST,
-            "name": name,
-            "created": created,
-        }),
-    ))
+    let mut result = json!({
+        "path": path,
+        "manifest": MANIFEST,
+        "name": name,
+        "created": created,
+    });
+    if let Some(count) = source_count {
+        result["source_root"] = json!(ROOTS[0]);
+        result["source_count"] = json!(count);
+    }
+    Ok(Report::ok(FORMAT, kind.name(), result))
 }
 
 #[cfg(unix)]
@@ -118,8 +158,8 @@ fn initialize(
     bytes: &[u8],
     tool: &ToolIdentity,
     created: &mut Vec<String>,
-) -> Result<(), Diagnostic> {
-    use rustix::fs::{AtFlags, Mode, mkdirat, statat};
+) -> Result<Option<usize>, Diagnostic> {
+    use rustix::fs::{Mode, OFlags, mkdirat, openat};
 
     let ensure_no_manifest = || {
         if !root.read_manifests()?.is_empty() {
@@ -132,39 +172,56 @@ fn initialize(
     };
     ensure_no_manifest()?;
     let directory = root.held_file()?;
-    let mut captured = Vec::new();
-    for name in ROOTS {
-        match statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
-            Ok(_) => captured.push(Some(root.child(name.as_ref())?)),
-            Err(rustix::io::Errno::NOENT) => captured.push(None),
-            Err(error) => {
-                return Err(project_error(
-                    "project_path",
-                    format!("Cannot inspect {name}: {error}"),
-                ));
-            }
-        }
-    }
+    let mut captured = ROOTS
+        .into_iter()
+        .map(|name| root.child_if_exists(name.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
     tool.verify()?;
-    for (name, child) in ROOTS.into_iter().zip(&mut captured) {
-        if child.is_none() {
+    publication::install_file_at(root, MANIFEST, bytes, None, || {
+        ensure_no_manifest()?;
+        for (name, child) in ROOTS.into_iter().zip(&mut captured) {
+            if child.is_some() {
+                continue;
+            }
             root.verify()?;
             mkdirat(&directory, name, Mode::from_raw_mode(0o755)).map_err(|error| {
                 project_error("project_write", format!("Cannot create {name}: {error}"))
             })?;
             created.push(name.into());
-            *child = Some(root.child(name.as_ref())?);
+            let held = root.child(name.as_ref())?;
+            let flags =
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            match openat(held.held_file()?, KEEP, flags, Mode::from_raw_mode(0o644)) {
+                Ok(_) => created.push(format!("{name}/{KEEP}")),
+                Err(rustix::io::Errno::EXIST) => {}
+                Err(error) => {
+                    return Err(project_error(
+                        "project_write",
+                        format!("Cannot create {name}/{KEEP}: {error}"),
+                    ));
+                }
+            }
+            *child = Some(held);
         }
-    }
-    publication::install_file_at(root, MANIFEST, bytes, None, || {
         for directory in captured.iter().flatten() {
             directory.verify()?;
         }
         ensure_no_manifest()?;
         tool.verify()
+    })
+    .map_err(|failure| match failure {
+        FileInstallError::BeforeInstall(error) => error,
+        FileInstallError::Publication(PublicationError::Mismatch) => project_error(
+            "project_exists",
+            "This directory already contains a qrate manifest.",
+        ),
+        FileInstallError::Publication(error) => project_error("project_write", error.to_string()),
     })?;
     created.push(MANIFEST.into());
-    Ok(())
+    Ok(captured[0]
+        .as_ref()
+        .and_then(|root| root.collect(Some("qli")).ok())
+        .map(|files| files.len()))
 }
 
 #[cfg(not(unix))]
@@ -173,7 +230,7 @@ fn initialize(
     _: &[u8],
     _: &ToolIdentity,
     _: &mut Vec<String>,
-) -> Result<(), Diagnostic> {
+) -> Result<Option<usize>, Diagnostic> {
     Err(project_error(
         "project_write",
         "Project initialization is unavailable on this platform.",

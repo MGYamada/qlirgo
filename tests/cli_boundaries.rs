@@ -253,6 +253,20 @@ fn external_lint_cli_preserves_warnings_denial_and_source_locations() {
         fs::read_to_string(root.path().join("library.qli")).unwrap(),
         source
     );
+    for (program, args) in [
+        (env!("CARGO_BIN_EXE_qlinties"), vec![path]),
+        (env!("CARGO_BIN_EXE_qlirgo"), vec!["lint", path, &tool]),
+    ] {
+        let output = Command::new(program)
+            .args(args)
+            .arg("--deny-warnings")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{:?}", output);
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("--deny-warnings rejected 2 warning")
+        );
+    }
 }
 
 #[test]

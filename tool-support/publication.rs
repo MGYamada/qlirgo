@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-use crate::support::report::Diagnostic;
 use crate::support::snapshot::{Files, InputDirectory, portable_relative};
 
 /// Publication failures retain the caller's diagnostic vocabulary.
@@ -104,7 +103,6 @@ pub fn publish_at(
     }
 }
 
-/// Compare complete artifact bytes and directory inventory using held directory descriptors.
 /// Install a new directory under a held parent, reporting any existing destination.
 pub fn publish_new_at(
     root: &InputDirectory,
@@ -126,14 +124,26 @@ pub fn publish_new_at(
     }
 }
 
-/// Install complete bytes relative to a held directory after the caller revalidates its inputs.
-pub fn install_file_at(
+#[derive(Debug)]
+pub enum FileInstallError<E> {
+    Publication(PublicationError),
+    BeforeInstall(E),
+}
+
+impl<E> From<PublicationError> for FileInstallError<E> {
+    fn from(error: PublicationError) -> Self {
+        Self::Publication(error)
+    }
+}
+
+/// Stage complete bytes and confirm no-replace support before the caller prepares installation.
+pub fn install_file_at<E>(
     root: &InputDirectory,
     name: &str,
     bytes: &[u8],
     replace_mode: Option<u32>,
-    before_install: impl FnOnce() -> Result<(), Diagnostic>,
-) -> Result<(), Diagnostic> {
+    before_install: impl FnOnce() -> Result<(), E>,
+) -> Result<(), FileInstallError<E>> {
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     {
         unix::install_file(root, name, bytes, replace_mode, before_install)
@@ -141,14 +151,11 @@ pub fn install_file_at(
     #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
     {
         let _ = (root, name, bytes, replace_mode, before_install);
-        Err(Diagnostic::error(
-            "project_write",
-            "qlirgo",
-            "Atomic file installation is unavailable on this platform.",
-        ))
+        Err(output_error("Atomic file installation is unavailable on this platform.").into())
     }
 }
 
+/// Compare complete artifact bytes and directory inventory using held directory descriptors.
 pub fn artifacts_match(
     output: &Path,
     files: &Files,
@@ -180,8 +187,9 @@ mod unix {
     use rustix::fd::{AsFd, OwnedFd};
     use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags};
 
-    use super::{PublicationError, absolute_normalized, artifact_label, output_error};
-    use crate::support::report::Diagnostic;
+    use super::{
+        FileInstallError, PublicationError, absolute_normalized, artifact_label, output_error,
+    };
     use crate::support::snapshot::{Files, InputDirectory, still_named};
 
     fn directory_flags() -> OFlags {
@@ -441,6 +449,14 @@ mod unix {
             })
         }
 
+        fn new_directory_mode(&self) -> io::Result<Mode> {
+            let probe = ".directory-mode";
+            fs::mkdirat(&self.directory, probe, Mode::from_raw_mode(0o755))?;
+            let metadata = fs::statat(&self.directory, probe, AtFlags::SYMLINK_NOFOLLOW)?;
+            fs::unlinkat(&self.directory, probe, AtFlags::REMOVEDIR)?;
+            Ok(Mode::from_raw_mode(metadata.st_mode))
+        }
+
         fn populate(
             &self,
             files: &Files,
@@ -555,30 +571,29 @@ mod unix {
         publish_at_with_hook(Some(root), output, files, directories, false, || {})
     }
 
-    pub(super) fn install_file(
+    pub(super) fn install_file<E>(
         root: &InputDirectory,
         name: &str,
         bytes: &[u8],
         replace_mode: Option<u32>,
-        before_install: impl FnOnce() -> Result<(), Diagnostic>,
-    ) -> Result<(), Diagnostic> {
-        let write_error = |error: &dyn std::fmt::Display| {
-            Diagnostic::error(
-                "project_write",
-                "qlirgo",
-                format!("Cannot install {name}: {error}"),
-            )
-        };
-        let label = artifact_label(Path::new(name)).map_err(|error| write_error(&error))?;
+        before_install: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(), FileInstallError<E>> {
+        let write_error =
+            |error: &dyn std::fmt::Display| output_error(format!("Cannot install {name}: {error}"));
+        let label = artifact_label(Path::new(name))?;
         if label != name || Path::new(name).file_name() != Some(OsStr::new(name)) {
-            return Err(write_error(&"Expected one canonical filename."));
+            return Err(write_error(&"Expected one canonical filename.").into());
         }
-        let parent: OwnedFd = root.held_file()?.into();
+        let parent: OwnedFd = root
+            .held_file()
+            .map_err(|error| write_error(&error.message))?
+            .into();
         let stage = Stage::create(&parent, Path::new(".")).map_err(|error| write_error(&error))?;
+        let mut staged_name = "candidate";
         let mut candidate = File::from(
             fs::openat(
                 &stage.directory,
-                name,
+                staged_name,
                 OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o644),
             )
@@ -593,20 +608,49 @@ mod unix {
                 .map_err(|error| write_error(&error))?;
         }
         candidate.sync_all().map_err(|error| write_error(&error))?;
+        if replace_mode.is_none() {
+            // Probe within the actual filesystem before the caller creates any qrate roots.
+            fs::renameat_with(
+                &stage.directory,
+                staged_name,
+                &stage.directory,
+                "complete",
+                RenameFlags::NOREPLACE,
+            )
+            .map_err(|error| {
+                write_error(&format!(
+                    "The filesystem must support atomic no-replace rename ({error})."
+                ))
+            })?;
+            staged_name = "complete";
+        }
+        before_install().map_err(FileInstallError::BeforeInstall)?;
+        root.verify().map_err(|error| write_error(&error.message))?;
         if !stage.still_named().map_err(|error| write_error(&error))?
-            || !still_named(&stage.directory, OsStr::new(name), &candidate)
+            || !still_named(&stage.directory, OsStr::new(staged_name), &candidate)
                 .map_err(|error| write_error(&error))?
         {
-            return Err(write_error(&"Staged file changed before installation."));
+            return Err(write_error(&"Staged file changed before installation.").into());
         }
-        before_install()?;
-        root.verify()?;
         if replace_mode.is_some() {
-            fs::renameat(&stage.directory, name, &parent, name)
+            fs::renameat(&stage.directory, staged_name, &parent, name)
         } else {
-            fs::linkat(&stage.directory, name, &parent, name, AtFlags::empty())
+            fs::renameat_with(
+                &stage.directory,
+                staged_name,
+                &parent,
+                name,
+                RenameFlags::NOREPLACE,
+            )
         }
-        .map_err(|error| write_error(&error))
+        .map_err(|error| {
+            if error == rustix::io::Errno::EXIST {
+                PublicationError::Mismatch
+            } else {
+                write_error(&error)
+            }
+        })?;
+        Ok(())
     }
 
     pub(super) fn matches(
@@ -676,6 +720,14 @@ mod unix {
             }
         }
         let mut stage = Stage::create(&parent, parent_path)?;
+        let final_mode = (!reuse_existing)
+            .then(|| stage.new_directory_mode())
+            .transpose()
+            .map_err(|error| {
+                output_error(format!(
+                    "Cannot determine output directory permissions: {error}"
+                ))
+            })?;
         stage.populate(files, &directories)?;
         before_install();
         let current_parent = open_parent_at(root, parent_path, false)?;
@@ -688,6 +740,11 @@ mod unix {
             return Err(output_error(
                 "Artifact output ancestors or staging directory changed during publication.",
             ));
+        }
+        if let Some(mode) = final_mode {
+            fs::fchmod(&stage.directory, mode).map_err(|error| {
+                output_error(format!("Cannot set output directory permissions: {error}"))
+            })?;
         }
         match fs::renameat_with(
             &parent,
@@ -720,6 +777,23 @@ mod unix {
         use super::*;
         use std::fs as host_fs;
         use std::os::unix::fs::symlink;
+
+        #[test]
+        fn staged_file_installation_does_not_replace_a_racing_destination() {
+            let (_temp, home, _) = fixture();
+            let root = InputDirectory::open(&home).unwrap();
+            let path = home.join("new.toml");
+            let result = install_file(&root, "new.toml", b"candidate", None, || {
+                assert!(!path.exists());
+                host_fs::write(&path, b"racing writer")
+            });
+            assert!(matches!(
+                result,
+                Err(FileInstallError::Publication(PublicationError::Mismatch))
+            ));
+            assert_eq!(host_fs::read(path).unwrap(), b"racing writer");
+            assert_eq!(host_fs::read_dir(home).unwrap().count(), 1);
+        }
 
         fn fixture() -> (tempfile::TempDir, PathBuf, Files) {
             let temp = tempfile::tempdir().unwrap();

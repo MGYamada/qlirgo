@@ -77,7 +77,7 @@ pub const DOUBLE_INVERSE: Rule = Rule {
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "warning",
-    description: "A static adjoint(adjoint(op)) constructor nests two adjoints.",
+    description: "An adjoint(adjoint(op)) constructor nests two adjoints, including when directly applied.",
     rationale: "Choosing a simpler spelling is advisory; nested inverses remain valid.",
     suggestion: "Use the original operation instead of the two inverse constructors.",
 };

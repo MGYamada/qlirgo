@@ -1,9 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- Follow directory aliases and parent-relative paths when scaffolding qrates.
+  Preserve declared roots across Git clones and report empty source roots during adoption.
+- Preserve formal-release guide fragments when a new heading ID would send an existing link to a different heading.
+- For users upgrading from 0.2.9, guide headings use GitHub-style IDs with compatibility aliases.
+  Consumers of `module-index.json` should also accept the `enum`, `struct`, and `reexport` kinds introduced in 0.3.0-alpha.
+- Identify managed HTML references by qrate name and offer filters only for indexed languages.
+- Recognize directly applied double inverses and explain lint policies that cause failure in human output.
+- Preserve intentional blank lines in standard formatting and wrap long signatures and calls at their outer delimiters.
+
 ## qlirgo 0.3.0-alpha — 2026-12-04
 
 - Create or adopt a local qrate with `qlirgo new` or `qlirgo init` and inspect its manifest with `qlirgo metadata`.
 - Qualify alpha and beta prereleases across native bundles and the Rust package.
+- Use GitHub-style guide heading fragments and retain older IDs as aliases where they can be emitted without a collision.
+- Include public nominal types (`enum` and `struct`) and public imports (`reexport`) in `module-index.json`.
+- List only changed paths in human `qlirgo fmt` output when `print_misformatted_file_names` is enabled.
+- Rank exact short-name and qualified-path matches first in declaration search.
+- Accept marked documentation examples in Markdown quotes and lists, including closing fences followed by tabs.
 
 - Add the opt-in qlinties rules `nested_bit_repetition`, `static_nat_zero_comparison`, and `unchanged_static_fold_carry`.
 - Publish the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) with mdBook and GitHub Pages.

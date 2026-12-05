@@ -86,8 +86,16 @@ fn init_preserves_files_and_has_no_effect_on_preflight_conflict() {
     let result = report(&project, &["init"], 0);
     assert_eq!(
         result["result"]["created"],
-        serde_json::json!(["tests", "docs", "Qlirgo.toml"])
+        serde_json::json!([
+            "tests",
+            "tests/.gitkeep",
+            "docs",
+            "docs/.gitkeep",
+            "Qlirgo.toml"
+        ])
     );
+    assert_eq!(result["result"]["source_root"], "src");
+    assert_eq!(result["result"]["source_count"], 1);
     assert_eq!(
         fs::read(project.join("src/existing.qli")).unwrap(),
         b"pub classical fn example() -> Bit { 1 }\n"
@@ -100,6 +108,140 @@ fn init_preserves_files_and_has_no_effect_on_preflight_conflict() {
     ] {
         report(&project, args, 2);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn project_paths_follow_external_aliases_and_parent_components() {
+    use std::os::unix::fs::symlink;
+
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir_all(home.path().join("real/adopted")).unwrap();
+    symlink("real/adopted", home.path().join("alias")).unwrap();
+    report(home.path(), &["new", "alias/child"], 0);
+    assert!(home.path().join("real/adopted/child/Qlirgo.toml").is_file());
+    report(home.path(), &["init", "alias"], 0);
+    report(home.path(), &["new", "alias/../sibling"], 0);
+    fs::create_dir(home.path().join("real/other")).unwrap();
+    report(&home.path().join("real/adopted"), &["init", "../other"], 0);
+    assert!(home.path().join("real/sibling/Qlirgo.toml").is_file());
+    assert!(home.path().join("real/other/Qlirgo.toml").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_project_root_obeys_umask() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    for (mask, project, mode) in [("022", "shared", 0o755), ("077", "private", 0o700)] {
+        let output = Command::new("sh")
+            .current_dir(home.path())
+            .args([
+                "-c",
+                "umask \"$1\" && exec \"$2\" new \"$3\"",
+                "qlirgo-new",
+                mask,
+                env!("CARGO_BIN_EXE_qlirgo"),
+                project,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        for relative in [project.to_owned(), format!("{project}/tests")] {
+            let permissions = fs::metadata(home.path().join(relative))
+                .unwrap()
+                .permissions();
+            assert_eq!(permissions.mode() & 0o777, mode);
+        }
+    }
+}
+
+#[test]
+fn scaffold_diagnostics_name_the_missing_parent_and_name_option() {
+    let home = tempfile::tempdir().unwrap();
+    let missing = report(home.path(), &["new", "missing/child"], 1);
+    assert_eq!(missing["diagnostics"][0]["id"], "project_path");
+    let message = missing["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(message.contains("\"missing\"") && message.contains("Create the parent directory"));
+
+    let name = report(home.path(), &["new", "project", "--name"], 2);
+    let message = name["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(message.contains("qrate name") && message.contains("--name=NAME"));
+}
+
+#[test]
+fn init_reports_empty_sources_without_searching_other_roots() {
+    let empty = tempfile::tempdir().unwrap();
+    let result = report(empty.path(), &["init", "--name=empty"], 0);
+    assert_eq!(result["result"]["source_root"], "src");
+    assert_eq!(result["result"]["source_count"], 0);
+    assert_eq!(
+        report(empty.path(), &["check"], 0)["result"]["source_count"],
+        0
+    );
+
+    let custom = tempfile::tempdir().unwrap();
+    fs::create_dir(custom.path().join("quantum")).unwrap();
+    fs::write(
+        custom.path().join("quantum/module.qli"),
+        "pub fn unfinished(",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(custom.path())
+        .env_remove("QLEISLI_KERNEL")
+        .args(["init", "--name=custom"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("src (no QLI sources found)") && text.contains("[source].root"));
+    assert_eq!(
+        report(custom.path(), &["check"], 0)["result"]["source_count"],
+        0
+    );
+}
+
+#[test]
+fn cloned_starter_retains_declared_roots_and_missing_roots_are_reported() {
+    fn git(directory: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {:?}", output);
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    report(home.path(), &["new", "demo"], 0);
+    let demo = home.path().join("demo");
+    git(&demo, &["init", "-q"]);
+    git(&demo, &["add", "-A"]);
+    git(
+        &demo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "starter",
+        ],
+    );
+    git(home.path(), &["clone", "-q", "demo", "clone"]);
+    let clone = home.path().join("clone");
+    report(&clone, &["check"], 0);
+    fs::remove_dir_all(clone.join("tests")).unwrap();
+    let result = report(&clone, &["check"], 1);
+    let diagnostic = &result["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "invalid_manifest");
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(
+        message.contains("root \"tests\" is missing") && message.contains("Create the directory")
+    );
 }
 
 #[test]

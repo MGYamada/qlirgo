@@ -6,7 +6,19 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { chromium, errors } = require('playwright-core');
+
+async function launchBrowser(options) {
+    try {
+        return await chromium.launch(options);
+    } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) {
+            throw error;
+        }
+        console.warn('Chromium startup timed out. Retrying once.');
+        return chromium.launch(options);
+    }
+}
 
 async function checkStdlibSearch(qlidoc, executablePath, args) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qlidoc-search-'));
@@ -35,10 +47,10 @@ async function checkStdlibSearch(qlidoc, executablePath, args) {
         });
         server.listen(0, '127.0.0.1');
         await once(server, 'listening');
-        const browser = await chromium.launch({
+        const browser = await launchBrowser({
             executablePath,
             args,
-            timeout: 15000,
+            timeout: 60000,
             env: { ...process.env, XDG_CONFIG_HOME: root, XDG_CACHE_HOME: root },
         });
         try {
@@ -59,8 +71,7 @@ async function checkStdlibSearch(qlidoc, executablePath, args) {
             assert.deepEqual(await links.allTextContents(), [exact]);
             await input.fill('qtf3');
             assert.deepEqual(await links.allTextContents(), [exact]);
-            await language.selectOption('lean');
-            assert.deepEqual(await links.allTextContents(), []);
+            assert.deepEqual(await language.locator('option').allTextContents(), ['All languages', 'QLI']);
             await language.selectOption('qli');
             assert.deepEqual(await links.allTextContents(), [exact]);
 

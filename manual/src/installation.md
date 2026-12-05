@@ -22,6 +22,21 @@ For a pinned installation, select a tag on the
 installer and the existing prefix. Choose a fresh prefix when an older
 installation already owns any of the four executable names.
 
+## Install the alpha prerelease
+
+The `new`, `init`, and `metadata` commands require qlirgo 0.3.0-alpha or
+later. Install the published alpha in its own prefix to follow the generated
+quickstart.
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL \
+  https://github.com/MGYamada/qlirgo/releases/download/v0.3.0-alpha/install.sh \
+  -o install-alpha.sh
+sh install-alpha.sh --version 0.3.0-alpha --prefix "$HOME/.local/qlirgo-0.3.0-alpha"
+export PATH="$HOME/.local/qlirgo-0.3.0-alpha/bin:$PATH"
+qlirgo --version
+```
+
 ## Install with Cargo
 
 Use Rust 1.85 or newer. On macOS, install the Xcode Command Line Tools for

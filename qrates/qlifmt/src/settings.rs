@@ -73,7 +73,7 @@ impl Default for Settings {
             newline_style: NewlineStyle::Preserve,
             use_small_heuristics: true,
             fn_call_width: 0,
-            fn_params_layout: ParamsLayout::Auto,
+            fn_params_layout: ParamsLayout::Tall,
             struct_lit_width: 0,
             chain_width: 0,
             single_line_if_else_max_width: 0,
