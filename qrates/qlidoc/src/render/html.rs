@@ -32,10 +32,10 @@ pub(super) fn render(
     std: Option<&StdIdentity>,
     inputs: &super::super::ReferenceInputs<'_>,
     evidence: Option<&Evidence>,
-    warnings: &mut Vec<Diagnostic>,
-) -> Result<(), Diagnostic> {
+) -> Result<Vec<Diagnostic>, Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
     let guides = prepare_guides(inputs.markdown)?;
+    let mut warnings = LinkWarnings::default();
     let links = ReferenceLinks {
         module_stems: &module_stems,
         guides: &guides,
@@ -129,7 +129,7 @@ pub(super) fn render(
         }
         index.push_str("</ul>");
     }
-    render_guides(output, &mut index, &links, brand, sidebar, warnings);
+    render_guides(output, &mut index, &links, brand, sidebar, &mut warnings);
     let mut extra = Vec::new();
     for (root, files) in [
         (ReferenceRoot::Source, Some(inputs.html.qlt)),
@@ -219,7 +219,14 @@ pub(super) fn render(
     let include_source = std.is_some() || inputs.html.include_source;
     for module in &document.modules {
         let path = module.path("html");
-        let content = module_page(document, module, include_source, &links, evidence, warnings);
+        let content = module_page(
+            document,
+            module,
+            include_source,
+            &links,
+            evidence,
+            &mut warnings,
+        );
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
@@ -239,7 +246,7 @@ pub(super) fn render(
             );
         }
     }
-    Ok(())
+    Ok(warnings.finish())
 }
 
 struct Guide<'a> {
@@ -320,7 +327,7 @@ fn render_guides(
     links: &ReferenceLinks<'_>,
     brand: &str,
     sidebar: &[Module<'_>],
-    warnings: &mut Vec<Diagnostic>,
+    warnings: &mut LinkWarnings,
 ) {
     if links.guides.is_empty() {
         return;
@@ -690,7 +697,7 @@ fn module_page(
     show_source: bool,
     links: &ReferenceLinks<'_>,
     evidence: Option<&Evidence>,
-    warnings: &mut Vec<Diagnostic>,
+    warnings: &mut LinkWarnings,
 ) -> String {
     let path = module.path("html");
     let origin = module.path("md");
@@ -968,6 +975,53 @@ struct ReferenceLinks<'a> {
     guides: &'a BTreeMap<&'a str, Guide<'a>>,
 }
 
+#[derive(Default)]
+struct LinkWarnings {
+    details: Vec<Diagnostic>,
+    omitted: usize,
+}
+
+impl LinkWarnings {
+    fn reject(&mut self, label: &str, url: &str) {
+        // Bound both the number and size of messages for the parent JSON transport.
+        const MAX_DETAILS: usize = 16;
+        if self.details.len() == MAX_DETAILS {
+            self.omitted += 1;
+        } else {
+            let label = link_preview(label);
+            let url = link_preview(url);
+            self.details.push(Self::warning(format!(
+                "{label:?}: unsupported link destination {url:?}."
+            )));
+        }
+    }
+
+    fn finish(mut self) -> Vec<Diagnostic> {
+        if self.omitted > 0 {
+            self.details.push(Self::warning(format!(
+                "Additional rejected links omitted: {}.",
+                self.omitted
+            )));
+        }
+        self.details
+    }
+
+    fn warning(message: String) -> Diagnostic {
+        Diagnostic {
+            severity: "warning".into(),
+            ..Diagnostic::error("doc_link_rejected", "qlidoc", message)
+        }
+    }
+}
+
+fn link_preview(text: &str) -> Cow<'_, str> {
+    const MAX_CHARS: usize = 128;
+    match text.char_indices().nth(MAX_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
 impl ReferenceLinks<'_> {
     fn destination<'a>(
         &self,
@@ -1030,17 +1084,12 @@ impl ReferenceLinks<'_> {
         from: &str,
         label: &str,
         url: CowStr<'a>,
-        warnings: &mut Vec<Diagnostic>,
+        warnings: &mut LinkWarnings,
     ) -> Option<CowStr<'a>> {
-        let rejected = (!allowed_link(&url)).then(|| Diagnostic {
-            severity: "warning".into(),
-            ..Diagnostic::error(
-                "doc_link_rejected",
-                "qlidoc",
-                format!("{label}: unsupported link destination {url:?}."),
-            )
-        });
-        warnings.extend(rejected);
+        if !allowed_link(&url) {
+            warnings.reject(label, &url);
+            return None;
+        }
         self.destination(from, None, url)
     }
 }

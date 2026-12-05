@@ -77,20 +77,14 @@ pub(super) fn render(
         .map(|identity| evidence::Evidence::load(&document, identity, files))
         .transpose()?;
     let mut output = Files::new();
-    let mut diagnostics = Vec::new();
     if output_format != OutputFormat::Html {
         markdown::render(&mut output, &document, std, evidence.as_ref());
     }
-    if output_format != OutputFormat::Markdown {
-        html::render(
-            &mut output,
-            &document,
-            std,
-            reference,
-            evidence.as_ref(),
-            &mut diagnostics,
-        )?;
-    }
+    let diagnostics = if output_format != OutputFormat::Markdown {
+        html::render(&mut output, &document, std, reference, evidence.as_ref())?
+    } else {
+        Vec::new()
+    };
     Ok(Rendered {
         files: output,
         diagnostics,

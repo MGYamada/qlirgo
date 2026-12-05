@@ -23,7 +23,9 @@ pub enum Promotion {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Rule {
     pub id: &'static str,
+    #[serde(skip_serializing)]
     pub example: &'static str,
+    #[serde(skip_serializing)]
     pub corrected_example: Option<&'static str>,
     pub group: Group,
     pub promotion: Promotion,

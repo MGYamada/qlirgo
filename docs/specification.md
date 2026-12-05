@@ -914,8 +914,10 @@ Relative destinations, HTTP and HTTPS URLs, and nonempty `mailto:`
 destinations are accepted. Absolute and protocol-relative paths, backslashes,
 control characters and other schemes are rejected. Rejected links render
 their labels as text and produce a warning naming the source file and
-destination. External URLs and unrelated relative Markdown destinations
-retain their destinations.
+destination. HTML generation reports up to sixteen detailed warnings and a
+count of any remaining rejected links. Long paths and destinations are
+abbreviated in those warnings. External URLs and unrelated relative Markdown
+destinations retain their destinations.
 
 #### Bundled std verification records
 

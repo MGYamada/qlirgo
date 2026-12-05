@@ -1306,6 +1306,19 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         .collect();
     assert_eq!(groups, ["idiom", "complexity", "resource"]);
     let rules = result["rules"].as_array().unwrap();
+    let fields = [
+        "id",
+        "group",
+        "promotion",
+        "default_severity",
+        "description",
+        "rationale",
+    ];
+    for rule in rules {
+        let entry = rule.as_object().unwrap();
+        assert_eq!(entry.len(), fields.len(), "{entry:?}");
+        assert!(fields.iter().all(|field| entry.contains_key(*field)));
+    }
     let ids: Vec<_> = rules
         .iter()
         .map(|rule| rule["id"].as_str().unwrap())

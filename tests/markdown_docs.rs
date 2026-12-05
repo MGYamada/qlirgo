@@ -241,6 +241,40 @@ fn links_between_captured_guides_and_modules_keep_fragments_and_legacy_bookmarks
 }
 
 #[test]
+fn many_rejected_links_do_not_exhaust_managed_document_transport() {
+    let temp = qrate();
+    let root = temp.path();
+    let rejected = 30_000;
+    let oversized_destination = format!("unsupported:{}", "π".repeat(2_000));
+    let mut guide = format!("[Long destination]({oversized_destination})\n\n");
+    guide.push_str(&"[Repeated rejection](bad:link)\n\n".repeat(rejected));
+    guide.push_str("[Valid link](https://example.com)\n");
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let diagnostics = response["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 17);
+    assert!(
+        diagnostics
+            .iter()
+            .all(|item| item["id"] == "doc_link_rejected")
+    );
+    let first = diagnostics[0]["message"].as_str().unwrap();
+    assert!(first.contains("guide.md") && first.contains('…'));
+    assert!(!first.contains(&oversized_destination));
+    assert_eq!(
+        diagnostics[16]["message"],
+        format!("Additional rejected links omitted: {}.", rejected + 1 - 16)
+    );
+    let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    let html = binary_text(&artifact.join("guides/guide.html"));
+    assert_eq!(html.matches("<p>Repeated rejection</p>").count(), rejected);
+    assert!(html.contains("href=\"https://example.com\">Valid link"));
+    assert!(!html.contains("href=\"bad:link\""));
+}
+
+#[test]
 fn rendered_guides_identify_runnable_examples_and_their_expectations() {
     let temp = qrate();
     let root = temp.path();
