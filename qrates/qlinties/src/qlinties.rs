@@ -240,6 +240,8 @@ fn explain(id: &str) -> Report {
                     "description": rule.description,
                     "rationale": rule.rationale,
                     "correction": rule.suggestion,
+                    "example": rule.example,
+                    "corrected_example": rule.corrected_example,
                 },
                 "tool": tool,
             }),
@@ -1108,10 +1110,23 @@ impl<'a> Visitor<'a> {
     }
 
     fn natural(&mut self, natural: &'a Natural) {
-        let _ = self.evaluated_natural(natural);
+        let mut nested = Vec::new();
+        self.evaluated_natural(natural, &mut nested);
+        self.findings
+            .extend(nested.into_iter().map(|(span, value)| {
+                Finding::new(
+                    &rules::NESTED_LITERAL_STATIC_ARITHMETIC,
+                    span,
+                    format!("This nested static arithmetic evaluates to {value}."),
+                )
+            }));
     }
 
-    fn evaluated_natural(&mut self, natural: &'a Natural) -> Option<u32> {
+    fn evaluated_natural(
+        &mut self,
+        natural: &'a Natural,
+        nested: &mut Vec<(Span, u32)>,
+    ) -> Option<u32> {
         match &natural.kind {
             NatKind::Number(value) => return u32::try_from(*value).ok(),
             NatKind::Name(name) => {
@@ -1126,18 +1141,16 @@ impl<'a> Visitor<'a> {
             NatKind::Add(left, right) | NatKind::Sub(left, right) | NatKind::Mul(left, right) => {
                 let finding = self.static_arithmetic(natural, left, right);
                 self.findings.extend(finding);
-                let (left_value, right_value) =
-                    (self.evaluated_natural(left), self.evaluated_natural(right));
+                let first_nested = nested.len();
+                let left_value = self.evaluated_natural(left, nested);
+                let right_value = self.evaluated_natural(right, nested);
                 let value = checked_static_arithmetic(&natural.kind, left_value?, right_value?)?;
                 if !matches!(
                     (&left.kind, &right.kind),
                     (NatKind::Number(_), NatKind::Number(_))
                 ) {
-                    self.findings.push(Finding::new(
-                        &rules::NESTED_LITERAL_STATIC_ARITHMETIC,
-                        natural.span,
-                        format!("This nested static arithmetic evaluates to {value}."),
-                    ));
+                    nested.truncate(first_nested);
+                    nested.push((natural.span, value));
                 }
                 return Some(value);
             }

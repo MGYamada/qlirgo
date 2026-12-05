@@ -228,9 +228,22 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 plan.tool_digest().trim_start_matches("sha256:"),
                 format.output_leaf(*include_private),
             );
-            let report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
+            let mut report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
                 orchestrator.verify()
             });
+            if report.exit_code == 0
+                && format == OutputFormat::Markdown
+                && qrate.has_documentation_markdown()
+            {
+                report.envelope.diagnostics.push(Diagnostic {
+                    severity: "warning".into(),
+                    ..Diagnostic::error(
+                        "doc_guides_omitted",
+                        "qlirgo",
+                        "Markdown output omits the qrate guides. Use --output-format=html or --output-format=both to render them.",
+                    )
+                });
+            }
             Ok(
                 CapturedSubject::Qrate(Box::new(qrate))
                     .bind_report(report, orchestrator.to_value()),

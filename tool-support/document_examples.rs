@@ -8,18 +8,18 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::report::{Diagnostic, Location, coordinates};
-use crate::snapshot::Files;
+use crate::support::report::{Diagnostic, Location, coordinates};
+use crate::support::snapshot::Files;
 
-pub(super) const MAX_EXAMPLES: usize = 64;
-pub(super) const MAX_INPUT_MODULES: usize = 64;
-pub(super) const MAX_SOURCE_BYTES: usize = 1 << 16;
-pub(super) const MAX_OUTCOMES: usize = 256;
-pub(super) const MAX_BITS: usize = 256;
-pub(super) const TOLERANCE: f64 = 1e-9;
+pub(crate) const MAX_EXAMPLES: usize = 64;
+pub(crate) const MAX_INPUT_MODULES: usize = 64;
+pub(crate) const MAX_SOURCE_BYTES: usize = 1 << 16;
+pub(crate) const MAX_OUTCOMES: usize = 256;
+pub(crate) const MAX_BITS: usize = 256;
+pub(crate) const TOLERANCE: f64 = 1e-9;
 const MARKER: &str = "<!-- qlirgo-example";
 
-pub(super) struct Example {
+pub(crate) struct Example {
     pub id: String,
     pub entry: String,
     pub expected: Expectation,
@@ -29,7 +29,7 @@ pub(super) struct Example {
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(super) enum Expectation {
+pub(crate) enum Expectation {
     Bits {
         bits: String,
     },
@@ -38,27 +38,11 @@ pub(super) enum Expectation {
     },
 }
 
-impl Expectation {
-    pub fn matches(&self, observed: &BTreeMap<String, f64>) -> bool {
-        match self {
-            Self::Bits { bits } => observed.len() == 1 && observed.contains_key(bits),
-            Self::Distribution { probabilities } => {
-                probabilities.len() == observed.len()
-                    && probabilities.iter().all(|(bits, expected)| {
-                        observed
-                            .get(bits)
-                            .is_some_and(|p| (p - expected).abs() <= TOLERANCE)
-                    })
-            }
-        }
-    }
-}
-
-pub(super) fn valid_bits(bits: &str) -> bool {
+pub(crate) fn valid_bits(bits: &str) -> bool {
     bits.len() <= MAX_BITS && bits.bytes().all(|byte| matches!(byte, b'0' | b'1'))
 }
 
-pub(super) fn normalized(probabilities: &BTreeMap<String, f64>) -> bool {
+pub(crate) fn normalized(probabilities: &BTreeMap<String, f64>) -> bool {
     probabilities.first_key_value().is_some_and(|(first, _)| {
         probabilities.len() <= MAX_OUTCOMES
             && probabilities.iter().all(|(bits, p)| {
@@ -127,7 +111,7 @@ fn identifier(name: &str) -> bool {
             })
 }
 
-pub(super) fn module_name(path: &str) -> Option<String> {
+pub(crate) fn module_name(path: &str) -> Option<String> {
     let stem = path.strip_suffix(".qli")?;
     let mut parts = stem.split('/');
     if parts
@@ -260,18 +244,21 @@ fn read_fence<'a>(
     Err(bad(location, "Unclosed qli fence."))
 }
 
-pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
-    let mut examples = Vec::new();
-    for (label, bytes) in documents {
-        let text = std::str::from_utf8(bytes).map_err(|_| {
-            bad(
-                &at_document(label, "", 0..0),
-                "Markdown input must be UTF-8.",
-            )
-        })?;
-        let mut ids = BTreeSet::new();
-        let parser_text = normalize_fence_tabs(text);
-        let mut events = Parser::new(&parser_text)
+pub(crate) fn extract_document(
+    label: &str,
+    bytes: &[u8],
+    examples: &mut Vec<Example>,
+) -> Result<(), Diagnostic> {
+    let text = std::str::from_utf8(bytes).map_err(|_| {
+        bad(
+            &at_document(label, "", 0..0),
+            "Markdown input must be UTF-8.",
+        )
+    })?;
+    let mut ids = BTreeSet::new();
+    let parser_text = normalize_fence_tabs(text);
+    let mut events =
+        Parser::new(&parser_text)
             .into_offset_iter()
             .filter(|(event, _)| match event {
                 Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => false,
@@ -279,107 +266,106 @@ pub(super) fn extract(documents: &Files) -> Result<Vec<Example>, Diagnostic> {
                 Event::Html(text) => !text.trim().is_empty(),
                 _ => true,
             });
-        while let Some((event, span)) = events.next() {
-            let Event::Html(comment) = event else {
-                continue;
-            };
-            let comment = comment.trim_end_matches(['\r', '\n']);
-            if !comment.starts_with(MARKER) {
-                continue;
-            }
-            let location = at_document(label, text, span);
-            let payload = comment
-                .strip_prefix(MARKER)
-                .and_then(|text| text.strip_prefix(' '))
-                .and_then(|text| text.strip_suffix(" -->"))
-                .filter(|text| !text.contains(['\r', '\n']))
-                .ok_or_else(|| bad(&location, "Expected a one-line qlirgo-example annotation."))?;
-            let Header { expect } = serde_json::from_str(payload)
-                .map_err(|error| bad(&location, format!("Invalid example annotation: {error}")))?;
-            match expect.as_str() {
-                "check" | "reject" | "syntax" | "illustrative" => continue,
-                "run" => {}
-                _ => return Err(bad(&location, "Unknown documentation example expectation.")),
-            }
-            if examples.len() >= MAX_EXAMPLES {
-                return Err(bad(
-                    &location,
-                    "At most 64 executable examples can be selected at once.",
-                ));
-            }
-            let RunAnnotation {
-                id,
-                edition,
-                expect,
-                files,
-                entry,
-                bits,
-                probabilities,
-            } = serde_json::from_str(payload)
-                .map_err(|error| bad(&location, format!("Invalid run annotation: {error}")))?;
-            debug_assert_eq!(expect, "run");
-            if edition != "2026" {
-                return Err(bad(
-                    &location,
-                    "Executable examples require explicit edition 2026.",
-                ));
-            }
-            if !example_id(&id) || !ids.insert(id.clone()) {
-                return Err(bad(
-                    &location,
-                    "Invalid or repeated example ID in this document.",
-                ));
-            }
-            let expected = match (bits, probabilities) {
-                (Some(bits), None) if valid_bits(&bits) => Expectation::Bits { bits },
-                (None, Some(Probabilities(probabilities))) if normalized(&probabilities) => {
-                    Expectation::Distribution { probabilities }
-                }
-                _ => {
-                    return Err(bad(
-                        &location,
-                        "Declare one expected bit string or normalized probability distribution.",
-                    ));
-                }
-            };
-            let mut modules = BTreeSet::new();
-            if files.is_empty()
-                || files.len() > MAX_INPUT_MODULES
-                || !files
-                    .iter()
-                    .all(|label| module_name(label).is_some_and(|module| modules.insert(module)))
-            {
-                return Err(bad(
-                    &location,
-                    "Expected distinct, portable .qli module paths.",
-                ));
-            }
-            if !entry
-                .rsplit_once("::")
-                .is_some_and(|(module, name)| modules.contains(module) && identifier(name))
-            {
-                return Err(bad(
-                    &location,
-                    "The entry must name a function in one of the example's modules.",
-                ));
-            }
-            let captured = files
-                .into_iter()
-                .map(|label| {
-                    read_fence(text, &parser_text, &mut events, &location)
-                        .map(|content| (label, content))
-                })
-                .collect::<Result<_, _>>()?;
-            examples.push(Example {
-                id,
-                entry,
-                expected,
-                files: captured,
-                location,
-            });
+    while let Some((event, span)) = events.next() {
+        let Event::Html(comment) = event else {
+            continue;
+        };
+        let comment = comment.trim_end_matches(['\r', '\n']);
+        if !comment.starts_with(MARKER) {
+            continue;
         }
+        let location = at_document(label, text, span);
+        let payload = comment
+            .strip_prefix(MARKER)
+            .and_then(|text| text.strip_prefix(' '))
+            .and_then(|text| text.strip_suffix(" -->"))
+            .filter(|text| !text.contains(['\r', '\n']))
+            .ok_or_else(|| bad(&location, "Expected a one-line qlirgo-example annotation."))?;
+        let Header { expect } = serde_json::from_str(payload)
+            .map_err(|error| bad(&location, format!("Invalid example annotation: {error}")))?;
+        match expect.as_str() {
+            "check" | "reject" | "syntax" | "illustrative" => continue,
+            "run" => {}
+            _ => return Err(bad(&location, "Unknown documentation example expectation.")),
+        }
+        if examples.len() >= MAX_EXAMPLES {
+            return Err(bad(
+                &location,
+                "At most 64 executable examples can be selected at once.",
+            ));
+        }
+        let RunAnnotation {
+            id,
+            edition,
+            expect,
+            files,
+            entry,
+            bits,
+            probabilities,
+        } = serde_json::from_str(payload)
+            .map_err(|error| bad(&location, format!("Invalid run annotation: {error}")))?;
+        debug_assert_eq!(expect, "run");
+        if edition != "2026" {
+            return Err(bad(
+                &location,
+                "Executable examples require explicit edition 2026.",
+            ));
+        }
+        if !example_id(&id) || !ids.insert(id.clone()) {
+            return Err(bad(
+                &location,
+                "Invalid or repeated example ID in this document.",
+            ));
+        }
+        let expected = match (bits, probabilities) {
+            (Some(bits), None) if valid_bits(&bits) => Expectation::Bits { bits },
+            (None, Some(Probabilities(probabilities))) if normalized(&probabilities) => {
+                Expectation::Distribution { probabilities }
+            }
+            _ => {
+                return Err(bad(
+                    &location,
+                    "Declare one expected bit string or normalized probability distribution.",
+                ));
+            }
+        };
+        let mut modules = BTreeSet::new();
+        if files.is_empty()
+            || files.len() > MAX_INPUT_MODULES
+            || !files
+                .iter()
+                .all(|label| module_name(label).is_some_and(|module| modules.insert(module)))
+        {
+            return Err(bad(
+                &location,
+                "Expected distinct, portable .qli module paths.",
+            ));
+        }
+        if !entry
+            .rsplit_once("::")
+            .is_some_and(|(module, name)| modules.contains(module) && identifier(name))
+        {
+            return Err(bad(
+                &location,
+                "The entry must name a function in one of the example's modules.",
+            ));
+        }
+        let captured = files
+            .into_iter()
+            .map(|label| {
+                read_fence(text, &parser_text, &mut events, &location)
+                    .map(|content| (label, content))
+            })
+            .collect::<Result<_, _>>()?;
+        examples.push(Example {
+            id,
+            entry,
+            expected,
+            files: captured,
+            location,
+        });
     }
-    Ok(examples)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -392,7 +378,8 @@ mod tests {
         let markdown = format!(
             "<!-- qlirgo-example {{\"id\":\"bit\",\"edition\":\"2026\",\"expect\":\"run\",\"files\":[\"example.qli\"],\"entry\":\"example::bit\",\"bits\":\"0\"}} -->\n````qli\n{source}```` \t \n"
         );
-        let examples = extract(&Files::from([("Guide.md".into(), markdown.into_bytes())])).unwrap();
+        let mut examples = Vec::new();
+        extract_document("Guide.md", markdown.as_bytes(), &mut examples).unwrap();
         assert_eq!(examples.len(), 1);
         assert_eq!(examples[0].files["example.qli"], source.as_bytes());
     }

@@ -111,8 +111,7 @@ fn static_comparisons_do_not_change_type_delimiter_indentation() {
     for style in [FormatStyle::Legacy, FormatStyle::Standard] {
         let formatted = format_files_with_style(&original, style).unwrap();
         let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-        assert!(text.contains("requires n > 0 {\n    if static n\n"), "{text}");
-        assert!(text.contains("    /* bound */\n    < 2 {\n        b\n"), "{text}");
+        assert!(text.contains("requires n > 0 {\n    if static n /* bound */ < 2 {\n        b\n"), "{text}");
         assert!(text.contains("}\nfn g(q: Q<Bits<2>>) -> Q<Bits<2>> {\n    q\n}"), "{text}");
         validate_formatted(&original, &formatted).unwrap();
         assert_eq!(format_files_with_style(&formatted, style).unwrap(), formatted);
@@ -151,7 +150,7 @@ fn standard_style_keeps_commented_and_overlong_imports_multiline() {
     let original = files(&source);
     let formatted = format_files_with_style(&original, FormatStyle::Standard).unwrap();
     let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-    assert!(text.contains("use std::gate::{\n    z,\n    /* retained λ */\n    x\n};"));
+    assert!(text.contains("use std::gate::{\n    z, /* retained λ */ x\n};"), "{text}");
     assert!(text.contains("use library::{\n"));
     assert!(text.contains(",\n    second\n};"));
     assert!(text.lines().all(|line| line.chars().count() <= 100));
@@ -1608,7 +1607,7 @@ fn block_arm_commas_are_opt_in_and_keep_qif_and_comments_untouched() {
     assert!(output.status.success(), "{output:?}");
     let text = std::str::from_utf8(&output.stdout).unwrap();
     assert_eq!(text.matches("        },\n").count(), 2, "{text}");
-    assert!(text.contains("        }\n        /*keep*/\n"), "{text}");
+    assert!(text.contains("        } /*keep*/\n"), "{text}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("format_transform_skipped"));
     let again = buffer(root.path(), &output.stdout, &args);
     assert_eq!(again.stdout, output.stdout);
@@ -1661,4 +1660,144 @@ fn disabled_formatting_keeps_layout_and_tokens_while_still_parsing() {
     let invalid = buffer(root.path(), b"fn f(", &options);
     assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
     assert!(invalid.stdout.is_empty());
+}
+
+#[test]
+fn format_range_keeps_a_preserved_separator_at_either_edge() {
+    let root = root(&[]);
+    let source = b"fn a(b: Bit) -> Bit {\n    b\n}\n\nfn c(b: Bit) -> Bit {\n    b\n}\n";
+    for range in ["--line-range=1:4", "--line-range=4:7", "--line-range=4:4"] {
+        let output = buffer(root.path(), source, &[range]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, source);
+    }
+}
+
+#[test]
+fn standard_preserves_a_paragraph_after_the_module_header() {
+    let source = "#![no_implicit_prelude]\n\nuse std::gate::h;\n";
+    assert_eq!(format_files(&files(source)).unwrap(), files(source));
+}
+
+#[test]
+fn wrapped_arguments_keep_closure_parameters_together() {
+    let root = root(&[]);
+    let source = b"fn sample(b: Bit) -> Bit { combine(|left, right| join(left, right), a_long_second_argument(b)) }";
+    let output = buffer(root.path(), source, &["--config-option=fn_call_width=52"]);
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(
+        text.contains("combine(\n        |left, right| join(left, right),\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn boundary_width_moves_the_return_type_with_the_opening_brace() {
+    for length in [51, 52] {
+        let name = "a".repeat(length);
+        let source = format!("pub unitary fn {name}(q: Q<Bit>) -> Q<(Bit, Bit, Bit)> {{ q }}");
+        let formatted = format_files(&files(&source)).unwrap();
+        let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+        assert!(
+            text.contains("\n        -> Q<(Bit, Bit, Bit)> {\n    q\n}"),
+            "{text}"
+        );
+        assert_eq!(format_files(&formatted).unwrap(), formatted);
+    }
+}
+
+#[test]
+fn end_of_line_comments_stay_with_statements_fields_and_match_arms() {
+    let source = concat!(
+        "enum Choice { A, B }\n",
+        "struct Pair { first: Bit, // field\nsecond: Bit }\n",
+        "fn f(c: Choice, b: Bit) -> Bit { let v = not b; // statement\n",
+        "match c { Choice::A => use_b(/* argument */ v, b), // arm\nChoice::B => v } }\n",
+    );
+    let formatted = format_files(&files(source)).unwrap();
+    let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+    for fragment in [
+        "first: Bit, // field",
+        "let v = not b; // statement",
+        "Choice::A => use_b(/* argument */ v, b), // arm",
+    ] {
+        assert!(text.contains(fragment), "{text}");
+    }
+    assert_eq!(format_files(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn requires_and_its_first_predicate_start_together_on_a_continuation() {
+    let root = root(&[]);
+    let short = "fn f[const n: Nat](b: Bit) -> Bit requires n > 0 { b }";
+    let wide = concat!(
+        "fn longer_function_name[const n: Nat](b: Bit) -> Bit ",
+        "requires n > 0, n <= 100, n + 2 < 200, n * 3 > 10 { b }",
+    );
+    let output = buffer(root.path(), short.as_bytes(), &[]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("-> Bit requires n > 0 {\n"));
+    let output = buffer(
+        root.path(),
+        wide.as_bytes(),
+        &["--config-option=max_width=55"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(text.contains("\n        requires n > 0,"), "{text}");
+    assert!(
+        text.contains("\n        n ") && text.contains(" {\n    b\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn nested_argument_blocks_use_one_body_indentation() {
+    for (source, expected) in [
+        (
+            "pub unitary fn f(q: Q<Bits<0>>) -> Unit { finish(basis q as _ { () }) }",
+            "finish(basis q as _ {\n        ()\n    })",
+        ),
+        (
+            "pub observe fn f(b: Bit, q: Q<Bit>) -> Bit { measure_z(if b { x(q) } else { q }) }",
+            "measure_z(if b {\n        x(q)\n    } else {\n        q\n    })",
+        ),
+        (
+            "pub fn f(b: Bit) -> (Bit, Bit) { (if b { 1 } else { 0 }, b) }",
+            "(if b {\n        1\n    } else {\n        0\n    }, b)",
+        ),
+    ] {
+        let formatted = format_files(&files(source)).unwrap();
+        let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
+fn compact_expressions_support_calls_tuples_negation_and_an_opt_in_function_body() {
+    let root = root(&[]);
+    let options = [
+        "--config-option=single_line_if_else_max_width=80",
+        "--config-option=single_line_fn_max_width=35",
+    ];
+    let source = concat!(
+        "classical fn copy(value: Bit) -> Bit { value }\n",
+        "fn f(b: Bit) -> (Bit, Bit) { let next = if b { copy(b) } else { not b }; if b { (next, b) } else { (b, next) } }",
+    );
+    let output = buffer(root.path(), source.as_bytes(), &options);
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(
+        text.contains("classical fn copy(value: Bit) -> Bit { value }"),
+        "{text}"
+    );
+    assert!(text.contains("if b { copy(b) } else { not b }"), "{text}");
+    assert!(
+        text.contains("if b { (next, b) } else { (b, next) }"),
+        "{text}"
+    );
+    assert_eq!(
+        buffer(root.path(), &output.stdout, &options).stdout,
+        output.stdout
+    );
 }

@@ -1,18 +1,40 @@
 # qlirgo User Manual
 
-qlirgo manages a local [Qleisli](https://github.com/MGYamada/Qleisli) package,
-called a *qrate*. A `Qlirgo.toml` file defines its source, test, and
-documentation directories. The standard bundle provides four executables.
+A *qrate* is a local Qleisli package. Its `Qlirgo.toml` names the package
+and tells qlirgo where to find its source, tests and guides. In this
+workshop you will create a small library called `bit-lab`, check it, make
+a change and see the result in a searchable API reference.
 
-| Executable | Purpose |
+## Choose a starting point
+
+| I want to… | Start here |
 | --- | --- |
-| `qlirgo` | Check and snapshot a qrate, and run its formatting, linting, and documentation workflows. |
-| `qlinties` | Check Qleisli source and report lints under an optional policy. |
-| `qlifmt` | Format source files or preview changes for review and editor integration. |
-| `qlidoc` | Generate Markdown and searchable HTML references. |
+| Install a matching tool bundle and native checker | [Installation](installation.md) |
+| Create a library from scratch and run its first example | [Create your first qrate](quickstart.md) |
+| Keep my existing source tree or change a qrate's version | [Adopt and version a qrate](projects.md) |
+| Review a formatting diff before writing files | [Preview and apply formatting](formatting.md) |
+| Enable a specific advisory or enforce a team policy | [Configure linting](linting.md) |
+| Publish an API reference or check an example in a guide | [Generate and test documentation](documentation.md) |
+| Find a flag, a report field or an exit status | [Command reference](commands.md) |
 
-Start with [Installation](installation.md), then
-[create your first qrate](quickstart.md). The [command reference](commands.md)
-summarizes input selection, output paths, and exit statuses. The
-[specification](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md)
+## Know which tool to run
+
+Use `qlirgo` when a command should follow the manifest of your qrate.
+The other three executables also work on explicitly selected inputs.
+
+| Tool | Use it to… |
+| --- | --- |
+| `qlirgo` | Create and inspect qrates, check their source, and run formatting, linting and documentation workflows. |
+| `qlifmt` | Format files or preview changes to files or editor buffers. |
+| `qlinties` | Inspect the lint catalog or check Qleisli source under a policy. |
+| `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
+
+This manual follows the 0.3.0 release line. Use the published beta
+to run the entire workshop while the formal release is in preparation.
+The [installation guide](installation.md#choose-a-version) shows which
+commands are available in each stage.
+
+For the language itself, start with the
+[Qleisli handbook](https://github.com/MGYamada/Qleisli/blob/main/docs/src/introduction.md).
+The [qlirgo specification](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md)
 defines manifest fields and machine-readable reports.

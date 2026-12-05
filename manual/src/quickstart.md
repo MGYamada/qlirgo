@@ -1,27 +1,100 @@
 # Create your first qrate
 
-Install the bundle and select the native checker before running
-`check`, `build`, and `lint`. See [Installation](installation.md).
+Create a library with one public operation, then check it and run its
+first example. Use the [installation guide](installation.md) to set up
+the bundle and native checker. The starter workflow is available from
+0.3.0-alpha.
 
-The latest formal release supports the manual quickstart below. To generate a
-starter with `qlirgo new`, follow [Generate a qrate](#generate-a-qrate).
+## Generate a qrate
+
+Run these commands from a directory where you can create a new child.
+
+```sh
+qlirgo new bit-lab
+cd bit-lab
+qlirgo metadata
+```
+
+`new` requires an existing parent and an unused destination. To use an
+existing directory, see [Adopt and version a qrate](projects.md). Pass
+`--name` if you need a qrate name different from the directory name.
+
+The first line of `metadata` reads `bit-lab 0.1.0 (edition 2026)`. It
+then shows `Qlirgo.toml`, schema 2 and the three declared roots. Open the
+files to see what the generator gave you.
+
+| Path | What to look for |
+| --- | --- |
+| `Qlirgo.toml` | The qrate name, version, explicit edition and roots. |
+| `src/lib.qli` | A public `identity` operation that receives and returns the same quantum owner. |
+| `docs/examples.md` | A runnable example that prepares a zero qubit and measures it. |
+| `tests/` | The declared test root. Keep this directory even when it contains no tests. |
+| `.gitignore` | Keeps the generated `target/` tree out of Git. |
+
+The beta creates `tests/.gitkeep` so the root survives a clone. If your
+starter lacks that file, run `touch tests/.gitkeep` before committing.
+Git only retains directories that contain tracked files.
+
+## Verify the qrate
+
+```sh
+qlirgo check
+qlirgo build
+```
+
+`check` reads the source root named in the manifest and submits the
+library to the ordinary Qleisli checker. A library may have public
+functions without a `main`. `build` also writes an artifact directory
+under `target/qlirgo/`. Read the path printed by the command.
+
+| In the artifact | What you can inspect |
+| --- | --- |
+| `snapshot/` | The captured manifest and declared inputs used for the build. |
+| `module-index.json` | The public declarations. Look for `identity` in module `lib`. |
+| `build-record.json` | The recorded input and tool identities and check status. |
+
+The build produces a checked source artifact and metadata. To run a
+concrete example, use the next command.
+
+## Run the generated example
+
+```sh
+qlirgo doc --test
+```
+
+Open `docs/examples.md`. The annotation selects `example::emit_bit`,
+a public function defined by the following QLI block. Predict the result
+from `measure_z(init0())` and compare it with the expected bit in the
+annotation. The command checks the example, simulates the entry and
+passes when the only outcome is `0`.
+
+```sh
+qlirgo doc --output-format=html
+```
+
+Open `index.html` in the directory printed by this second command. It
+links to the library API and the rendered example guide. Generation reads
+the syntax and comments, while `doc --test` runs the explicit examples.
+The [documentation lesson](documentation.md) shows how to add a second
+example and see a mismatch reported.
 
 ## Create a qrate manually
 
-Create a qrate directory.
+To see the minimum setup or follow along with 0.2.9, create another
+directory and add the manifest and source yourself.
 
 ```sh
-mkdir -p hello/src hello/tests hello/docs
-cd hello
+mkdir -p manual-lab/src manual-lab/tests manual-lab/docs
+cd manual-lab
 ```
 
-Save this manifest as `Qlirgo.toml`.
+Save this as `Qlirgo.toml`.
 
 ```toml
 schema-version = 2
 
 [qrate]
-name = "hello"
+name = "manual-lab"
 version = "0.1.0"
 edition = "2026"
 
@@ -35,9 +108,9 @@ root = "tests"
 root = "docs"
 ```
 
-Create `src/identity.qli` with a public unitary identity operation.
+Save this as `src/lib.qli`, then run `qlirgo check`.
 
-<!-- qlirgo-example {"id":"manual-qrate-identity","edition":"2026","expect":"check","files":["identity.qli"]} -->
+<!-- qlirgo-example {"id":"manual-qrate-identity","edition":"2026","expect":"check","files":["lib.qli"]} -->
 
 ```qli
 pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {
@@ -45,42 +118,6 @@ pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {
 }
 ```
 
-## Generate a qrate
-
-`qlirgo new`, `qlirgo init`, and `qlirgo metadata` require qlirgo 0.3.0-alpha
-or later. Use the published installer's `--version 0.3.0-alpha` option and
-activate the dedicated prefix before running them. [Exact installation steps](installation.md#install-the-alpha-prerelease) · [Alpha installer](https://github.com/MGYamada/qlirgo/releases/download/v0.3.0-alpha/install.sh)
-
-Run `qlirgo new hello` and change into `hello`. The generator writes a library
-source, a manifest and a runnable Markdown example. Use `qlirgo metadata`
-to inspect the qrate, then use the verification commands below. Run
-`qlirgo doc --test` to execute the generated example. For an existing
-directory, run `qlirgo init` to add a manifest and any missing roots.
-If you are using 0.3.0-alpha and will commit the starter to Git, add an
-empty `tests/.gitkeep` file so that clones include the declared test root.
-
-## Verify the qrate
-
-Run these commands from the qrate directory.
-
-```sh
-qlirgo check
-qlirgo build
-qlirgo lint
-qlirgo fmt --check
-qlirgo doc --output-format=html
-```
-
-- `check` verifies the library source with the linked Qleisli checker. A
-  library qrate can omit `main`.
-- `build` verifies the same source and writes an input snapshot, a public
-  module index, and a build record under `target/qlirgo/`.
-- `lint` checks the source and reports the default lint rules.
-- `fmt --check` previews formatting differences. Run `qlirgo fmt` to apply
-  them, or `qlirgo fmt --backup` to retain sibling backups.
-- `doc` reports the generated directory under `target/qlidoc/`. Open its
-  `index.html` to browse the reference.
-
-Keep the declared directories even when `tests` and `docs` are empty.
-Run `qlirgo check --manifest-path ./hello/Qlirgo.toml` from the parent
-directory to select the qrate explicitly.
+Return to `bit-lab` for the [formatting](formatting.md) and
+[linting](linting.md) lessons, or learn how to
+[adopt an existing project](projects.md).

@@ -104,7 +104,11 @@ pub(crate) fn inspect_version(
     command.args(["--version", "--format=json"]);
     let output = process::bounded_output(&mut command, 16 * 1024)?;
     tool.verify()?;
-    let result = response::version_response(&output.stdout, output.status, name, tool.digest())?;
+    let result = response::version_response(&output.stdout, output.status, name, tool.digest())
+        .map_err(|mut diagnostic| {
+            diagnostic.message = format!("Selected {}: {}", path.display(), diagnostic.message);
+            diagnostic
+        })?;
     orchestrator.verify()?;
     output.accept();
     Ok(result)

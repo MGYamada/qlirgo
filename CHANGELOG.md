@@ -1,6 +1,14 @@
 # Changelog
 
-## qlirgo 0.3.0-beta — 2026-12-04
+## Unreleased
+
+- Improve manifest diagnostics, support safe version edits of explicitly selected custom manifests, and diagnose mixed tool installations.
+- Preserve formatting selections and inline comments, refine signature and argument layout, and add an opt-in compact function-body setting.
+- Add checked lint explanation examples, count warnings in human summaries, and report the outermost nested literal arithmetic expression once.
+- Resolve links across HTML guides and modules, preserve legacy bookmarks, report rejected destinations, and show declared example outcomes.
+- Report QLI line and column in documentation-example diagnostics and explain when Markdown output omits guides.
+
+## qlirgo 0.3.0-beta — 2026-12-05
 
 - Diagnose missing or incompatible tools and check the configured native checker with `qlirgo doctor`.
 - Inspect and edit a qrate version using `qlirgo metadata` and `qlirgo set-version [--dry-run]`.

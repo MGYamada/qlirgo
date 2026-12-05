@@ -1183,3 +1183,24 @@ fn documentation_expansion_requires_html_and_disjoint_input_and_output() {
     assert_eq!(run(&args).exit_code, 1);
     assert!(!proof.join("api").exists());
 }
+
+#[test]
+fn standalone_qrate_brand_is_escaped_in_titles_and_navigation() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("lib.qli");
+    let output = root.join("doc");
+    fs::write(&input, "pub fn keep(b: Bit) -> Bit { b }\n").unwrap();
+    let mut args = command_args(&input, &output);
+    args.extend([
+        "--output-format=html".into(),
+        "--qrate-name=R&D <core>".into(),
+    ]);
+    let result = run(&args);
+    assert_eq!(result.exit_code, 0, "{:?}", result.envelope);
+    for name in ["index.html", "modules/lib.html", "search.html"] {
+        let html = fs::read_to_string(output.join(name)).unwrap();
+        assert!(html.contains(" · R&amp;D &lt;core&gt;</title>"));
+        assert!(html.contains("R&amp;D &lt;core&gt;</a>"));
+        assert!(!html.contains("R&D <core>"));
+    }
+}

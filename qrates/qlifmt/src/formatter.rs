@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{FILE_BYTES, Files, TOTAL_BYTES, portable_relative};
 use crate::support::source::parse_diagnostic;
-use qleisli::frontend::ast::{FnBody, Module, Span};
+use qleisli::frontend::ast::{FnBody, Module, Requirement, Span};
 use qleisli::frontend::documentation::{DocComment, DocumentedModule};
 use qleisli::frontend::lexer::{TokenKind, lex};
 use qleisli::frontend::parser::parse_documented_module;
@@ -238,6 +238,7 @@ fn standard_space(previous: Option<&TokenKind>, current: &TokenKind) -> bool {
             previous,
             Some(
                 Colon
+                    | LBrace
                     | Comma
                     | Arrow
                     | FatArrow
@@ -263,11 +264,16 @@ struct Layout {
     compact: bool,
     starts_import: bool,
     inline_width: usize,
+    inline_end: usize,
     record_inline: bool,
     continuation: bool,
     arguments: Option<ArgumentLayout>,
     return_width: usize,
     return_type: bool,
+    requires_width: usize,
+    requirement: bool,
+    starts_requirement: bool,
+    signature_brace: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -277,35 +283,67 @@ struct ArgumentLayout {
     always_vertical: bool,
 }
 
-fn short_if_width(items: &[SpannedPiece<'_>]) -> Option<usize> {
+fn expression_block_end(items: &[SpannedPiece<'_>], start: usize) -> Option<usize> {
     use TokenKind::*;
-    let atom = |piece: &Piece<'_>| matches!(piece, Piece::Token(Ident(_) | Zero | One, _));
+    let mut depth = 0;
+    for (index, item) in items.iter().enumerate().skip(start) {
+        match item.piece {
+            Piece::Token(LBrace, _) => depth += 1,
+            Piece::Token(RBrace, _) => {
+                depth -= 1;
+                if depth == 0 {
+                    return (index > start + 1).then_some(index + 1);
+                }
+            }
+            Piece::Token(Semicolon, _) | Piece::Comment(_) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn flat_width(items: &[SpannedPiece<'_>]) -> usize {
+    let mut previous = None;
+    let mut width = 0;
+    for item in items {
+        let Piece::Token(kind, text) = &item.piece else {
+            return usize::MAX / 2;
+        };
+        width += text.chars().count() + usize::from(standard_space(previous, kind));
+        previous = Some(kind);
+    }
+    width
+}
+
+fn short_if_end(items: &[SpannedPiece<'_>], start: usize) -> Option<usize> {
+    use TokenKind::*;
+    let offset = items[start + 1..].iter().position(|item| {
+        matches!(
+            item.piece,
+            Piece::Token(LBrace | RBrace | Semicolon | Static, _)
+        )
+    })?;
+    let first = start + 1 + offset;
+    if !matches!(items[first].piece, Piece::Token(LBrace, _)) {
+        return None;
+    }
+    let second = expression_block_end(items, first)?;
     if !matches!(
-        items,
-        [SpannedPiece { piece: Piece::Token(If, _), .. },
-         condition,
-         SpannedPiece { piece: Piece::Token(LBrace, _), .. },
-         yes,
-         SpannedPiece { piece: Piece::Token(RBrace, _), .. },
-         SpannedPiece { piece: Piece::Token(Else, _), .. },
-         SpannedPiece { piece: Piece::Token(LBrace, _), .. },
-         no,
-         SpannedPiece { piece: Piece::Token(RBrace, _), .. }]
-        if atom(&condition.piece) && atom(&yes.piece) && atom(&no.piece)
+        items.get(second..second + 2)?,
+        [
+            SpannedPiece {
+                piece: Piece::Token(Else, _),
+                ..
+            },
+            SpannedPiece {
+                piece: Piece::Token(LBrace, _),
+                ..
+            }
+        ]
     ) {
         return None;
     }
-    Some(
-        items
-            .iter()
-            .map(|item| match &item.piece {
-                Piece::Token(_, spelling) => spelling.chars().count(),
-                Piece::Comment(_) => unreachable!("token-only inline condition"),
-            })
-            .sum::<usize>()
-            + items.len()
-            - 1,
-    )
+    expression_block_end(items, second + 1)
 }
 
 fn compact_record(items: &[SpannedPiece<'_>], limit: usize) -> Option<usize> {
@@ -402,16 +440,51 @@ fn mark_argument_layout(
         else {
             continue;
         };
-        let mut previous = None;
-        let mut width = 0;
-        for (item, mark) in items[arrow..end].iter().zip(&mut layout[arrow..end]) {
+        for mark in &mut layout[arrow..end] {
             mark.return_type = true;
-            if let Piece::Token(kind, spelling) = &item.piece {
-                width += usize::from(standard_space(previous, kind)) + spelling.chars().count();
-                previous = Some(kind);
+        }
+        let declaration_end = items.partition_point(|item| item.start < declaration.span.end);
+        let brace = (end..declaration_end)
+            .find(|&index| matches!(items[index].piece, Piece::Token(LBrace, _)));
+        let requires = brace.and_then(|brace| {
+            (end..brace).find(|&index| matches!(items[index].piece, Piece::Token(Requires, _)))
+        });
+        let width = flat_width(&items[arrow..end]);
+        layout[arrow].return_width = width + 2 * usize::from(brace.is_some() && requires.is_none());
+        if let Some(brace) = brace {
+            layout[brace].signature_brace = true;
+            if let Some(requires) = requires {
+                // Predicate angle comparisons require spaces on both sides.
+                let angle_space = items[requires..brace]
+                    .iter()
+                    .filter(|item| matches!(item.piece, Piece::Token(LAngle | RAngle, _)))
+                    .count();
+                layout[requires].requires_width =
+                    flat_width(&items[requires..=brace]) + 2 * angle_space;
+                for mark in &mut layout[requires..brace] {
+                    mark.requirement = true;
+                }
+                for requirement in declaration.requires.iter().skip(1) {
+                    let start = match requirement {
+                        Requirement::Access(access) => access.span.start,
+                        Requirement::Predicate(predicate) => predicate.left.span.start,
+                    };
+                    let index = items.partition_point(|item| item.start < start);
+                    layout[index].starts_requirement = true;
+                }
+            }
+            if settings.use_small_heuristics && settings.single_line_fn_max_width > 0 {
+                if let Some(end) =
+                    expression_block_end(items, brace).filter(|&end| end == declaration_end)
+                {
+                    let width = flat_width(&items[brace..end]);
+                    if width <= settings.single_line_fn_max_width {
+                        layout[brace].inline_end = end;
+                        layout[brace].inline_width = width;
+                    }
+                }
             }
         }
-        layout[arrow].return_width = width;
     }
 }
 
@@ -503,11 +576,15 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settin
         layout[index].before = true;
     }
     if settings.use_small_heuristics && settings.single_line_if_else_max_width > 0 {
-        for (start, tokens) in items.windows(9).enumerate() {
-            if let Some(width) = short_if_width(tokens)
-                .filter(|&width| width <= settings.single_line_if_else_max_width)
-            {
-                layout[start].inline_width = width;
+        for (start, item) in items.iter().enumerate() {
+            if matches!(item.piece, Piece::Token(If, _)) {
+                if let Some(end) = short_if_end(items, start) {
+                    let width = flat_width(&items[start..end]);
+                    if width <= settings.single_line_if_else_max_width {
+                        layout[start].inline_end = end;
+                        layout[start].inline_width = width;
+                    }
+                }
             }
         }
     }
@@ -622,9 +699,13 @@ fn format_source(
     let mut writer = Writer::new(newline, settings);
     let mut blocks = 0usize;
     let mut delimiters = 0usize;
+    let mut block_delimiters = Vec::new();
     let mut list_indent = 0usize;
     let mut groups = Vec::new();
     let mut module_header = false;
+    let mut after_module_header = false;
+    let mut closure_parameters = false;
+    let mut wrapped_requires = false;
     let mut previous = None;
     let source_pieces = &source.items;
     let comparisons = angle_comparisons(source_pieces);
@@ -681,12 +762,15 @@ fn format_source(
         let mark = layout
             .as_ref()
             .map_or_else(Layout::default, |layout| layout[index]);
+        let header_boundary = std::mem::take(&mut after_module_header);
         if layout.is_some() && index != 0 {
             let prior = &source_pieces[index - 1];
-            let boundary = matches!(
-                prior.piece,
-                Piece::Comment(_) | Piece::Token(TokenKind::Semicolon | TokenKind::RBrace, _)
-            ) || matches!(piece.piece, Piece::Comment(_));
+            let boundary = header_boundary
+                || matches!(
+                    prior.piece,
+                    Piece::Comment(_) | Piece::Token(TokenKind::Semicolon | TokenKind::RBrace, _)
+                )
+                || matches!(piece.piece, Piece::Comment(_));
             if boundary
                 && !matches!(prior.piece, Piece::Token(TokenKind::LBrace, _))
                 && !matches!(
@@ -706,21 +790,50 @@ fn format_source(
         }
         match &piece.piece {
             Piece::Comment(comment) => {
-                writer.newline();
-                writer.write(comment, blocks + list_indent, false);
-                writer.newline();
+                let inline_left = index > 0
+                    && !source.text[source_pieces[index - 1].span().end..piece.start]
+                        .contains('\n');
+                let inline_right = comment.starts_with("/*")
+                    && !comment.contains('\n')
+                    && source_pieces.get(index + 1).is_some_and(|next| {
+                        !source.text[piece.span().end..next.start].contains('\n')
+                    });
+                if !inline_left {
+                    writer.newline();
+                }
+                let after_open = index > 0
+                    && matches!(
+                        source_pieces[index - 1].piece,
+                        Piece::Token(
+                            TokenKind::LParen | TokenKind::LBracket | TokenKind::LAngle,
+                            _
+                        )
+                    );
+                writer.write(comment, blocks + list_indent, inline_left && !after_open);
+                if !inline_right {
+                    writer.newline();
+                }
             }
             Piece::Token(kind, spelling) => {
                 use TokenKind::*;
-                if mark.inline_width > 0
-                    && (blocks + 1) * settings.tab_spaces + mark.inline_width <= settings.max_width
-                {
-                    if !writer.line_start
-                        && writer.column + 1 + mark.inline_width > settings.max_width
-                    {
+                if index >= inline_end && mark.inline_width > 0 {
+                    let fits_here = !writer.line_start
+                        && writer.column + 1 + mark.inline_width <= settings.max_width;
+                    let fits_expression_line = !mark.signature_brace
+                        && (blocks + list_indent.max(1)) * settings.tab_spaces + mark.inline_width
+                            <= settings.max_width;
+                    if fits_here || fits_expression_line {
+                        if !fits_here {
+                            writer.newline();
+                        }
+                        inline_end = mark.inline_end;
+                    }
+                }
+                if mark.requires_width > 0 {
+                    wrapped_requires = writer.column + 1 + mark.requires_width > settings.max_width;
+                    if wrapped_requires {
                         writer.newline();
                     }
-                    inline_end = index + 9;
                 }
                 let multiline = !mark.compact && index >= inline_end;
                 if *kind == Hash {
@@ -728,6 +841,7 @@ fn format_source(
                 }
                 if *kind == RBrace && multiline && !mark.record_inline {
                     blocks = blocks.saturating_sub(1);
+                    block_delimiters.pop();
                     writer.newline();
                 } else if multiline
                     && previous == Some(&RBrace)
@@ -736,7 +850,10 @@ fn format_source(
                 {
                     writer.newline();
                 }
-                if mark.before || mark.starts_import {
+                if mark.starts_import
+                    || multiline && mark.before
+                    || wrapped_requires && mark.starts_requirement
+                {
                     writer.newline();
                 }
                 let comparison = comparisons[index];
@@ -750,7 +867,17 @@ fn format_source(
                 if !comparison && matches!(kind, RParen | RBracket | RAngle) {
                     delimiters = delimiters.saturating_sub(1);
                 }
-                let space = if mark.compact {
+                let after_block_comment = index > 0
+                    && matches!(
+                        source_pieces[index - 1].piece, Piece::Comment(text) if text.starts_with("/*")
+                    );
+                let space = if after_block_comment
+                    && !matches!(
+                        kind,
+                        RParen | RBracket | RAngle | Comma | Semicolon | Dot | DoubleColon
+                    ) {
+                    true
+                } else if mark.compact {
                     compact_space(previous, kind)
                 } else {
                     spacing(index, previous, kind, previous_comparison || comparison)
@@ -759,6 +886,8 @@ fn format_source(
                 let wrap = multiline
                     && !writer.line_start
                     && breakable
+                    && !mark.signature_brace
+                    && previous != Some(&Requires)
                     && writer.column + usize::from(space) + widths[index] > settings.max_width;
                 let wrap_return = mark.return_width != 0
                     && writer.column + 1 + mark.return_width > settings.max_width;
@@ -768,9 +897,13 @@ fn format_source(
                 let continuation = usize::from(
                     mark.continuation
                         || wrap
-                        || writer.line_start && delimiters > 0 && *kind != RBrace,
+                        || writer.line_start
+                            && delimiters > block_delimiters.last().copied().unwrap_or(0)
+                            && *kind != RBrace,
                 );
-                let return_indent = if mark.return_type && writer.line_start {
+                let return_indent = if writer.line_start
+                    && (mark.return_type || mark.requirement && wrapped_requires)
+                {
                     2
                 } else {
                     0
@@ -784,11 +917,16 @@ fn format_source(
                 let vertical = mark
                     .arguments
                     .filter(|arguments| {
-                        arguments.always_vertical
-                            || column + usize::from(space) + arguments.width > settings.max_width
+                        multiline
+                            && (arguments.always_vertical
+                                || column + usize::from(space) + arguments.width
+                                    > settings.max_width)
                     })
                     .map_or(0, |arguments| arguments.continuation);
                 writer.write(spelling, indent, space);
+                if *kind == Pipe {
+                    closure_parameters = !closure_parameters;
+                }
                 if !comparison && matches!(kind, LParen | LBracket | LAngle | LBrace) {
                     groups.push(vertical);
                     list_indent += vertical;
@@ -796,20 +934,32 @@ fn format_source(
                 if !comparison && matches!(kind, LParen | LBracket | LAngle) {
                     delimiters += 1;
                 }
-                if *kind == LBrace && multiline && !mark.record_inline {
+                let trailing_comment = source_pieces.get(index + 1).is_some_and(|next| {
+                    matches!(next.piece, Piece::Comment(_))
+                        && !source.text[piece.span().end..next.start].contains('\n')
+                });
+                let block = *kind == LBrace && multiline && !mark.record_inline;
+                if block {
                     blocks += 1;
-                    writer.newline();
-                } else if *kind == Semicolon
-                    || mark.after
-                    || vertical != 0
-                    || *kind == Comma
-                        && groups.last().is_some_and(|continuation| *continuation != 0)
+                    block_delimiters.push(delimiters);
+                }
+                if !trailing_comment
+                    && (block
+                        || *kind == Semicolon
+                        || multiline && mark.after
+                        || vertical != 0
+                        || *kind == Comma
+                            && !closure_parameters
+                            && groups.last().is_some_and(|continuation| *continuation != 0))
                 {
                     writer.newline();
                 }
                 if module_header && *kind == RBracket {
-                    writer.newline();
+                    if !trailing_comment {
+                        writer.newline();
+                    }
                     module_header = false;
+                    after_module_header = true;
                 }
                 previous = Some(kind);
                 previous_comparison = comparison;
@@ -1033,6 +1183,14 @@ fn format_parsed_selection(
             .checked_sub(1)
             .map_or(0, |index| formatted.items[index].span().end);
         let first_start = formatted.items[first].start;
+        if settings.style == FormatStyle::Standard && first != 0 {
+            let original_start = original.items[first].start;
+            if let Some((blank_lines, _)) = source[selected.start..original_start].rsplit_once('\n')
+            {
+                candidate.push_str(blank_lines);
+                candidate.push('\n');
+            }
+        }
         let indent = if first == 0 {
             &complete[..first_start]
         } else {
@@ -1046,7 +1204,16 @@ fn format_parsed_selection(
         } else {
             candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end]);
             candidate.push_str(newline);
+            if settings.style == FormatStyle::Standard {
+                let original_end = original.items[end - 1].span().end;
+                if let Some((_, blank_lines)) = source[original_end..selected.end].split_once('\n')
+                {
+                    candidate.push_str(blank_lines);
+                }
+            }
         }
+    } else if settings.style == FormatStyle::Standard {
+        candidate.push_str(&source[selected.clone()]);
     }
     candidate.push_str(&source[selected.end..]);
     let mut candidate_total = 0;

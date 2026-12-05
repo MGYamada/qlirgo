@@ -106,6 +106,13 @@ impl CapturedQrate {
         self.files_in_root(&self.manifest.docs.root, "md")
     }
 
+    pub(super) fn has_documentation_markdown(&self) -> bool {
+        let prefix = format!("{}/", self.manifest.docs.root);
+        self.files
+            .keys()
+            .any(|name| name.starts_with(&prefix) && name.ends_with(".md"))
+    }
+
     fn qlt_files(&self, root: &str) -> Files {
         self.files_in_root(root, "qlt")
     }
@@ -558,6 +565,60 @@ pub(super) fn parse_manifest(
         );
         diagnostic.suggestion = Some(
             "Remove [dependencies] and [dev-dependencies] from Qlirgo.toml. The linked Qleisli toolchain selects its canonical std; to use another std version, select the matching Qleisli toolchain. Use local Qleisli source modules; keep Rust engine dependencies in developer Cargo.toml outside the qrate. Qrate dependency resolution is deferred.".into(),
+        );
+        return Err(diagnostic);
+    }
+    let roots: Vec<_> = [("source", "src"), ("tests", "tests"), ("docs", "docs")]
+        .into_iter()
+        .filter(|(name, _)| parsed.get(*name).is_none())
+        .collect();
+    if !roots.is_empty() {
+        let edition_only = parsed.as_table().is_some_and(|tables| tables.len() == 2)
+            && parsed
+                .get("schema-version")
+                .and_then(toml::Value::as_integer)
+                == Some(i64::from(MANIFEST_SCHEMA_VERSION))
+            && parsed
+                .get("qrate")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|qrate| {
+                    qrate.len() == 1
+                        && qrate.get("edition").and_then(toml::Value::as_str)
+                            == Some(QLEISLI_EDITION)
+                });
+        let missing = roots
+            .iter()
+            .map(|(name, _)| format!("[{name}]"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let message = if edition_only {
+            format!(
+                "{name} holds standalone Qleisli edition configuration. A qrate also requires [qrate].name, [qrate].version and the {missing} tables."
+            )
+        } else {
+            format!("{name} is missing required qrate tables: {missing}.")
+        };
+        let mut diagnostic = Diagnostic::error(
+            if edition_only {
+                "edition_only_manifest"
+            } else {
+                "invalid_manifest"
+            },
+            "qlirgo",
+            message,
+        );
+        let tables = roots
+            .iter()
+            .map(|(name, root)| format!("[{name}]\nroot = \"{root}\""))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let name_and_version = if edition_only {
+            "Set name and version under [qrate]. "
+        } else {
+            ""
+        };
+        diagnostic.suggestion = Some(
+            format!("{name_and_version}Add these tables with paths to existing directories inside the qrate:\n{tables}").into(),
         );
         return Err(diagnostic);
     }

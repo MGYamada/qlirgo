@@ -175,6 +175,145 @@ fn example(id: &str, outcome: &str, body: &str) -> String {
     )
 }
 
+#[test]
+fn links_between_captured_guides_and_modules_keep_fragments_and_legacy_bookmarks() {
+    let temp = qrate();
+    let root = temp.path();
+    fs::write(root.join("src/lib.qli"), concat!(
+        "//! See [the guide](../guides/guide.md#examples-2), [invalid](lib::identity), and [mail](mailto:team@example.com).\n",
+        "pub fn identity(b: Bit) -> Bit { b }\n",
+    )).unwrap();
+    let guide = concat!(
+        "# Guide\n\n## Examples\nFirst.\n\n## Examples\nSecond.\n\n",
+        "## Examples\nThird. [This section](#examples-2).\n\n",
+        "[Declaration](../modules/lib.md?view=api#decl-identity).\n\n",
+        "[Invalid](lib::identity) and [Email](mailto:team@example.com).\n",
+    );
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+    fs::write(
+        root.join("handbook/other.md"),
+        "[Third](guide.md#examples-2)\n",
+    )
+    .unwrap();
+
+    for format in ["html", "both"] {
+        let (output, response) =
+            document_test(root, &["doc", &format!("--output-format={format}")], false);
+        assert!(output.status.success(), "{response}");
+        let diagnostics = response["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 2, "{response}");
+        for input in ["guide.md", "lib.qli"] {
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|item| item["id"] == "doc_link_rejected"
+                        && item["message"].as_str().unwrap().contains(input)
+                        && item["message"].as_str().unwrap().contains("lib::identity"))
+            );
+        }
+        let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+        let guide = binary_text(&artifact.join("guides/guide.html"));
+        let module = binary_text(&artifact.join("modules/lib.html"));
+        let other = binary_text(&artifact.join("guides/other.html"));
+        assert!(guide.contains("id=\"examples-2\" aria-hidden=\"true\"></span>\n<h2 id=\"examples-1\">Examples</h2>\n<p>Second."));
+        assert!(guide.contains("id=\"examples-3\">Examples</h2>\n<p>Third."));
+        assert!(guide.contains("href=\"#examples-3\">This section"));
+        assert!(other.contains("href=\"guide.html#examples-3\">Third"));
+        assert!(guide.contains("href=\"../modules/lib.html?view=api#decl-identity\""));
+        assert!(module.contains("href=\"../guides/guide.html#examples-3\""));
+        for page in [&guide, &module] {
+            assert!(page.contains("href=\"mailto:team@example.com\""));
+            assert!(!page.contains("href=\"#\"") && !page.contains("lib::identity</a>"));
+        }
+    }
+
+    let (output, response) = document_test(root, &["doc"], false);
+    assert!(output.status.success(), "{response}");
+    assert_eq!(response["diagnostics"][0]["id"], "doc_guides_omitted");
+    assert!(
+        response["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--output-format=html")
+    );
+    let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    assert!(artifact.join("index.md").is_file() && !artifact.join("guides").exists());
+}
+
+#[test]
+fn rendered_guides_identify_runnable_examples_and_their_expectations() {
+    let temp = qrate();
+    let root = temp.path();
+    let contents = format!(
+        "{}{}<!-- Private draft comment. -->\n",
+        example(
+            "zero",
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit { measure_z(init0()) }"
+        ),
+        example(
+            "coin",
+            "\"probabilities\":{\"0\":0.5,\"1\":0.5}",
+            "pub observe fn run_example() -> Bit { measure_z(h(init0())) }"
+        ),
+    );
+    fs::write(root.join("handbook/examples.md"), contents).unwrap();
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    let guide = binary_text(&artifact.join("guides/examples.html"));
+    for piece in [
+        "qlirgo doc --test example zero",
+        "qlirgo doc --test example coin",
+        "Files: example.qli. Entry: example::run_example. Expected: 0.",
+        "Expected: 0: 0.5, 1: 0.5.",
+        "Rendering did not execute this example.",
+    ] {
+        assert!(guide.contains(piece), "{guide}");
+    }
+    assert!(!guide.contains("Private draft comment"));
+}
+
+#[test]
+fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
+    let temp = qrate();
+    let root = temp.path();
+    let contents = format!(
+        "{}{}",
+        example(
+            "syntax",
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit {\n    let q = ;\n    measure_z(q)\n}"
+        ),
+        example(
+            "ownership",
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit {\n    let q = init0();\n    let other = h(q);\n    measure_z(q)\n}"
+        ),
+    );
+    fs::write(root.join("handbook/bad.md"), contents).unwrap();
+    let (output, response) = document_test(root, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1));
+    for (kind, line) in [("parse", 2), ("ownership", 4)] {
+        assert!(
+            response["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| {
+                    item["id"] == "doc_test_compile"
+                        && item["primary"]["path"] == "handbook/bad.md"
+                        && item["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains(&format!("example.qli:{line}:"))
+                        && item["message"].as_str().unwrap().contains(kind)
+                }),
+            "{response}"
+        );
+    }
+}
+
 fn quote_markdown(source: &str, newline: &str) -> String {
     let mut quoted = String::new();
     for line in source.lines() {
