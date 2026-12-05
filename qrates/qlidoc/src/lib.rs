@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-#[path = "../../../tool-support/document_examples.rs"]
 pub(crate) mod examples;
 mod render;
 

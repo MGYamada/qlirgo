@@ -1,5 +1,6 @@
 //! Internal shared contracts. This layer must not depend on tool products.
 
+pub mod document_examples;
 pub mod executable;
 pub mod manifest;
 pub mod publication;

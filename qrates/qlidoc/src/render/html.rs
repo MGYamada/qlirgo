@@ -9,6 +9,7 @@ use pulldown_cmark::{
 use qleisli::frontend::lexer::{TokenKind, lex};
 
 use crate::support::{
+    document_examples::{Example, Expectation},
     report::Diagnostic,
     snapshot::{Files, portable_relative},
 };
@@ -290,8 +291,7 @@ fn prepare_guides(guides: &Files) -> Result<BTreeMap<&str, Guide<'_>>, Diagnosti
     Ok(prepared)
 }
 
-fn example_summary(example: &super::super::examples::Example) -> [Event<'static>; 3] {
-    use super::super::examples::Expectation;
+fn example_summary(example: &Example) -> [Event<'static>; 3] {
     let expected = match &example.expected {
         Expectation::Bits { bits } if bits.is_empty() => "(no bits)".to_owned(),
         Expectation::Bits { bits } => bits.to_owned(),
