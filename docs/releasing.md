@@ -18,7 +18,7 @@ the same workflows with the formal latest installer and upgrades from
 for each upgrade source.
 
 Include the guide-fragment and module-index compatibility notes from the
-unreleased changelog in the next 0.3.0 release notes.
+0.3.0 changelog in the formal release notes.
 
 For each approved publication, record the exact commit, source and package
 verification, native distribution artifacts and checksums. Publish the
@@ -30,7 +30,7 @@ stops partway through, resume with the same verified commit and artifacts.
 
 ## Formal release and dependency pairing
 
-Qlirgo 0.2.0 targets the exact Qleisli 0.3.0 release. The compiler, native
+Qlirgo 0.3.0 targets the exact Qleisli 0.3.0 release. The compiler, native
 checker and bundled std are one Qleisli release. The four qlirgo executables
 are one separately versioned bundle. Before Qleisli is published, qualify the
 pinned pair using Qleisli's checked candidate crate and an isolated Cargo

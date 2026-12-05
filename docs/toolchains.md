@@ -1,6 +1,6 @@
 # Qrate semantics and acceptance toolchains
 
-Status: linked migration contract and toolchain evolution plan. The named development target is exact Qleisli `=0.3.0-beta`; qlirgo's existing source-baseline product version is unchanged. Parent result/build-record schemas become 2, child schemas stay 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. Published qargo 0.1.9 retains 0.2.1; development/package/native-install/release validation remains pending. No manager selector or publication is authorized by this note.
+The qlirgo 0.3.0 bundle links the exact Qleisli `=0.3.0` registry crate. Parent result and build-record schemas use version 2, and child result schemas use version 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. The qleisliup integration plan below covers independent manager compatibility and joint distribution.
 
 ## Current acceptance authority
 
@@ -59,7 +59,7 @@ In published 0.1.9 a proxy can select a qargo executable, whose linked Qleisli v
 | 3. Joint distribution validation | Validate the real compiler plus the complete same-release qlirgo bundle under the manager's internal manifest and authenticated installation contract on all supported hosts. | Recorded versions match runtime identities; native inventory/linkage, offline execution, and real installation pass. Production trust and publication need their own authorization. |
 | 4. External acceptance adapter | Specify captured-source checking, identity/diagnostics, edition/profile compatibility, declaration capture, and independently versioned qlirgo records before dispatching to an external checker. | The upstream protocol and qlirgo contract are supported and tested, with failure without fallback or implicit installation. |
 
-Increment 2 now has the human-authorized exact target `=0.3.0-beta`. It can proceed without inventing an external-checker wire protocol or manager dependency. Full std/linked/standalone distribution alignment, actual dependency availability and compatible source/package/native-install checks remain pending. An explicit development local link is not a published registry dependency. Retain Rust 1.85 and unsafe-code prohibition; edition support has no default and no new qlirgo release version is selected.
+The qlirgo bundle targets the exact published Qleisli `=0.3.0` crate. The manager qualification in increments 2 and 3 must verify the same compiler, std and checker pairing in its own distribution. Preserve the explicit Qleisli edition and Rust 1.85 support.
 
 The manager manifest's `qlirgo_checker_qleisli` must always describe the actual linked checker. A development bundle may contain a different standalone compiler if that difference is visible; it cannot count as completion of the release-alignment increment. Manager receipt/authentication records describe distribution history, not current executable integrity or mathematical evidence. Qlirgo continues to bind its own runtime executable identities.
 
