@@ -10,16 +10,16 @@ A qrate's own version and language edition are declared in its manifest.
 | --- | --- |
 | [0.3.0-alpha](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-alpha) | Create or adopt a qrate with `new` and `init`, inspect it with `metadata`, and run the formatting, linting and documentation workflows. |
 | [0.3.0-beta](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-beta) | Run the entire workshop, including `doctor` and `set-version`. |
-| [0.3.0 formal candidate](https://github.com/MGYamada/qlirgo/pull/108) | Use the core 0.3.0 commands and the formal-release installation and upgrade path once the release is available. |
+| [0.3.0](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0) | Install the stable bundle or upgrade from 0.2.9 or 0.3.0-beta. |
 
 ## Install the binary bundle
 
 On Linux x86_64 or macOS x86_64/ARM64, use the installer for the version you
-want. This example installs the beta in its own prefix. It requires a POSIX
+want. This example installs 0.3.0 in its own prefix. It requires a POSIX
 shell, curl, tar and SHA-256 tooling.
 
 ```sh
-version=0.3.0-beta
+version=0.3.0
 prefix="$HOME/.local/qlirgo-$version"
 curl --proto '=https' --tlsv1.2 -fsSL \
   "https://github.com/MGYamada/qlirgo/releases/download/v$version/install.sh" \
@@ -36,9 +36,10 @@ want to reuse it in a new terminal.
 
 ### Install the alpha prerelease
 
-Set `version=0.3.0-alpha` in the same example. The version-specific prefix
-lets you keep the alpha and beta side by side. Use `qlirgo --version` after
-switching prefixes to confirm which release the shell selected.
+Set `version=0.3.0-alpha` or `version=0.3.0-beta` in the same example. The
+version-specific prefix lets you keep multiple versions side by side. Use
+`qlirgo --version` after switching prefixes to confirm which release the
+shell selected.
 
 ## Select the native checker
 
@@ -73,7 +74,7 @@ can use them before configuring the native checker.
 
 ## Diagnose the installation
 
-In beta and in the formal candidate, run `qlirgo doctor` from any directory.
+In 0.3.0-beta and 0.3.0, run `qlirgo doctor` from any directory.
 It checks companion versions and submits a small library probe to the native
 checker. On a working installation it prints:
 
@@ -104,9 +105,8 @@ installer-managed prefix. This switches the four commands together.
 Choose a fresh prefix if the existing executables belong to another
 installation method.
 
-Once 0.3.0 appears on the [releases page](https://github.com/MGYamada/qlirgo/releases),
-set `version=0.3.0` in the [pinned install command](#install-the-binary-bundle)
-and set `prefix` to the directory you already use for 0.2.9 or the beta.
+To upgrade to 0.3.0, use the [pinned install command](#install-the-binary-bundle)
+with `prefix` set to the directory you already use for 0.2.9 or 0.3.0-beta.
 After upgrading, run `qlirgo --version` and `qlirgo doctor`.
 
 The [latest-release installer](https://github.com/MGYamada/qlirgo/releases/latest/download/install.sh)
@@ -123,7 +123,7 @@ Use Rust 1.85 or newer. On macOS, install the Xcode Command Line Tools for
 Clang and libclang. Use a separate prefix and pin the published crate version.
 
 ```sh
-cargo install qlirgo --version '=0.3.0-beta' --locked --bins \
+cargo install qlirgo --version '=0.3.0' --locked --bins \
   --root "$HOME/.local/qlirgo-cargo"
 export PATH="$HOME/.local/qlirgo-cargo/bin:$PATH"
 qlirgo --version
