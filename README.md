@@ -10,13 +10,16 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-The [0.2.9 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9)
-has a Cargo-free installer for Linux x86_64 and macOS x86_64/ARM64.
+Use the commands below once the
+[0.3.0 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0)
+is available. The pinned installer supports Linux x86_64 and macOS x86_64/ARM64.
+For the currently published stable bundle, use the
+[0.2.9 release installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.2.9).
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.2.9/install.sh -o install.sh
-sh install.sh --version 0.2.9 --prefix "$HOME/.local/qlirgo-0.2.9"
-export PATH="$HOME/.local/qlirgo-0.2.9/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.0/install.sh -o install.sh
+sh install.sh --version 0.3.0 --prefix "$HOME/.local/qlirgo-0.3.0"
+export PATH="$HOME/.local/qlirgo-0.3.0/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -27,12 +30,12 @@ documentation examples require an explicit `QLEISLI_KERNEL` path. Linux x86_64 a
 matching checker. Intel Mac users can build it from the published crate.
 [Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.2.9)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.0)
 and the [crate README](README.crates.md).
 
 ## Start a qrate with qlirgo 0.3.0
 
-With qlirgo 0.3.0-alpha or later and the matching checker selected, create
+With the matching checker selected, create
 and check a library qrate.
 
 ```sh
@@ -45,7 +48,9 @@ qlirgo doc --output-format=html
 qlirgo doc --test
 ```
 
-Run `qlirgo init` in an existing directory to adopt its sources.
+Run `qlirgo init` in an existing directory to adopt its sources. Use
+`qlirgo doctor` to diagnose the installed bundle and `qlirgo set-version`
+to edit a qrate version.
 
 ## Format Qleisli sources
 

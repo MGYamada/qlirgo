@@ -45,7 +45,7 @@ switching prefixes to confirm which release the shell selected.
 On Linux x86_64 or Apple Silicon, use the checker archive from the
 [Qleisli 0.3.0 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0).
 Run the following from the directory where you want to keep the checker.
-For Linux x86_64, set `target=x86_64-unknown-linux-musl` and
+For Linux x86_64, set `target=x86_64-unknown-linux-gnu` and
 `checksum=sha256sum` in the first two lines.
 
 ```sh

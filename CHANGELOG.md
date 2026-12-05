@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- Expand lint catalog 12 to 76 rules with 22 opt-in advisories for Bit expressions, static naturals and folds, imports, local bindings and patterns, and structural quantum operations.
+## qlirgo 0.3.0 — 2026-12-06
 
+- Create and adopt local library qrates, inspect manifests, edit qrate versions, and diagnose bundle setup with the qlirgo CLI.
+- Use the mdBook user manual for project creation, adoption, formatting, linting, and executable documentation examples. The Linux setup guide points to the published Qleisli checker archive.
+- Expand lint catalog 12 to 76 rules with 22 opt-in advisories for Bit expressions, static naturals and folds, imports, local bindings and patterns, and structural quantum operations.
 - Improve manifest diagnostics, support safe version edits of explicitly selected custom manifests, and diagnose mixed tool installations.
 - Preserve formatting selections and inline comments, refine signature and argument layout, and add an opt-in compact function-body setting.
 - Add checked lint explanation examples, count warnings in human summaries, and report the outermost nested literal arithmetic expression once.
 - Resolve links across HTML guides and modules, preserve legacy bookmarks, report rejected destinations, and show declared example outcomes.
 - Report QLI line and column in documentation-example diagnostics and explain when Markdown output omits guides.
+- When upgrading from 0.2.9, HTML guides use GitHub-style heading IDs and keep compatible aliases for earlier bookmarks. Consumers of `module-index.json` should also accept the `enum`, `struct`, and `reexport` kinds.
 
 ## qlirgo 0.3.0-beta — 2026-12-05
 
