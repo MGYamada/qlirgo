@@ -50,6 +50,12 @@ impl Scaffold {
 pub(super) enum Request {
     Help,
     Version,
+    Doctor,
+    SetVersion {
+        manifest: Option<PathBuf>,
+        version: String,
+        dry_run: bool,
+    },
     Scaffold {
         kind: Scaffold,
         path: PathBuf,
@@ -94,6 +100,8 @@ impl Request {
         match self {
             Self::Help => "help",
             Self::Version => "version",
+            Self::Doctor => "doctor",
+            Self::SetVersion { .. } => "set-version",
             Self::Scaffold { kind, .. } => kind.name(),
             Self::Metadata { .. } => "metadata",
             Self::Qrate { operation, .. } => operation.name(),

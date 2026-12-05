@@ -7,12 +7,14 @@ use crate::report::{Diagnostic, Report};
 mod build;
 mod cli;
 mod doctest;
+mod doctor;
 mod environment;
 mod manifest;
 mod operations;
 mod project;
 mod request;
 mod subject;
+mod version;
 
 const FORMAT: &str = "qlirgo.result";
 

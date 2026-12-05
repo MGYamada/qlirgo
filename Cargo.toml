@@ -1,11 +1,11 @@
 [package]
 name = "qlirgo"
-version = "0.3.0-alpha"
+version = "0.3.0-beta"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/MGYamada/qlirgo"
-documentation = "https://docs.rs/qlirgo/0.3.0-alpha"
+documentation = "https://docs.rs/qlirgo/0.3.0-beta"
 description = "Local Qleisli qrate orchestration with standard lint, format, and documentation tools"
 publish = ["crates-io"]
 readme = "README.crates.md"
@@ -39,6 +39,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
+toml_edit = "=0.22.27"
 pulldown-cmark = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

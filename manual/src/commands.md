@@ -2,6 +2,18 @@
 
 ## Managed commands
 
+Create a library with `qlirgo new PATH` or adopt an existing directory with
+`qlirgo init`. Use `qlirgo metadata` to inspect the selected qrate. With
+qlirgo 0.3.0-beta or later, preview a version change before applying it.
+
+```sh
+qlirgo set-version 0.2.0 --dry-run
+qlirgo set-version 0.2.0
+```
+
+`qlirgo doctor` checks the installed bundle and selected native checker from
+any directory.
+
 Run `qlirgo` from a qrate directory or one of its descendants. It discovers
 the nearest `Qlirgo.toml` or legacy `Qargo.toml`. Two files at the same level
 must have identical bytes. Use `--manifest-path=PATH` to choose a manifest.

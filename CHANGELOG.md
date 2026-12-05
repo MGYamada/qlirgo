@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.0-beta — 2026-12-04
 
+- Diagnose missing or incompatible tools and check the configured native checker with `qlirgo doctor`.
+- Inspect and edit a qrate version using `qlirgo metadata` and `qlirgo set-version [--dry-run]`.
 - Follow directory aliases and parent-relative paths when scaffolding qrates.
   Preserve declared roots across Git clones and report empty source roots during adoption.
 - Preserve formal-release guide fragments when a new heading ID would send an existing link to a different heading.
@@ -10,6 +12,7 @@
 - Identify managed HTML references by qrate name and offer filters only for indexed languages.
 - Recognize directly applied double inverses and explain lint policies that cause failure in human output.
 - Preserve intentional blank lines in standard formatting and wrap long signatures and calls at their outer delimiters.
+- Add 16 opt-in lint rules for Bit expressions, static naturals, branches, folds, record fields, and unused static bindings.
 
 ## qlirgo 0.3.0-alpha — 2026-12-04
 
