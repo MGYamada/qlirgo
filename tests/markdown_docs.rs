@@ -309,6 +309,125 @@ fn rendered_guides_identify_runnable_examples_and_their_expectations() {
 }
 
 #[test]
+fn trailing_fence_tabs_close_annotated_guides_plain_guides_and_module_docs() {
+    let temp = qrate();
+    let root = temp.path();
+    let body = "pub observe fn run_example() -> Bit { measure_z(init0()) }";
+    let annotated = example("zero", "\"bits\":\"0\"", body).replace("\n```\n", "\n```\t\n");
+    fs::write(
+        root.join("handbook/annotated.md"),
+        format!("{annotated}\n## Next\n"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("handbook/plain.md"),
+        "```text\nhello\n``` \t\n\n## Next\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/lib.qli"),
+        "//! ```text\n//! hello\n//! ```\t\n//!\n//! ## Next\npub fn id(b: Bit) -> Bit { b }\n",
+    )
+    .unwrap();
+
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    for page in [
+        "guides/annotated.html",
+        "guides/plain.html",
+        "modules/lib.html",
+    ] {
+        let html = binary_text(&artifact.join(page));
+        let heading = html.find(">Next</h2>").expect(&html);
+        assert!(heading > html.find("</code></pre>").unwrap(), "{html}");
+        assert_eq!(
+            html.contains("qlirgo doc --test example zero"),
+            page == "guides/annotated.html"
+        );
+    }
+}
+
+#[test]
+fn invalid_annotation_warns_and_stops_summaries_without_stopping_guide_rendering() {
+    let temp = qrate();
+    let root = temp.path();
+    let examples = ["one", "two", "three"].map(|id| {
+        example(
+            id,
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+        )
+    });
+    let malformed = examples[1].replace("\"bits\":\"0\"", "\"bits\":\"0\",");
+    let contents = format!(
+        "{}{}{}\n## After all examples\n",
+        examples[0], malformed, examples[2]
+    );
+    fs::write(root.join("handbook/guide.md"), contents).unwrap();
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let diagnostic = &response["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "doc_example_annotation");
+    let line = examples[0].lines().count() + 1;
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(
+        message.contains(&format!("handbook/guide.md:{line}:1:")),
+        "{message}"
+    );
+    let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    let html = binary_text(&artifact.join("guides/guide.html"));
+    assert!(html.contains("qlirgo doc --test example one"));
+    assert!(!html.contains("qlirgo doc --test example three"));
+    assert!(html.contains(">After all examples</h2>"));
+    assert_eq!(html.matches("</pre>").count(), 3);
+}
+
+#[test]
+fn managed_guide_resolves_captured_source_and_warns_about_a_missing_guide() {
+    let temp = qrate();
+    let root = temp.path();
+    fs::create_dir(root.join("code")).unwrap();
+    fs::write(
+        root.join("Qlirgo.toml"),
+        MANIFEST.replace("root = \"src\"", "root = \"code\""),
+    )
+    .unwrap();
+    fs::write(
+        root.join("code/lib.qli"),
+        "pub fn id(b: Bit) -> Bit { b }\n",
+    )
+    .unwrap();
+    fs::write(root.join("handbook/other.md"), "# Other\n").unwrap();
+    fs::write(
+        root.join("handbook/nested/guide.md"),
+        "[Library](../../code/lib.qli?view=api)\n\n[Other](../../handbook/other.md#other)\n\n[Missing](../missing.md)\n",
+    ).unwrap();
+    for (options, section) in [
+        (vec!["doc", "--output-format=html"], "modules"),
+        (
+            vec!["doc", "--output-format=html", "--include-source"],
+            "source",
+        ),
+    ] {
+        let (output, response) = document_test(root, &options, false);
+        assert!(output.status.success(), "{response}");
+        let diagnostic = &response["diagnostics"][0];
+        assert_eq!(diagnostic["id"], "doc_link_rejected");
+        let message = diagnostic["message"].as_str().unwrap();
+        assert!(message.contains("handbook/nested/guide.md") && message.contains("missing.md"));
+        let artifact = root.join(response["result"]["artifact_path"].as_str().unwrap());
+        let html = binary_text(&artifact.join("guides/nested/guide.html"));
+        assert!(
+            html.contains(&format!("href=\"../../{section}/lib.html?view=api\"")),
+            "{html}"
+        );
+        assert!(html.contains("other.html#other"), "{html}");
+        assert!(html.contains("<p>Missing</p>"), "{html}");
+    }
+}
+
+#[test]
 fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
     let temp = qrate();
     let root = temp.path();
@@ -345,6 +464,48 @@ fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
                 }),
             "{response}"
         );
+    }
+}
+
+#[test]
+fn executable_example_locates_the_original_invalid_source_manifest() {
+    let temp = qrate();
+    let root = temp.path();
+    fs::create_dir(root.join("src/nested")).unwrap();
+    fs::write(
+        root.join("src/nested/helper.qli"),
+        "pub fn helper(b: Bit) -> Bit { b }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("handbook/example.md"),
+        example(
+            "good",
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+        ),
+    )
+    .unwrap();
+    for manifest in [
+        "src/nested/Qlirgo.toml",
+        "src/nested/Qargo.toml",
+        "src/Qlirgo.toml",
+    ] {
+        let path = root.join(manifest);
+        fs::write(&path, "schema-version = 999\n[qrate]\nedition = \"2026\"\n").unwrap();
+        let (output, response) = document_test(root, &["doc", "--test"], true);
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = &response["diagnostics"][0];
+        assert_eq!(diagnostic["id"], "doc_test_compile");
+        assert_eq!(diagnostic["primary"]["path"], "handbook/example.md");
+        let message = diagnostic["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(&format!("Example \"good\": {manifest}:"))
+                && message.contains("schema-version"),
+            "{message}"
+        );
+        assert!(!message.contains("helper.qli"), "{message}");
+        fs::remove_file(path).unwrap();
     }
 }
 
@@ -481,4 +642,42 @@ fn executes_named_documentation_entries_and_compares_real_distributions() {
     assert_eq!(response["diagnostics"][0]["id"], "doc_test_mismatch");
     assert_eq!(response["result"]["examples"][0]["verification"], "passed");
     assert_eq!(response["result"]["examples"][0]["execution"], "passed");
+    assert_eq!(
+        response["diagnostics"][0]["message"],
+        "Example \"local\": Expected bits \"1\". Observed \"0\" with probability 1."
+    );
+    let coin = example(
+        "coin",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { measure_z(h(init0())) }",
+    );
+    let pair = bell.replace("\"id\":\"bell\"", "\"id\":\"pair\"").replace(
+        "\"probabilities\":{\"00\":0.5,\"11\":0.5}",
+        "\"bits\":\"0\"",
+    );
+    fs::write(path.join("handbook/Guide.md"), format!("{coin}{pair}")).unwrap();
+    let (output, response) = document_test(path, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{response}");
+    let diagnostics = response["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 2, "{response}");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("\"0\" with probability 0.5, \"1\" with probability 0.5"),
+        "{message}"
+    );
+    assert!(
+        diagnostics[0]["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("probabilities")
+    );
+    let message = diagnostics[1]["message"].as_str().unwrap();
+    assert!(
+        message.contains("Expected 1 bit") && message.contains("returned 2"),
+        "{message}"
+    );
+    let observed = response["result"]["examples"][0]["observed"]["0"]
+        .as_f64()
+        .unwrap();
+    assert!((observed - 0.5).abs() < 1e-9);
 }

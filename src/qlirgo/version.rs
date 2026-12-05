@@ -129,13 +129,7 @@ fn install(
     use crate::publication::{self, FileInstallError};
 
     let held = directory.held_file()?;
-    flock(&held, FlockOperation::NonBlockingLockExclusive).map_err(|error| {
-        super::error(
-            "manifest_write_lock",
-            "qlirgo",
-            format!("Cannot acquire the qrate directory lock: {error}"),
-        )
-    })?;
+    flock(&held, FlockOperation::NonBlockingLockExclusive).map_err(lock_error)?;
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     // Opening for write checks access without changing the captured file.
     let writable = openat(
@@ -157,6 +151,13 @@ fn install(
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile || identity != original.1 {
         return Err(changed());
     }
+    if stat.st_uid != rustix::process::geteuid().as_raw() {
+        return Err(error(
+            "project_write",
+            "qlirgo",
+            format!("Manifest {name:?} must be owned by the effective user for set-version."),
+        ));
+    }
     let mode = stat.st_mode & 0o777;
     if mode & 0o222 == 0 || stat.st_nlink != 1 {
         return Err(error(
@@ -172,6 +173,8 @@ fn install(
         if &directory.read_manifests()? != conventional_manifests
             || &directory.read_regular_with_identity(OsStr::new(name))? != original
             || current.st_mode != stat.st_mode
+            || current.st_uid != stat.st_uid
+            || current.st_gid != stat.st_gid
             || current.st_nlink != 1
         {
             return Err(changed());
@@ -184,6 +187,20 @@ fn install(
             error("project_write", "qlirgo", failure.to_string())
         }
     })
+}
+
+#[cfg(unix)]
+fn lock_error(failure: rustix::io::Errno) -> Diagnostic {
+    use rustix::io::Errno;
+
+    let message = match failure {
+        Errno::WOULDBLOCK => "Another set-version holds the qrate directory lock.".into(),
+        Errno::BADF | Errno::NOLCK | Errno::NOTSUP | Errno::NOSYS | Errno::INVAL => format!(
+            "This filesystem does not provide the exclusive directory lock required by set-version ({failure})."
+        ),
+        _ => format!("Cannot acquire the qrate directory lock: {failure}."),
+    };
+    error("manifest_write_lock", "qlirgo", message)
 }
 
 #[cfg(not(unix))]

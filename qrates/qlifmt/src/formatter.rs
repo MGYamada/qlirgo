@@ -302,14 +302,19 @@ fn expression_block_end(items: &[SpannedPiece<'_>], start: usize) -> Option<usiz
     None
 }
 
-fn flat_width(items: &[SpannedPiece<'_>]) -> usize {
+fn flat_width(
+    items: &[SpannedPiece<'_>],
+    range: std::ops::Range<usize>,
+    spacing: &impl Fn(usize, Option<&TokenKind>, &TokenKind) -> bool,
+) -> usize {
     let mut previous = None;
     let mut width = 0;
-    for item in items {
-        let Piece::Token(kind, text) = &item.piece else {
+    for index in range {
+        let Piece::Token(kind, text) = &items[index].piece else {
             return usize::MAX / 2;
         };
-        width += text.chars().count() + usize::from(standard_space(previous, kind));
+        width += text.chars().count()
+            + usize::from(previous.is_some() && spacing(index, previous, kind));
         previous = Some(kind);
     }
     width
@@ -380,6 +385,7 @@ fn mark_argument_layout(
     module: &Module,
     settings: Settings,
     layout: &mut [Layout],
+    spacing: &impl Fn(usize, Option<&TokenKind>, &TokenKind) -> bool,
 ) {
     use TokenKind::*;
     let parameters: std::collections::BTreeSet<_> = module
@@ -449,18 +455,12 @@ fn mark_argument_layout(
         let requires = brace.and_then(|brace| {
             (end..brace).find(|&index| matches!(items[index].piece, Piece::Token(Requires, _)))
         });
-        let width = flat_width(&items[arrow..end]);
+        let width = flat_width(items, arrow..end, spacing);
         layout[arrow].return_width = width + 2 * usize::from(brace.is_some() && requires.is_none());
         if let Some(brace) = brace {
             layout[brace].signature_brace = true;
             if let Some(requires) = requires {
-                // Predicate angle comparisons require spaces on both sides.
-                let angle_space = items[requires..brace]
-                    .iter()
-                    .filter(|item| matches!(item.piece, Piece::Token(LAngle | RAngle, _)))
-                    .count();
-                layout[requires].requires_width =
-                    flat_width(&items[requires..=brace]) + 2 * angle_space;
+                layout[requires].requires_width = flat_width(items, requires..brace + 1, spacing);
                 for mark in &mut layout[requires..brace] {
                     mark.requirement = true;
                 }
@@ -477,7 +477,7 @@ fn mark_argument_layout(
                 if let Some(end) =
                     expression_block_end(items, brace).filter(|&end| end == declaration_end)
                 {
-                    let width = flat_width(&items[brace..end]);
+                    let width = flat_width(items, brace..end, spacing);
                     if width <= settings.single_line_fn_max_width {
                         layout[brace].inline_end = end;
                         layout[brace].inline_width = width;
@@ -547,10 +547,15 @@ enum Delimiter {
     Brace { list: bool },
 }
 
-fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settings) -> Vec<Layout> {
+fn standard_layout(
+    items: &[SpannedPiece<'_>],
+    module: &Module,
+    settings: Settings,
+    spacing: &impl Fn(usize, Option<&TokenKind>, &TokenKind) -> bool,
+) -> Vec<Layout> {
     use TokenKind::*;
     let mut layout = vec![Layout::default(); items.len()];
-    mark_argument_layout(items, module, settings, &mut layout);
+    mark_argument_layout(items, module, settings, &mut layout, spacing);
     if settings.use_small_heuristics && settings.chain_width > 0 {
         mark_chain_layout(items, settings.chain_width, &mut layout);
     }
@@ -579,7 +584,7 @@ fn standard_layout(items: &[SpannedPiece<'_>], module: &Module, settings: Settin
         for (start, item) in items.iter().enumerate() {
             if matches!(item.piece, Piece::Token(If, _)) {
                 if let Some(end) = short_if_end(items, start) {
-                    let width = flat_width(&items[start..end]);
+                    let width = flat_width(items, start..end, spacing);
                     if width <= settings.single_line_if_else_max_width {
                         layout[start].inline_end = end;
                         layout[start].inline_width = width;
@@ -707,13 +712,11 @@ fn format_source(
     let mut closure_parameters = false;
     let mut wrapped_requires = false;
     let mut previous = None;
+    let mut previous_comparison = false;
     let source_pieces = &source.items;
     let comparisons = angle_comparisons(source_pieces);
-    let mut previous_comparison = false;
-    let layout = (settings.style == FormatStyle::Standard)
-        .then(|| standard_layout(source_pieces, module, settings));
     let mut joined_bars = vec![false; source_pieces.len()];
-    if layout.is_some() {
+    if settings.style == FormatStyle::Standard {
         let mut opening = true;
         for (index, piece) in source_pieces.iter().enumerate() {
             if matches!(piece.piece, Piece::Token(TokenKind::Pipe, _)) {
@@ -724,14 +727,15 @@ fn format_source(
             }
         }
     }
-    let spacing =
-        |index: usize, previous: Option<&TokenKind>, kind: &TokenKind, beside_angle_comparison| {
-            beside_angle_comparison
-                || match settings.style {
-                    FormatStyle::Legacy => space_before(previous, kind),
-                    FormatStyle::Standard => !joined_bars[index] && standard_space(previous, kind),
-                }
-        };
+    let spacing = |index: usize, previous: Option<&TokenKind>, kind: &TokenKind| {
+        (comparisons[index] || index > 0 && comparisons[index - 1])
+            || match settings.style {
+                FormatStyle::Legacy => space_before(previous, kind),
+                FormatStyle::Standard => !joined_bars[index] && standard_space(previous, kind),
+            }
+    };
+    let layout = (settings.style == FormatStyle::Standard)
+        .then(|| standard_layout(source_pieces, module, settings, &spacing));
     // Include adjacent punctuation in the width of each breakable token group.
     let mut widths = vec![0usize; source_pieces.len()];
     for index in (0..source_pieces.len()).rev() {
@@ -742,15 +746,12 @@ fn format_source(
                 ..
             }) = source_pieces.get(index + 1)
             {
-                if !spacing(
-                    index + 1,
-                    Some(kind),
-                    next,
-                    comparisons[index] || comparisons[index + 1],
-                ) && !matches!(
-                    kind,
-                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semicolon
-                ) && *next != TokenKind::RBrace
+                if !spacing(index + 1, Some(kind), next)
+                    && !matches!(
+                        kind,
+                        TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semicolon
+                    )
+                    && *next != TokenKind::RBrace
                 {
                     widths[index] += widths[index + 1];
                 }
@@ -758,6 +759,7 @@ fn format_source(
         }
     }
     let mut inline_end = 0;
+    let mut line_break_after_comment = false;
     for (index, piece) in source_pieces.iter().enumerate() {
         let mark = layout
             .as_ref()
@@ -797,6 +799,8 @@ fn format_source(
                     && !comment.contains('\n')
                     && source_pieces.get(index + 1).is_some_and(|next| {
                         !source.text[piece.span().end..next.start].contains('\n')
+                            && (!line_break_after_comment
+                                || matches!(next.piece, Piece::Comment(_)))
                     });
                 if !inline_left {
                     writer.newline();
@@ -880,7 +884,7 @@ fn format_source(
                 } else if mark.compact {
                     compact_space(previous, kind)
                 } else {
-                    spacing(index, previous, kind, previous_comparison || comparison)
+                    previous_comparison || spacing(index, previous, kind)
                 };
                 let breakable = space || matches!(previous, Some(LParen | LBracket));
                 let wrap = multiline
@@ -939,6 +943,7 @@ fn format_source(
                         && !source.text[piece.span().end..next.start].contains('\n')
                 });
                 let block = *kind == LBrace && multiline && !mark.record_inline;
+                line_break_after_comment = block || *kind == Semicolon;
                 if block {
                     blocks += 1;
                     block_delimiters.push(delimiters);
