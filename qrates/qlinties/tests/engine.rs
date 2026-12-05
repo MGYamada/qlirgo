@@ -88,6 +88,111 @@ fn warnings(report: &Report) -> &[Diagnostic] {
 }
 
 #[test]
+fn expanded_catalog_lints_bind_exact_spans_and_ignore_nearby_controls() {
+    let bits = r#"
+struct Pair { first: Bit, second: Bit }
+fn factor(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) xor (c and a) }
+classical fn basis_factor(a: Bit, b: Bit, c: Bit) -> Bit { (b and a) xor (a and c) }
+fn disjoint(a: Bit, b: Bit, c: Bit, d: Bit) -> Bit { (a and b) xor (c and d) }
+fn identical(a: Bit, b: Bit) -> Bit { (a and b) xor (b and a) }
+fn absorb_and(a: Bit, b: Bit) -> Bit { a and (b xor a) }
+classical fn absorb_xor(a: Bit, b: Bit) -> Bit { (b and a) xor a }
+fn contradiction(a: Bit, b: Bit) -> Bit { a and (b and not a) }
+classical fn basis_contradiction(a: Bit, b: Bit) -> Bit { (not a and b) and a }
+fn distinct_operand(a: Bit, b: Bit, c: Bit) -> Bit { a and (not c and b) }
+classical fn flip(b: Bit) -> Bit { not b }
+fn computed(a: Bit, b: Bit) -> Bit { flip(a) and (a xor b) }
+classical fn both_negated(a: Bit, b: Bit) -> Bit { (not a) xor (not b) }
+fn both_calls_negated(a: Bit, b: Bit) -> Bit { (not flip(a)) xor (not flip(b)) }
+fn just_one_negated(a: Bit, b: Bit) -> Bit { a xor not b }
+fn toggle(a: Bit, b: Bit) -> Bit { if a { not b } else { b } }
+fn inverse_toggle(a: Bit, b: Bit) -> Bit { if a { b } else { not b } }
+fn fixed_one(a: Bit) -> Bit { if a { a } else { not a } }
+fn fixed_zero(a: Bit) -> Bit { if a { not a } else { a } }
+fn block_result(a: Bit, b: Bit) -> Bit { if a { let answer=not b; answer } else { b } }
+fn field(a: Bit, b: Bit) -> Bit { Pair { first: a, second: b }.first }
+classical fn basis_field(a: Bit, b: Bit) -> Bit { Pair { first: a, second: b }.second }
+fn record_with_call(a: Bit, b: Bit) -> Bit { Pair { first: a, second: flip(b) }.first }
+fn stored_record(r: Pair) -> Bit { r.first }
+"#;
+    let statics = r#"
+static fn nested() -> Nat { (2 + 3) * 4 }
+static fn simple_literal() -> Nat { 2 + 3 }
+static fn twice[const n: Nat]() -> Nat { n + n }
+static fn different[const a: Nat, const b: Nat]() -> Nat { a + b }
+static fn unused_argument[const input_size: Nat]() -> Nat { 2 }
+static fn deliberate[const _size: Nat]() -> Nat { 2 }
+unitary fn type_uses_parameter[const n: Nat](q: Q<Bits<n>>) -> Q<Bits<n>> { q }
+unitary fn requirement_uses_parameter[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> requires Applicable(U) { q }
+fn affine[const n: Nat](b: Bit) -> Bit { if static n + 1 < 2 + n { b } else { not b } }
+fn incomparable[const n: Nat, const m: Nat](b: Bit) -> Bit { if static n + 1 < m + 2 { b } else { not b } }
+fn bound[const n: Nat](b: Bit) -> Bit { if static n <= 4294967295 { b } else { not b } }
+fn reverse_bound[const n: Nat](b: Bit) -> Bit { if static 4294967295 < n { b } else { not b } }
+fn exact_bound[const n: Nat](b: Bit) -> Bit { if static n == 4294967295 { b } else { not b } }
+fn static_same[const n: Nat](b: Bit) -> Bit { if static n == 0 { b } else { b } }
+fn single_iteration(b: Bit) -> Bit { for static _i in 2..3 carry next = b {yield not next;} }
+unitary fn single_quantum(q: Q<Bit>) -> Q<Bit> { qfor static _i in 1..2 carry next = q {yield h(next);} }
+fn unchanged(b: Bit) -> Bit { for static _j in 0..1 carry next = b {yield next;} }
+fn symbolic[const n: Nat](b: Bit) -> Bit { for static _i in 0..n carry next = b {yield not next;} }
+fn index_unused(b: Bit) -> Bit { for static iteration in 0..2 carry next = b {yield not next;} }
+fn index_used(b: Bit) -> Bit { for static i in 0..2 carry next = b {yield if static i == 0 { not next } else { next };} }
+fn local_used[const n: Nat](b: Bit) -> Bit { static let dimension = n; if static dimension == 0 { b } else { not b } }
+fn local_unused[const n: Nat](b: Bit) -> Bit { static let dead_size = n; b }
+fn local_deliberate(b: Bit) -> Bit { static let _size = 3; b }
+"#;
+    let expected = [
+        ("bit_factor_common_operand", "(a and b) xor (c and a)"),
+        ("bit_factor_common_operand", "(b and a) xor (a and c)"),
+        ("bit_mixed_absorption", "a and (b xor a)"),
+        ("bit_mixed_absorption", "(b and a) xor a"),
+        ("bit_nested_complement", "a and (b and not a)"),
+        ("bit_nested_complement", "(not a and b) and a"),
+        ("bit_xor_negated_operands", "(not a) xor (not b)"),
+        ("bit_xor_negated_operands", "(not flip(a)) xor (not flip(b))"),
+        ("if_bit_xor", "if a { not b } else { b }"),
+        ("if_bit_xor", "if a { b } else { not b }"),
+        ("if_fixed_bit_result", "if a { a } else { not a }"),
+        ("if_fixed_bit_result", "if a { not a } else { a }"),
+        ("immediate_record_projection", "Pair { first: a, second: b }.first"),
+        ("immediate_record_projection", "Pair { first: a, second: b }.second"),
+        ("nested_literal_static_arithmetic", "(2 + 3) * 4"),
+        ("single_iteration_static_fold", "2..3"),
+        ("single_iteration_static_fold", "1..2"),
+        ("static_affine_comparison", "n + 1 < 2 + n"),
+        ("static_if_same_result", "if static n == 0 { b } else { b }"),
+        ("static_nat_upper_bound_comparison", "n <= 4294967295"),
+        ("static_nat_upper_bound_comparison", "4294967295 < n"),
+        ("static_repeated_addend", "n + n"),
+        ("unused_static_fold_index", "iteration"),
+        ("unused_static_local", "dead_size"),
+        ("unused_static_parameter", "input_size"),
+    ];
+    let files = [("bits.qli", bits), ("statics.qli", statics)];
+    assert!(warnings(&lint(&files, false)).is_empty());
+    let ids: std::collections::BTreeSet<_> = expected.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids.len(), 16);
+    let settings = ids.iter().map(|id| serde_json::json!({
+        "kind": "rule", "id": id, "level": "warn",
+    })).collect::<Vec<_>>();
+    let config = serde_json::json!({"version": 1, "settings": settings});
+    let report = lint_with_policy(&files, &config.to_string());
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    assert_eq!(report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed");
+    let mut actual = report.envelope.diagnostics.iter().map(|diagnostic| {
+        assert_eq!(diagnostic.severity, "warning");
+        assert_eq!(diagnostic.category, "lint");
+        assert!(diagnostic.suggestion.is_some());
+        let location = diagnostic.primary.as_ref().unwrap();
+        let (_, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
+        (diagnostic.id.as_str(), &source[location.start..location.end])
+    }).collect::<Vec<_>>();
+    let mut expected = expected;
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn opt_in_complexity_rules_cover_bit_complements_empty_folds_and_literal_zero_powers() {
     let source = r#"
 unitary fn apply[const U:Op<Bit>](q:Q<Bit>)->Q<Bit> requires Applicable(U){U(q)}
@@ -1189,7 +1294,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 10);
+    assert_eq!(result["catalog_version"], 11);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1211,17 +1316,24 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "absolute_paths",
             "bit_annihilator",
             "bit_complement",
+            "bit_factor_common_operand",
             "bit_identity",
+            "bit_mixed_absorption",
+            "bit_nested_complement",
+            "bit_xor_negated_operands",
             "bit_xor_one",
             "coherent_same_arms",
             "double_inverse",
             "double_negation",
             "empty_static_fold",
             "eq_op",
+            "if_bit_xor",
+            "if_fixed_bit_result",
             "if_known_bit_branch",
             "if_not_else",
             "if_repeated_condition",
             "if_same_then_else",
+            "immediate_record_projection",
             "let_and_return",
             "let_underscore_untyped",
             "let_unit_value",
@@ -1233,19 +1345,28 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "match_same_arms",
             "needless_bool",
             "nested_bit_repetition",
+            "nested_literal_static_arithmetic",
             "redundant_locals",
             "redundant_repeat_one",
             "redundant_repeat_zero",
             "redundant_static_arithmetic",
             "redundant_static_comparison",
             "single_arm_match",
+            "single_iteration_static_fold",
+            "static_affine_comparison",
+            "static_if_same_result",
             "static_multiply_zero",
+            "static_nat_upper_bound_comparison",
             "static_nat_zero_comparison",
+            "static_repeated_addend",
             "static_self_subtraction",
             "unchanged_static_fold_carry",
             "unit_arg",
             "unused_classical_parameter",
             "unused_import",
+            "unused_static_fold_index",
+            "unused_static_local",
+            "unused_static_parameter",
         ]
     );
     for rule in rules {
@@ -1312,7 +1433,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 10);
+        assert_eq!(result["catalog_version"], 11);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(result["explanation"], serde_json::json!({
             "id": rule.id,
