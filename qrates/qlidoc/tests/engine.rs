@@ -33,6 +33,76 @@ fn command_args(input: &Path, output: &Path) -> Vec<OsString> {
 }
 
 #[test]
+fn deployment_prepares_only_the_reported_html_bytes() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir(&input).unwrap();
+    fs::write(
+        input.join("api.qli"),
+        "pub classical fn yes() -> Bit { 1 }\n",
+    )
+    .unwrap();
+    let site = root.join("html");
+    let output = root.join("pages");
+    let report_path = root.join("generation.json");
+    let mut args = command_args(&input, &site);
+    args.push("--output-format=html".into());
+    let generation = run(&args);
+    assert_eq!(generation.exit_code, 0, "{:?}", generation.envelope);
+    fs::write(
+        &report_path,
+        serde_json::to_vec(&generation.envelope).unwrap(),
+    )
+    .unwrap();
+    let deploy = [
+        "--format=json".into(),
+        "deploy".into(),
+        site.as_os_str().to_owned(),
+        "--target=github-pages".into(),
+        "--report".into(),
+        report_path.into_os_string(),
+        "--output".into(),
+        output.as_os_str().to_owned(),
+    ];
+    let prepared = run(&deploy);
+    assert_eq!(prepared.exit_code, 0, "{:?}", prepared.envelope);
+    let result = prepared.envelope.result.unwrap();
+    assert_eq!(result["deployment_status"], "prepared");
+    assert_eq!(result["target"], "github-pages");
+    let files = generation.envelope.result.unwrap()["files"].clone();
+    for row in files.as_array().unwrap() {
+        let path = row["path"].as_str().unwrap();
+        assert_eq!(
+            fs::read(site.join(path)).unwrap(),
+            fs::read(output.join(path)).unwrap()
+        );
+    }
+    assert_eq!(run(&deploy).envelope.result.unwrap(), result);
+
+    let mut invalid = deploy.clone();
+    invalid[3] = "--target=other".into();
+    assert_eq!(run(&invalid).exit_code, 2);
+    let mut overlapping = deploy.clone();
+    overlapping[7] = site.join("pages").into_os_string();
+    assert_eq!(run(&overlapping).exit_code, 1);
+    assert!(!site.join("pages").exists());
+
+    fs::write(site.join("extra.html"), "unreported content").unwrap();
+    let failed = run(&deploy);
+    assert_eq!(failed.exit_code, 1);
+    assert_eq!(failed.envelope.diagnostics[0].id, "deploy_site");
+    fs::remove_file(site.join("extra.html")).unwrap();
+
+    let published_index = fs::read(output.join("index.html")).unwrap();
+    fs::write(site.join("index.html"), "wrong bytes").unwrap();
+    assert_eq!(run(&deploy).envelope.diagnostics[0].id, "deploy_site");
+    assert_eq!(
+        fs::read(output.join("index.html")).unwrap(),
+        published_index
+    );
+}
+
+#[test]
 fn default_markdown_matches_v026_bytes() {
     let (_temp, root) = canonical_temp();
     let input = root.join("src");
@@ -167,6 +237,8 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
     let evidence = fs::read_to_string(output.join("evidence.html")).unwrap();
     assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
     assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
+    assert!(evidence.contains("<dt>Lean toolchain</dt><dd>leanprover/lean4:v4.35.0</dd>"));
+    assert!(evidence.contains("<dt>Proof source commit</dt>"));
     let search = fs::read_to_string(output.join("search.html")).unwrap();
     assert!(search.contains(r#"<a href="modules/std/gate.html#decl-id"><code>std::prelude::id</code>"#));
     assert_eq!(run(&args).envelope, report.envelope);

@@ -34,8 +34,8 @@ use crate::snapshot::{Files, FrozenSources};
 
 mod patterns;
 
-const FORMAT: &str = "qlinties.result";
-const HELP: &str = "qlinties <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlinties --list-rules [--format=json]\nqlinties --explain ID [--format=json]\nqlinties --version [--format=json]\nqlinties --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const FORMAT: &str = "qlilint.result";
+const HELP: &str = "qlilint <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlilint --list-rules [--format=json]\nqlilint --explain ID [--format=json]\nqlilint --version [--format=json]\nqlilint --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
 
 struct Options {
     source_root: Option<PathBuf>,
@@ -172,13 +172,13 @@ pub fn run(args: &[OsString]) -> Report {
         return Report::ok(FORMAT, "help", json!({ "help": HELP }));
     }
     if options.version {
-        return match tool_info("qlinties", super::VERSION) {
+        return match tool_info("qlilint", super::VERSION) {
             Ok(tool) => Report::ok(FORMAT, "version", json!({ "tool": tool })),
             Err(diagnostic) => Report::fail(FORMAT, "version", diagnostic, 1),
         };
     }
     if options.list_rules {
-        return match tool_info("qlinties", super::VERSION) {
+        return match tool_info("qlilint", super::VERSION) {
             Ok(tool) => {
                 let mut catalog = rules::catalog();
                 catalog["tool"] = tool;
@@ -226,12 +226,12 @@ fn explain(id: &str) -> Report {
             Diagnostic::error(
                 "unknown_rule",
                 "usage",
-                format!("Unknown qlinties rule {id:?}. Use --list-rules to show rule IDs."),
+                format!("Unknown qlilint rule {id:?}. Use --list-rules to show rule IDs."),
             ),
             2,
         );
     };
-    match tool_info("qlinties", super::VERSION) {
+    match tool_info("qlilint", super::VERSION) {
         Ok(tool) => Report::ok(
             FORMAT,
             "explain",
@@ -259,7 +259,7 @@ fn analyze(
     configured: Option<&CapturedPolicy>,
     scope_reporting: ScopeReporting,
 ) -> Report {
-    let tool = match tool_info("qlinties", super::VERSION) {
+    let tool = match tool_info("qlilint", super::VERSION) {
         Ok(tool) => tool,
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
     };

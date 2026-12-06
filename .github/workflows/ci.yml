@@ -46,6 +46,40 @@ jobs:
               raise SystemExit("\n".join(errors))
           PY
 
+  lean:
+    name: Lean 4.35.0 / Mathlib 4.35.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: leanprover-community/mathlib4
+          ref: 56a005855ea17e0b0958f73ec801ae140b0a1679
+          persist-credentials: false
+      - name: Confirm the pinned Lean declaration
+        run: test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
+      - uses: leanprover/lean-action@50fcf42d2e460296f1a34b402e990d1b24f8b596
+        with:
+          auto-config: 'false'
+          build: 'false'
+          test: 'false'
+          lint: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Build and check an import from the pinned Mathlib source
+        shell: bash
+        run: |
+          actual_lean=$(lake env lean --version)
+          printf '%s\n' "$actual_lean"
+          [[ "$actual_lean" == 'Lean (version 4.35.0,'* ]]
+          lake build Mathlib.Data.Nat.Basic
+          cat > "$RUNNER_TEMP/MathlibSmoke.lean" <<'EOF'
+          import Mathlib.Data.Nat.Basic
+
+          example (m n : ℕ) : m + n = n + m := Nat.add_comm m n
+          EOF
+          lake env lean -DwarningAsError=true "$RUNNER_TEMP/MathlibSmoke.lean"
+
   rust:
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
@@ -54,11 +88,13 @@ jobs:
       fail-fast: false
       matrix:
         os: ["ubuntu-latest", "macos-latest"]
-        toolchain: ["1.85.0", "stable"]
+        toolchain: ["1.85.0", "1.99.1"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Prepare development toolchain
-        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy --component rustfmt
+        run: |
+          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy --component rustfmt
+          rustc +${{ matrix.toolchain }} -Vv
       - name: Prepare development dependencies
         run: cargo +${{ matrix.toolchain }} fetch --locked
       - name: Bind the actual registry dependency source
@@ -70,7 +106,7 @@ jobs:
       - name: Prepare the linked Qleisli kernel
         uses: ./.github/actions/beta-kernel
       - name: Check formatting
-        if: matrix.toolchain == 'stable'
+        if: matrix.toolchain == '1.99.1'
         run: cargo +${{ matrix.toolchain }} fmt --all --check
       - name: Test Cargo-free installation boundaries
         run: |
@@ -106,7 +142,7 @@ jobs:
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/archive-dependencies.json" --manifest-path="$release_source_dir/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_release.py" --source-root="$release_source_dir" --bin-dir="$release_source_dir/target/release" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Test stdlib documentation search in Chromium
-        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         shell: bash
         run: |
           browser_test_dir="$RUNNER_TEMP/qlidoc-browser"
@@ -145,20 +181,20 @@ jobs:
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/package-dependencies.json" --manifest-path="$package_extract_dir/qlirgo-$release_version/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_package.py" --source-root="$release_source_dir" --crate="$release_source_dir/target/package/qlirgo-$release_version.crate" --bin-dir="$package_install_dir/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Compare the fixed Clippy and qlirgo lint baselines
-        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         shell: bash
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component clippy
           clippy_bin_dir=$(dirname "$(rustup which --toolchain 1.100.1 rustc)")
-          clippy_source_dir="$RUNNER_TEMP/qlinties-clippy-source"
-          comparison_dir="$RUNNER_TEMP/qlinties-comparison"
+          clippy_source_dir="$RUNNER_TEMP/qlilint-clippy-source"
+          comparison_dir="$RUNNER_TEMP/qlilint-comparison"
           mkdir "$clippy_source_dir" "$comparison_dir"
           rust_commit=20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
           for source_file in clippy_lints/src/declared_lints.rs clippy_lints/src/deprecated_lints.rs clippy_config/src/conf.rs; do
             curl --fail --silent --show-error --location --output "$clippy_source_dir/${source_file##*/}" \
               "https://raw.githubusercontent.com/rust-lang/rust/$rust_commit/src/tools/clippy/$source_file"
           done
-          python3 -B scripts/qlinties_clippy_baseline.py --bin-dir "$clippy_bin_dir" \
+          python3 -B scripts/qlilint_clippy_baseline.py --bin-dir "$clippy_bin_dir" \
             --source-dir "$clippy_source_dir" --evidence "$comparison_dir/clippy-inventory-evidence.json"
           python3 -B scripts/verify_clippy_compatibility.py --clippy-bin-dir "$clippy_bin_dir" \
             --source-dir "$clippy_source_dir" --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" \
@@ -169,16 +205,16 @@ jobs:
           baseline_dir="$RUNNER_TEMP/qlirgo-0.2.2"
           mkdir "$baseline_dir"
           git archive --format=tar "$baseline_commit" | tar -x -C "$baseline_dir"
-          cargo +stable fetch --locked --manifest-path="$baseline_dir/Cargo.toml"
-          cargo +stable build --release --frozen --bins --manifest-path="$baseline_dir/Cargo.toml"
-          python3 -B scripts/compare_qlinties.py --baseline-version=0.2.2 --baseline-bin-dir "$baseline_dir/target/release" \
+          cargo +1.99.1 fetch --locked --manifest-path="$baseline_dir/Cargo.toml"
+          cargo +1.99.1 build --release --frozen --bins --manifest-path="$baseline_dir/Cargo.toml"
+          python3 -B scripts/compare_qlilint.py --baseline-version=0.2.2 --baseline-bin-dir "$baseline_dir/target/release" \
             --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/lint-comparison.json"
       - name: Retain lint comparisons
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: qlinties-comparison
-          path: ${{ runner.temp }}/qlinties-comparison/*.json
+          name: qlilint-comparison
+          path: ${{ runner.temp }}/qlilint-comparison/*.json
           if-no-files-found: ignore
       - name: Retain actual dependency associations and native preparation
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

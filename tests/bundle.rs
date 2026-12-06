@@ -7,11 +7,11 @@ use serde_json::{Value, json};
 
 const TOOLS: [(&str, &str); 4] = [
     ("qlirgo", env!("CARGO_BIN_EXE_qlirgo")),
-    ("qlinties", env!("CARGO_BIN_EXE_qlinties")),
+    ("qlilint", env!("CARGO_BIN_EXE_qlilint")),
     ("qlifmt", env!("CARGO_BIN_EXE_qlifmt")),
     ("qlidoc", env!("CARGO_BIN_EXE_qlidoc")),
 ];
-const QRATES: [&str; 3] = ["qlinties", "qlifmt", "qlidoc"];
+const QRATES: [&str; 3] = ["qlilint", "qlifmt", "qlidoc"];
 const QRATE_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION_MAJOR"),
     ".",
@@ -246,7 +246,7 @@ fn bundled_operations_never_start_cargo_or_rustdoc() {
                 .display()
         );
         for (binary, args) in [
-            (env!("CARGO_BIN_EXE_qlinties"), vec![source]),
+            (env!("CARGO_BIN_EXE_qlilint"), vec![source]),
             (env!("CARGO_BIN_EXE_qlifmt"), vec![source, "--check"]),
             (env!("CARGO_BIN_EXE_qlidoc"), vec![source, &destination]),
         ] {

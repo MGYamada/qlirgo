@@ -72,7 +72,7 @@ pub(super) enum Request {
         input: SourceSelection,
         executable: Option<PathBuf>,
         lint_config: Option<PathBuf>,
-        scope_reporting: crate::qlinties_engine::policy::ScopeReporting,
+        scope_reporting: crate::qlilint_engine::policy::ScopeReporting,
         deny_warnings: bool,
     },
     Format {

@@ -11,11 +11,47 @@ import tomllib
 
 EXPECTED = "0.3.0"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+LEAN_031 = "leanprover/lean4:v4.35.0"
+MATHLIB_031 = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+MATHLIB_URL = "https://github.com/leanprover-community/mathlib4"
 
 
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def verify_lean_sources(source, version):
+    """Validate the native package and the proof workspace pins for the release pair."""
+    lean = {"0.3.0": "leanprover/lean4:v4.30.0", "0.3.1": LEAN_031}[version]
+    native = source / "lean-kernel"
+    native_config = tomllib.loads((native / "lakefile.toml").read_text(encoding="utf-8"))
+    native_lock = json.loads((native / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_object)
+    require((native / "lean-toolchain").read_text(encoding="utf-8").strip() == lean
+            and native_config.get("version") == version and not native_config.get("require")
+            and native_lock.get("packages") == [],
+            f"Expected matching pinned Mathlib-free native sources for Qleisli {version} and {lean}")
+    if version == "0.3.0":
+        return
+
+    for name in ("lean", "qptl"):
+        workspace = source / name
+        require((workspace / "lean-toolchain").read_text(encoding="utf-8").strip() == lean,
+                f"{name} must pin {lean}")
+        config = tomllib.loads((workspace / "lakefile.toml").read_text(encoding="utf-8"))
+        lock = json.loads((workspace / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_object)
+        declared = [item for item in config.get("require", []) if item.get("name") == "mathlib"]
+        locked = [item for item in lock["packages"] if item.get("name") == "mathlib"]
+        require(len(declared) == len(locked) == 1
+                and (set(declared[0]) == {"name", "scope", "rev"} and declared[0]["scope"] == "leanprover-community"
+                     or set(declared[0]) == {"name", "git", "rev"} and declared[0]["git"] == MATHLIB_URL)
+                and declared[0].get("rev") in ("v4.35.0", MATHLIB_031)
+                and locked[0].get("inputRev") == declared[0]["rev"]
+                and locked[0].get("type") == "git"
+                and locked[0].get("url") == MATHLIB_URL
+                and locked[0].get("subDir") is None and locked[0].get("inherited") is False
+                and locked[0].get("rev") == MATHLIB_031,
+                f"{name} must declare and lock Mathlib v4.35.0 at {MATHLIB_031}")
 
 
 def dependency_root(metadata, manifest_path, required_source=None):
@@ -69,11 +105,7 @@ def dependency_root(metadata, manifest_path, required_source=None):
                   "tests/fixtures/verification_v022/finite/t.v2.qirf", "LICENSE", "NOTICE"):
         path = source / label
         require(path.is_file() and not path.is_symlink(), "Dependency lacks native preparation source: " + label)
-    toolchain = (source / "lean-kernel/lean-toolchain").read_text().strip()
-    lake = tomllib.loads((source / "lean-kernel/lakefile.toml").read_text())
-    lock = json.loads((source / "lean-kernel/lake-manifest.json").read_bytes())
-    require(toolchain == "leanprover/lean4:v4.30.0" and lake.get("version") == EXPECTED and
-            not lake.get("require") and lock.get("packages") == [], "Expected matching pinned Mathlib-free native sources")
+    verify_lean_sources(source, EXPECTED)
     return source
 
 
@@ -190,14 +222,26 @@ def unique_object(pairs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--metadata", type=Path, required=True)
-    parser.add_argument("--manifest-path", type=Path, required=True)
+    parser.add_argument("--metadata", type=Path)
+    parser.add_argument("--manifest-path", type=Path)
+    parser.add_argument("--v031-lean-source", type=Path,
+                        help="Validate the Lean and Mathlib pins of an explicit Qleisli 0.3.1 candidate source")
     parser.add_argument("--require-source-root", type=Path)
     parser.add_argument("--same-package-source-root", type=Path,
                         help="Explicit registry source to compare with a complete vendored copy")
     parser.add_argument("--same-package-manifest-path", type=Path,
                         help="Explicit manifest/lock pair for the compared registry source")
     args = parser.parse_args()
+    metadata_options = (args.metadata, args.manifest_path, args.require_source_root,
+                        args.same_package_source_root, args.same_package_manifest_path)
+    if args.v031_lean_source is not None:
+        if any(option is not None for option in metadata_options):
+            parser.error("--v031-lean-source is a separate check from Cargo metadata validation")
+        verify_lean_sources(args.v031_lean_source.resolve(strict=True), "0.3.1")
+        print("Qleisli 0.3.1 Lean and Mathlib source pins match.")
+        return
+    if args.metadata is None or args.manifest_path is None:
+        parser.error("Cargo metadata validation requires --metadata and --manifest-path")
     metadata = json.loads(args.metadata.read_bytes(), object_pairs_hook=unique_object)
     require((args.same_package_source_root is None) == (args.same_package_manifest_path is None),
             "Supply both explicit same-package inputs")

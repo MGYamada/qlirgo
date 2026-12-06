@@ -2,10 +2,10 @@
 
 Status: development contract for the authorized exact Qleisli `=0.3.0-beta` migration, derived from [Qleisli issue 53](https://github.com/MGYamada/Qleisli/issues/53) and the [linked migration contract](linked-qleisli-030.md). Manifest schema remains 2. Parent `qlirgo.result` and `qlirgo.build-record` become version 2; child result schemas remain 1. The merged implementation is the basis for qlirgo 0.2.0-beta. The [release checklist](releasing.md) tracks the checks required for each candidate. Published 0.1.9 from `0722fa78fe16dcf504b260103fe00f0d24d0cf88` (2026-10-10 UTC) remains immutable with Qleisli 0.2.1 and its original schemas.
 
-The current naming/manifest transition is specified in [naming migration](naming-migration.md).
+The qargo-to-qlirgo transition is specified in [naming migration](naming-migration.md).
 The formal qlirgo 0.2.0 candidate uses the exact Qleisli 0.3.0 dependency. It passes the selected manifest names and bytes to the linked compiler. The published qlirgo 0.2.0-beta uses Qleisli 0.3.0-beta and staged its derived legacy manifest only for that compiler.
-New interfaces use qlirgo/qlinties and the four-command bundle. No current public
-package or native-release readiness is implied.
+For v0.3.1 preparation, the standard bundle uses [qlilint](releasing.md#linter-upgrade)
+as its linter. Published releases through 0.3.0 used `qlinties`.
 
 ## Historical published qargo 0.1.9 distribution contract
 
@@ -39,7 +39,7 @@ Under the prefix, `lib/qargo/releases/qargo-<version>-<target>/` holds an immuta
 ## Boundaries
 
 The adopted [qrate boundary policy](../QRATEBOUNDARY.md) treats every internal or
-external qrate as an independent environment. qlinties, qlifmt, and qlidoc are three
+external qrate as an independent environment. qlilint, qlifmt, and qlidoc are three
 ordinary qrates; their versions align with qlirgo for bundle convenience, without
 privileged semantics. Only std has the reserved bundled distribution identity,
 versioned alongside Qleisli; its bodies retain ordinary independent checking.
@@ -77,7 +77,7 @@ qleisliup may launch a complete qlirgo bundle through its offline proxies. Its r
 ```toml
 schema-version = 2
 [qrate]
-name = "qlinties"
+name = "qlilint"
 version = "0.1.9"
 edition = "2026"
 [source]
@@ -124,22 +124,22 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 - `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires write permission on the selected file and exactly one hard link. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
-- qlirgo lint [source-root] [--manifest-path=PATH] [--qlinties=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlinties executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
+- qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
-- qlinties <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
-- qlinties --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
-- qlinties --explain ID (also --explain=ID): explain an exact, case-sensitive qlinties rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
+- qlilint <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
+- qlilint --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
+- qlilint --explain ID (also --explain=ID): explain an exact, case-sensitive qlilint rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
 - qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
 - `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
-All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlinties=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
+All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
 
-For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlinties retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
+For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlilint retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
 
-The standalone `qlinties --no-inherited-manifests` option limits manifest
+The standalone `qlilint --no-inherited-manifests` option limits manifest
 discovery to the selected source root and its descendants. `qlirgo lint` uses
 this option for its child so the staging directory's ancestors cannot supply
 configuration that was absent from the captured source inputs.
@@ -275,9 +275,9 @@ with status 1. An invocation with no runnable examples succeeds and reports
 
 ## Result schemas
 
-Each envelope has exactly format, version, command, outcome, diagnostics and result. `qlirgo.result` uses version 2 for all commands, early errors, usage and version responses. `qlinties.result`, `qlifmt.result` and `qlidoc.result` retain version 1. Diagnostic and ToolIdentity shapes remain closed and unchanged. Diagnostics retain id/category/severity/primary/message/suggestion; locations retain path/start/end/line/column with original half-open UTF-8 spans and one-based Unicode scalar coordinates (CRLF counts once). Local paths remain relative and bundled source locations use `std://`. No lossy encoding or private stage path is permitted.
+Each envelope has exactly format, version, command, outcome, diagnostics and result. `qlirgo.result` uses version 2 for all commands, early errors, usage and version responses. `qlilint.result`, `qlifmt.result` and `qlidoc.result` retain version 1. Diagnostic and ToolIdentity shapes remain closed and unchanged. Diagnostics retain id/category/severity/primary/message/suggestion; locations retain path/start/end/line/column with original half-open UTF-8 spans and one-based Unicode scalar coordinates (CRLF counts once). Local paths remain relative and bundled source locations use `std://`. No lossy encoding or private stage path is permitted.
 
-Success has no error diagnostics. Failure has at least one error diagnostic except denied-warning failure, which retains the warning diagnostics. Formatting differences in --check mode produce formatting_required with severity error. Explanatory message and suggestion text are not stable identifiers. Lint results include source_count, source_id, a qleisli_check step, and tool information (engine/version, linked Qleisli version, profile). Compiler rejection retains that input/tool binding with qleisli_check.status=failed; input capture or usage failure may have a null result. Steps have status passed/not_run/unavailable/failed and a reason. For qlinties's `qleisli_check`, nonempty inputs allow exactly `passed` with `reason=null` or `failed` with `reason="compiler_error"`; empty inputs allow exactly `not_run` with `reason="no_sources"`. Other failure reasons, including null, are rejected by qlirgo transport validation. A denied-warning result still includes the actual analysis result. Qlirgo lint also records its orchestrator identity and execution steps, and includes input_id when a qrate was captured. Build-output failures retain the captured input and source-check outcome.
+Success has no error diagnostics. Failure has at least one error diagnostic except denied-warning failure, which retains the warning diagnostics. Formatting differences in --check mode produce formatting_required with severity error. Explanatory message and suggestion text are not stable identifiers. Lint results include source_count, source_id, a qleisli_check step, and tool information (engine/version, linked Qleisli version, profile). Compiler rejection retains that input/tool binding with qleisli_check.status=failed; input capture or usage failure may have a null result. Steps have status passed/not_run/unavailable/failed and a reason. For qlilint's `qleisli_check`, nonempty inputs allow exactly `passed` with `reason=null` or `failed` with `reason="compiler_error"`; empty inputs allow exactly `not_run` with `reason="no_sources"`. Other failure reasons, including null, are rejected by qlirgo transport validation. A denied-warning result still includes the actual analysis result. Qlirgo lint also records its orchestrator identity and execution steps, and includes input_id when a qrate was captured. Build-output failures retain the captured input and source-check outcome.
 
 After successful input/environment capture, check/build results retain
 `effective_std` and `source_configuration_id` even when checking fails or the
@@ -341,12 +341,12 @@ files; it does not claim those files exist at the attempted destination.
 
 ### Selecting and scoping rules
 
-`qlinties` and `qlirgo lint` accept one explicit `--lint-config=PATH` or
+`qlilint` and `qlirgo lint` accept one explicit `--lint-config=PATH` or
 `--lint-config PATH`. Relative paths are resolved from the invocation
 directory. The file must contain a UTF-8 JSON object, with objects for each
 setting and scope. The tools capture its bytes
 once for the invocation. Neither a qrate manifest nor discovery supplies a lint
-configuration. Source-free qlinties commands take no lint arguments.
+configuration. Source-free qlilint commands take no lint arguments.
 
 ```json
 {
@@ -393,7 +393,7 @@ allowance in that module looks like this.
 ```
 
 Run `qlirgo lint --lint-config lint.json --report-unmatched-scopes`, or pass
-the same options to `qlinties <source-root>`. The option requires an explicit
+the same options to `qlilint <source-root>`. The option requires an explicit
 policy. After successful checking, or a skipped check for an empty source
 set, the result includes `unmatched_scopes`. Each entry has `module` (the
 source-relative selector), `function` (a name or null), and `reason`
@@ -510,9 +510,9 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlinties --list-rules --format=json in a qlinties.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (12), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (12), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
-`qlinties --explain ID --format=json` returns a `qlinties.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
+`qlilint --explain ID --format=json` returns a `qlilint.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
 The idiom group covers local conventions, import hygiene, and stdlib idioms; complexity covers unnecessary syntax; resource covers advisory observations where ordinary values meet quantum ownership. A group never establishes Resource Safety. Promotion values are advisory (remains advisory, with no planned acceptance/theorem obligation), checker_candidate (may be retired when ordinary checking enforces the condition), and theorem_candidate (may be retired when a Qleisli theorem obligation covers it). Candidate status is a maintenance policy, not evidence or an acceptance condition. A future promotion must identify the covering checker diagnostic or theorem and its toolchain version in the catalog/release migration documentation before retiring a rule. This catalog has no such promotions yet.
 
@@ -628,7 +628,7 @@ The resource rules recognize specific checked calls and report advisory metadata
 
 ## Formatting and documentation
 
-The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlinties rule, rule identity or product/schema version is added.
+The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlilint rule, rule identity or product/schema version is added.
 
 ### Standard layout and preview modes
 
@@ -657,6 +657,8 @@ body brace stays with the preceding signature or continuation. A long
 indentation. The first predicate stays with the keyword, and subsequent
 predicates start on continuation lines. Individual types, predicates and
 arguments that exceed the width target may wrap at inner token boundaries.
+Fit decisions count the same token spelling and spaces used in the output,
+including spaces around static comparisons and the attached opening brace.
 A nested block uses one indentation level for its body, including inside a
 tuple or call. Trailing comments stay with their preceding code. Inline
 block comments between tokens stay on the same line.
@@ -831,6 +833,30 @@ declaration signatures, reexports, and attached doc comments.
 has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
 format leaves example execution and Qleisli verification unrun.
+
+### Prepare documentation for GitHub Pages
+
+`qlidoc deploy SITE --target=github-pages --report=PATH --output=PATH`
+accepts a site tree and the successful JSON report from an HTML-only
+`qlidoc` or `qlirgo doc` run. The recorded file paths and digests must
+match all regular site files. The artifact must include `index.html`,
+`search.html`, and the renderer's CSS and script, with other files limited
+to HTML. Capture rejects symlinks and special entries. Hidden paths are
+rejected because GitHub's Pages upload excludes them. Place the report
+and output outside the site. Deployment preparation writes the captured
+bytes atomically and reuses an identical output. It accepts
+`--format=json` and both forms of the path options.
+
+Success uses the version 1 `qlidoc.result` envelope with command
+`deploy`. Its result includes the target, `deployment_status="prepared"`,
+artifact path, site identity, regular file count, documentation input
+identity, generation report SHA-256, and running tool identity. The
+generation report describes output inventory and supplies no authentication
+claim. GitHub Actions uploads the prepared directory and deploys it in an
+explicit Pages job. See the
+[project workflow](../manual/src/documentation.md#publish-project-documentation).
+
+### HTML and Markdown reference
 
 Markdown remains the default for Qleisli source inputs. Select `--output-format=html` or
 `--output-format=both` using either equality or space-separated syntax. Each
@@ -1036,7 +1062,7 @@ function categories static/meaning/classical/inferred/isometry/unitary/observe,
 which grant no effect or inverse/control capability. It also records public
 nominal types as `enum` or `struct` and public imports as `reexport`.
 
-Build artifact directories contain the actual selected manifest filename(s) under snapshot/ and declared inputs (including .rs files), all three declared root directories even when empty, module-index.json (public declarations in local modules, sorted), and build-record.json. The record explicitly marks QLT as not_run with reason=backend_unavailable and qlidoc as not_run with reason=not_requested; qlirgo build does not generate documentation. Output uses relative paths, contains no timestamps, and is installed atomically without replacement from a complete sibling staging directory. Build and documentation use the same descriptor-anchored publication kernel in qlinties: ancestor traversal, staging creation/population/cleanup, existing-artifact validation, and no-replace installation use held directory descriptors and reject symlink redirection. Revalidate directory device/inode identities before installation and reuse. Explicit empty directories remain part of the exact artifact inventory. Atomic publication is supported on Linux, Android and Apple platforms; other platforms fail explicitly until a safe implementation is added. A repeated identical build validates and reuses identical artifacts; inconsistent or symlink outputs fail rather than overwriting unrelated data. Distinct host executables keep separate records for the same input ID, allowing engine rebuilds without erasing older provenance. Generated output cannot feed back into inputs. Different toolchains/operating systems have no promised Rust-binary byte equivalence.
+Build artifact directories contain the actual selected manifest filename(s) under snapshot/ and declared inputs (including .rs files), all three declared root directories even when empty, module-index.json (public declarations in local modules, sorted), and build-record.json. The record explicitly marks QLT as not_run with reason=backend_unavailable and qlidoc as not_run with reason=not_requested; qlirgo build does not generate documentation. Output uses relative paths, contains no timestamps, and is installed atomically without replacement from a complete sibling staging directory. Build and documentation use the same descriptor-anchored publication kernel in qlilint: ancestor traversal, staging creation/population/cleanup, existing-artifact validation, and no-replace installation use held directory descriptors and reject symlink redirection. Revalidate directory device/inode identities before installation and reuse. Explicit empty directories remain part of the exact artifact inventory. Atomic publication is supported on Linux, Android and Apple platforms; other platforms fail explicitly until a safe implementation is added. A repeated identical build validates and reuses identical artifacts; inconsistent or symlink outputs fail rather than overwriting unrelated data. Distinct host executables keep separate records for the same input ID, allowing engine rebuilds without erasing older provenance. Generated output cannot feed back into inputs. Different toolchains/operating systems have no promised Rust-binary byte equivalence.
 
 ## Development and validation
 

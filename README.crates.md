@@ -1,6 +1,6 @@
 # qlirgo
 
-**Qleisli and its tools (qlirgo, qlinties, qlifmt, qlidoc, qleisliup, and qleisliup-init) are independent projects and are not affiliated with, endorsed by, or sponsored by the Rust Project or the Rust Foundation.**
+**Qleisli and its tools (qlirgo, qlilint, qlifmt, qlidoc, qleisliup, and qleisliup-init) are independent projects and are not affiliated with, endorsed by, or sponsored by the Rust Project or the Rust Foundation.**
 
 **Rust and Cargo are trademarks of the Rust Foundation.**
 
@@ -8,7 +8,7 @@ Qlirgo manages local Qleisli packages (qrates). The four executables installed
 by this crate share a version.
 
 - `qlirgo` checks qrates and records checked inputs.
-- `qlinties` checks Qleisli sources and reports advisory lints.
+- `qlilint` checks Qleisli sources and reports advisory lints.
 - `qlifmt` formats Qleisli sources.
 - `qlidoc` generates Markdown and searchable HTML from Qleisli sources and can render a standalone `.md` file as HTML.
 
@@ -23,6 +23,8 @@ cargo install qlirgo --version '=0.3.0' --locked --bins --root "$HOME/.local/qli
 export PATH="$HOME/.local/qlirgo-0.3.0/bin:$PATH"
 qlirgo --version
 ```
+
+The 0.3.0 example installs `qlinties`. The name `qlilint` applies from 0.3.1.
 
 Qlirgo 0.3.0 links Qleisli 0.3.0 exactly. Nonempty `check`, `build`, and `lint`
 and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
@@ -82,7 +84,7 @@ qlirgo build
 qlirgo lint
 qlirgo fmt --check
 qlirgo doc
-qlinties --explain unused_import
+qlilint --explain unused_import
 ```
 
 `build` writes an input snapshot, public module index, and build record under
@@ -91,14 +93,14 @@ QLT execution is unavailable. All four executables support `--help` and
 `--format=json`.
 
 Select rule and group levels or add module and function exceptions with
-`qlirgo lint --lint-config=PATH` or `qlinties src --lint-config=PATH`.
+`qlirgo lint --lint-config=PATH` or `qlilint src --lint-config=PATH`.
 
 To try an opt-in rule, keep the matching checker selected and run this block
 from the example qrate directory.
 
 ```sh
-qlinties --list-rules
-qlinties --explain double_negation
+qlilint --list-rules
+qlilint --explain double_negation
 cat >src/bits.qli <<'EOF'
 fn negate_twice(b: Bit) -> Bit { not not b }
 EOF

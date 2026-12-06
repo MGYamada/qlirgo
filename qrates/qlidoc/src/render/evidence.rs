@@ -78,6 +78,7 @@ struct ProofPlan {
     anchor: String,
     module: String,
     theorem: String,
+    qleisli_commit: Option<String>,
     lean_toolchain: String,
     lean_commit: String,
     lake_manifest_sha256: String,
@@ -120,6 +121,7 @@ struct Observation {
 #[serde(deny_unknown_fields)]
 struct Proof {
     theorem: String,
+    qleisli_commit: Option<String>,
     proposition: String,
     parameters: Vec<String>,
     axioms: Vec<String>,
@@ -237,6 +239,7 @@ impl Evidence {
         let plan = &self.plan.proof;
         let proof = &record.proof;
         (proof.theorem == plan.theorem
+            && proof.qleisli_commit == plan.qleisli_commit
             && proof.replay == "module_with_pinned_imports"
             && proof.lean_commit == plan.lean_commit
             && proof.mathlib_revision == plan.mathlib_revision
@@ -313,19 +316,24 @@ impl Evidence {
         facts
     }
 
-    fn proof_facts<'a>(&'a self, proof: &'a Proof) -> [(&'a str, &'a str); 10] {
-        [
-            ("Lean toolchain", self.plan.proof.lean_toolchain.as_str()),
-            ("Lean commit", proof.lean_commit.as_str()),
-            ("mathlib revision", proof.mathlib_revision.as_str()),
-            ("Replay scope", "The theorem module with pinned imports"),
-            ("Lake manifest", proof.lake_manifest_sha256.as_str()),
-            ("Lean executable", proof.lean_sha256.as_str()),
-            ("Lake executable", proof.lake_sha256.as_str()),
-            ("Lean replay executable", proof.leanchecker_sha256.as_str()),
-            ("Replayed module", proof.compiled_module_sha256.as_str()),
-            ("Theorem inspection source", proof.driver_sha256.as_str()),
-        ]
+    fn proof_facts<'a>(&'a self, proof: &'a Proof) -> impl Iterator<Item = (&'a str, &'a str)> {
+        proof
+            .qleisli_commit
+            .as_deref()
+            .map(|commit| ("Proof source commit", commit))
+            .into_iter()
+            .chain([
+                ("Lean toolchain", self.plan.proof.lean_toolchain.as_str()),
+                ("Lean commit", proof.lean_commit.as_str()),
+                ("mathlib revision", proof.mathlib_revision.as_str()),
+                ("Replay scope", "The theorem module with pinned imports"),
+                ("Lake manifest", proof.lake_manifest_sha256.as_str()),
+                ("Lean executable", proof.lean_sha256.as_str()),
+                ("Lake executable", proof.lake_sha256.as_str()),
+                ("Lean replay executable", proof.leanchecker_sha256.as_str()),
+                ("Replayed module", proof.compiled_module_sha256.as_str()),
+                ("Theorem inspection source", proof.driver_sha256.as_str()),
+            ])
     }
 
     pub(super) fn html(&self, document: &Document<'_>) -> String {
@@ -566,6 +574,34 @@ mod tests {
         assert_eq!(
             evidence.statuses(example, evidence.example_result(id, example)),
             ("Passed", "Failed")
+        );
+    }
+
+    #[test]
+    fn a_different_proof_commit_does_not_invalidate_the_runtime_records() {
+        let (sources, std) = super::super::super::capture_stdlib().unwrap();
+        let current_id = digest_files("qleisli.source.v1", sources.files());
+        let plan = serde_json::from_slice(PLAN).unwrap();
+        let mut record: serde_json::Value = serde_json::from_slice(RECORD).unwrap();
+        record["proof"]["qleisli_commit"] = "unrelated-proof-checkout".into();
+        let evidence = Evidence {
+            state: record_state(
+                &plan,
+                &std,
+                &current_id,
+                &serde_json::to_vec(&record).unwrap(),
+            ),
+            plan,
+        };
+        assert_eq!(
+            evidence.proof_status(evidence.proof_result()),
+            "Mismatched record"
+        );
+        let id = "identity-measurement";
+        let example = &evidence.plan.examples[id];
+        assert_eq!(
+            evidence.statuses(example, evidence.example_result(id, example)),
+            ("Passed", "Matched")
         );
     }
 }

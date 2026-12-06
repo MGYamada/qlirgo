@@ -14,7 +14,7 @@ import tomllib
 
 from qleisli_dependency import EXPECTED, complete_qleisli_vendor, dependency_root
 
-QRATES = ("qlinties", "qlifmt", "qlidoc")
+QRATES = ("qlilint", "qlifmt", "qlidoc")
 ENGINE_PACKAGES = {name + "-engine" for name in QRATES}
 EXCLUDED = {"target", ".git", "__pycache__", ".DS_Store"}
 SCRIPTS = ("qleisli_dependency.py", "qrate_project.py", "verify_qrate.py", "capture_build.py")
@@ -120,7 +120,7 @@ def audit(root, components=QRATES, bundle=True):
     require((support / "mod.rs").is_file(), "Missing neutral tool support")
     for path in support.rglob("*.rs"):
         source = path.read_text()
-        require(not re.search(r"\b(?:qlirgo(?:_tools)?|qlinties_engine|qlifmt_engine|qlidoc_engine)\b(?:\s*::|\s+as)", source)
+        require(not re.search(r"\b(?:qlirgo(?:_tools)?|qlilint_engine|qlifmt_engine|qlidoc_engine)\b(?:\s*::|\s+as)", source)
                 and not re.search(r"(?:use\s+crate\b(?!::support::)|crate::(?!support::)|super::super)", source),
                 "Support depends on a product layer: " + str(path))
         includes(path, source, [support])
@@ -178,7 +178,7 @@ def audit(root, components=QRATES, bundle=True):
                 require((root / label).read_text() == aliases + f'include!("{inclusion}");\n',
                         "Bundle adapter must only alias and include canonical code: " + label)
         require((root / "tests/snapshot.rs").read_text()
-                == 'use qlirgo_tools::qlinties_engine;\ninclude!("../qrates/qlinties/tests/snapshot.rs");\n',
+                == 'use qlirgo_tools::qlilint_engine;\ninclude!("../qrates/qlilint/tests/snapshot.rs");\n',
                 "Snapshot adapter changed")
 
 

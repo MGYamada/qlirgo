@@ -42,7 +42,7 @@ independent. Rust 1.85 is the MSRV. Forbid unsafe code.
 Follow [qrate boundaries](QRATEBOUNDARY.md) and
 [qrate development](docs/qrate-development.md). Each qrate, internal or external,
 owns its environment, including any Rust development environment.
-`qlinties`, `qlifmt`, and `qlidoc` are ordinary qrates bundled for convenience.
+`qlilint`, `qlifmt`, and `qlidoc` are ordinary qrates bundled for convenience.
 Only `std` has the reserved bundled identity, with versions aligned to Qleisli
 and ordinary independent checking of its bodies.
 
@@ -50,7 +50,7 @@ and ordinary independent checking of its bodies.
   qrate. Keep `.qlt` files out of these qrates. Test engines with source strings
   and temporary directories, including empty qrate roots.
 - Keep neutral sources in `tool-support/` and lint policy and the checker
-  adapter in `qlinties`. Root adapters only wire canonical tool entry points.
+  adapter in `qlilint`. Root adapters only wire canonical tool entry points.
   Keep dependencies acyclic from qlirgo to tools and tools to neutral support.
 - Keep separate `rust/<tool>/` Cargo workspaces with their own lockfiles
   and toolchain declarations. Each engine must build, test, and run with

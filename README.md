@@ -1,11 +1,11 @@
 # qlirgo
 
-**Qleisli and its tools (qlirgo, qlinties, qlifmt, qlidoc, qleisliup, and qleisliup-init) are independent projects and are not affiliated with, endorsed by, or sponsored by the Rust Project or the Rust Foundation.**
+**Qleisli and its tools (qlirgo, qlilint, qlifmt, qlidoc, qleisliup, and qleisliup-init) are independent projects and are not affiliated with, endorsed by, or sponsored by the Rust Project or the Rust Foundation.**
 
 **Rust and Cargo are trademarks of the Rust Foundation.**
 
 Qlirgo manages local [Qleisli](https://github.com/MGYamada/Qleisli) packages
-(qrates). The bundle includes qlinties for linting, qlifmt for formatting, and
+(qrates). The bundle includes qlilint for linting, qlifmt for formatting, and
 qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
@@ -22,6 +22,9 @@ export PATH="$HOME/.local/qlirgo-0.3.0/bin:$PATH"
 
 To update, download `install.sh` from the target release and pass the existing
 installation prefix.
+
+The published 0.3.0 bundle calls its linter `qlinties`. The development
+checkout uses `qlilint` for v0.3.1. See the [upgrade notes](docs/releasing.md#linter-upgrade).
 
 Checking, building, and linting nonempty sources and running executable
 documentation examples require an explicit `QLEISLI_KERNEL` path. Linux x86_64 and Apple Silicon users can download a
@@ -46,6 +49,12 @@ qlirgo doc --output-format=html
 qlirgo doc --test
 ```
 
+In the v0.3.1 preparation checkout, generate an HTML-only reference with
+`qlirgo doc --output-format=html --format=json > doc-report.json`. Give
+`qlidoc deploy` the reported artifact directory and `--report=doc-report.json`
+to prepare a GitHub Pages upload. The manual has the complete
+[workflow and configuration](manual/src/documentation.md#publish-project-documentation).
+
 Run `qlirgo init` in an existing directory to adopt its sources. Use
 `qlirgo doctor` to diagnose the installed bundle and `qlirgo set-version`
 to edit a qrate version.
@@ -67,13 +76,14 @@ for configuration, editor previews, and opt-in transformations.
 
 ## Enable an opt-in lint
 
-Set the checker path to your installed Qleisli 0.3.0 checker. This example
-creates a scratch qrate and enables `double_negation` for one run.
+From a development bundle, set the checker path to the matching Qleisli
+checker. This example creates a scratch qrate and enables
+`double_negation` for one run.
 
 ```sh
 export QLEISLI_KERNEL=/absolute/path/to/matching/qleisli-kernel
-qlinties --list-rules
-qlinties --explain double_negation
+qlilint --list-rules
+qlilint --explain double_negation
 (
   cd "$(mktemp -d)" || exit
   mkdir src tests docs

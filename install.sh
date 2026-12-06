@@ -9,7 +9,8 @@ fail() {
 usage() {
     cat <<'EOF'
 Usage: sh install.sh [--version MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]]] [--prefix PATH]
-Install qlirgo, qlinties, qlifmt, and qlidoc without Rust or Cargo.
+Install qlirgo, qlilint, qlifmt, and qlidoc without Rust or Cargo.
+Releases through v0.3.0 install their original qlinties executable.
 Supports Linux x86_64 and macOS x86_64/ARM64. Linux ARM64 is unavailable.
 The default is the latest formal release under $HOME/.local.
 PATH must be absolute. No sudo or shell configuration changes are made.
@@ -138,11 +139,19 @@ main() {
         valid_version "$version" || fail "Latest release has an unsupported tag."
         case "$version" in *-*) fail "Latest release must be formal; select a prerelease with --version." ;; esac
     fi
+    linter=qlinties
+    retired_linter=qlilint
     case "$version" in
+        0.3.1)
+            qleisli_version=0.3.1
+            linter=qlilint
+            retired_linter=qlinties
+            ;;
         0.2.0|0.2.1|0.2.2|0.2.3|0.2.4|0.2.5|0.2.6|0.2.7|0.2.8|0.2.9|0.3.0-alpha|0.3.0-beta|0.3.0) qleisli_version=0.3.0 ;;
         0.2.0-beta) qleisli_version=0.3.0-beta ;;
         *) fail "Unsupported release v$version for this installer. Download install.sh from $repository/releases/tag/v$version and use the same --prefix to update." ;;
     esac
+    tools="qlirgo $linter qlifmt qlidoc"
     bundle=qlirgo-$version-$target
     archive=$bundle.tar.gz
     release=$repository/releases/download/v$version
@@ -169,14 +178,14 @@ main() {
     # The producer emits only these six regular files, without directory entries.
     {
         printf '%s\n' "$bundle/LICENSE" "$bundle/NOTICE"
-        for tool in qlirgo qlinties qlifmt qlidoc; do printf '%s\n' "$bundle/bin/$tool"; done
+        for tool in $tools; do printf '%s\n' "$bundle/bin/$tool"; done
     } | sort > "$work/expected"
     tar -P -tzf "$work/$archive" > "$work/inventory" || fail "Invalid archive."
     sort "$work/inventory" > "$work/actual"
     cmp -s "$work/expected" "$work/actual" || fail "Unsafe or unexpected archive inventory."
     tar -P -tvzf "$work/$archive" > "$work/types" || fail "Invalid archive metadata."
-    awk '
-        /\/bin\/(qlirgo|qlinties|qlifmt|qlidoc)$/ {
+    awk -v linter="$linter" '
+        $0 ~ ("/bin/(qlirgo|" linter "|qlifmt|qlidoc)$") {
             if (substr($0, 1, 10) != "-rwxr-xr-x") exit 1
             next
         }
@@ -190,7 +199,7 @@ main() {
     mkdir "$work/unpacked"
     tar -xzf "$work/$archive" --no-same-owner -C "$work/unpacked" || fail "Cannot extract archive."
     unpacked=$work/unpacked/$bundle
-    for tool in qlirgo qlinties qlifmt qlidoc; do
+    for tool in $tools; do
         [ -f "$unpacked/bin/$tool" ] && [ ! -L "$unpacked/bin/$tool" ] && [ -x "$unpacked/bin/$tool" ] || fail "Invalid executable: $tool"
         actual_version=$("$unpacked/bin/$tool" --version) || fail "Cannot execute $tool on this system."
         [ "$actual_version" = "$tool $version (Qleisli $qleisli_version, finite-v0)" ] || fail "Incorrect executable version: $tool"
@@ -214,7 +223,7 @@ main() {
         case "$previous_name" in *[!a-zA-Z0-9._-]*|*..*) fail "Unsafe current link." ;; esac
         [ -f "$managed/$previous/.archive-sha256" ] && [ ! -L "$managed/$previous" ] || fail "Current bundle is not managed by this installer."
     fi
-    for tool in qlirgo qlinties qlifmt qlidoc; do
+    for tool in $tools; do
         link=$prefix/bin/$tool
         if [ -e "$link" ] || [ -L "$link" ]; then
             [ -L "$link" ] && [ "$(readlink "$link")" = "../lib/qlirgo/current/bin/$tool" ] || fail "Refusing to overwrite existing $link; choose another --prefix for the qlirgo migration."
@@ -225,13 +234,15 @@ main() {
         [ -d "$destination" ] && [ ! -L "$destination" ] && [ ! -L "$destination/bin" ] || fail "Unsafe existing bundle."
         [ -f "$destination/.archive-sha256" ] && [ ! -L "$destination/.archive-sha256" ] || fail "Existing bundle is unmanaged."
         [ "$(cat "$destination/.archive-sha256")" = "$expected_hash" ] || fail "Existing release has different archive bytes."
-        for file in LICENSE NOTICE bin/qlirgo bin/qlinties bin/qlifmt bin/qlidoc; do
+        set -- LICENSE NOTICE
+        for tool in $tools; do set -- "$@" "bin/$tool"; done
+        for file do
             [ -f "$destination/$file" ] && [ ! -L "$destination/$file" ] && cmp -s "$unpacked/$file" "$destination/$file" || fail "Existing bundle differs: $file"
             case "$file" in bin/*) expected_mode=-rwxr-xr-x ;; *) expected_mode=-rw-r--r-- ;; esac
             actual_mode=$(ls -ld "$destination/$file" | awk '{print substr($1, 1, 10)}')
             [ "$actual_mode" = "$expected_mode" ] || fail "Existing bundle mode differs: $file"
         done
-        for tool in qlirgo qlinties qlifmt qlidoc; do [ -x "$destination/bin/$tool" ] || fail "Existing executable is not executable: $tool"; done
+        for tool in $tools; do [ -x "$destination/bin/$tool" ] || fail "Existing executable is not executable: $tool"; done
     else
         stage=$(mktemp -d "$managed/.stage.XXXXXX")
         # Extract again on the destination filesystem so the final move is atomic.
@@ -239,7 +250,7 @@ main() {
         printf '%s\n' "$expected_hash" > "$stage/$bundle/.archive-sha256"
         mv "$stage/$bundle" "$destination"
     fi
-    for tool in qlirgo qlinties qlifmt qlidoc; do
+    for tool in $tools; do
         if [ ! -L "$prefix/bin/$tool" ]; then
             created_links="$created_links $tool"
             ln -s "../lib/qlirgo/current/bin/$tool" "$prefix/bin/$tool"
@@ -252,6 +263,9 @@ main() {
         Darwin) mv -fh "$switch_link" "$managed/current" ;;
     esac
     committed=yes
+    if [ "$(readlink "$prefix/bin/$retired_linter" 2>/dev/null || :)" = "../lib/qlirgo/current/bin/$retired_linter" ]; then
+        rm -f "$prefix/bin/$retired_linter"
+    fi
     printf 'Installed qlirgo %s (%s) under %s\n' "$version" "$target" "$prefix"
     case ":${PATH:-}:" in
         *":$prefix/bin:"*) ;;

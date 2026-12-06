@@ -1,7 +1,7 @@
 # Independent Rust development for standard qrates
 
 Each `rust/<tool>/` directory is its own Cargo workspace, with a literal package
-manifest, lockfile and Rust 1.85 toolchain declaration. Its engine, CLI, tests and
+manifest, lockfile and Rust 1.99.1 toolchain declaration. Its engine, CLI, tests and
 Qleisli sample live in `qrates/<tool>/`. Run these commands from that development
 directory, including after extraction:
 
@@ -96,7 +96,7 @@ The verifier neither builds/downloads a checker nor falls back to another one.
 
 Nonempty direct/embedded CLI comparison fixtures include real schema-2/edition-2026
 manifests. The unchanged identity and new one-qubit bare-H controls must pass actual
-qlinties source checking; syntax and absent-name faults must reach their compiler
+qlilint source checking; syntax and absent-name faults must reach their compiler
 diagnostics. The historical fixture label `type` remains an absent-name fault, not
 a claimed type-mismatch test. Empty fixtures keep their deliberate no-manifest
 control. Formatter and documentation comparisons select an absent checker and require their nonempty syntax-only operations to succeed.
@@ -130,8 +130,9 @@ observations, not publisher authentication,
 mathematical evidence or promises of reproducible binary bytes. Supported native
 verification hosts are Linux x86_64 with system GCC and macOS with Command Line
 Tools; custom native toolchains and cross builds require separate capture rules.
-The copied toolchain declaration remains Rust 1.85; an explicitly supplied stable
-installation exercises compatibility without changing that project identity.
+The copied declaration selects Rust 1.99.1. Use an explicit Rust 1.85.0
+installation to exercise the compatibility floor without changing the
+captured project identity.
 
 For development in the original checkout, `python3 scripts/qrate_project.py`
 audits component dependency direction and checks that root CLI/test adapters

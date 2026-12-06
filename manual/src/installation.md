@@ -5,6 +5,8 @@
 The product version selects the four qlirgo executables. Every version in
 this table links Qleisli **0.3.0** and uses its matching native checker.
 A qrate's own version and language edition are declared in its manifest.
+These 0.3.0 bundles use `qlinties` as the standalone linter. From 0.3.1,
+use `qlilint` and `qlirgo lint --qlilint=PATH` for explicit tool selection.
 
 | Bundle | What to try |
 | --- | --- |
@@ -80,7 +82,7 @@ checker. On a working installation it prints:
 
 ```text
 qlirgo doctor: ok
-  qlinties: ready
+  qlilint: ready
   qlifmt: ready
   qlidoc: ready
   native_checker: ready

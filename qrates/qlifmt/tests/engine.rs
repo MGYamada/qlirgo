@@ -1752,6 +1752,28 @@ fn requires_and_its_first_predicate_start_together_on_a_continuation() {
 }
 
 #[test]
+fn signature_uses_the_printed_width_at_a_comparison_boundary() {
+    let root = root(&[]);
+    for operator in [">", "<", ">=", "<="] {
+        let header = format!("fn f[const n: Nat](b: Bit) -> Bit requires n {operator} 0 {{");
+        let source = format!("{header} b }}");
+        let width = header.chars().count();
+        let exact = format!("--config-option=max_width={width}");
+        let narrow = format!("--config-option=max_width={}", width - 1);
+        let output = buffer(root.path(), source.as_bytes(), &[&exact]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("{header}\n    b\n}}\n"));
+
+        let output = buffer(root.path(), source.as_bytes(), &[&narrow]);
+        assert!(output.status.success(), "{output:?}");
+        let formatted = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(formatted.contains(&format!("\n        requires n {operator} 0 {{\n")));
+        assert!(formatted.lines().all(|line| line.chars().count() < width));
+        assert_eq!(buffer(root.path(), &output.stdout, &[&narrow]).stdout, output.stdout);
+    }
+}
+
+#[test]
 fn nested_argument_blocks_use_one_body_indentation() {
     for (source, expected) in [
         (

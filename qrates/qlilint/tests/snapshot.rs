@@ -1,8 +1,8 @@
 use std::fs;
 
-use qlinties_engine::adapter;
-use qlinties_engine::report::coordinates;
-use qlinties_engine::snapshot::{Files, FrozenSources, collect_tree, digest_files, materialize};
+use qlilint_engine::adapter;
+use qlilint_engine::report::coordinates;
+use qlilint_engine::snapshot::{Files, FrozenSources, collect_tree, digest_files, materialize};
 
 fn configuration() -> Files {
     Files::from([(

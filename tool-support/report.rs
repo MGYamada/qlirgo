@@ -445,7 +445,7 @@ fn emit_human(report: &Report) -> io::Result<()> {
                     })
                     .and_then(|step| step["reason"].as_str())
                     .or_else(|| {
-                        (report.envelope.format == "qlinties.result"
+                        (report.envelope.format == "qlilint.result"
                             && warnings != 0
                             && warnings == diagnostics.len())
                         .then_some("denied_warnings")

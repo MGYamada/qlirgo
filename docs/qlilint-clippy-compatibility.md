@@ -1,4 +1,4 @@
-# qlinties compatibility with Clippy
+# qlilint compatibility with Clippy
 
 The comparison target for qlirgo 0.2.1 through 0.2.3 is Clippy 0.1.100 from Rust 1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`. The qlirgo implementation still supports Rust 1.85 and uses the published Qleisli `=0.3.0`, including its associated native checker and bundled std. Rust 1.100.1 is used by the developer comparison.
 
@@ -12,9 +12,10 @@ available, and named test evidence. An unassessed entry needs an applicability
 review and is outstanding. A partial entry needs coverage of the remaining scope.
 An implemented entry has a supported Qleisli counterpart with positive and
 negative controls compared at the same explicit lint level. The report also
-carries the original Clippy default. All eight rules added in 0.2.3 are opt-in in qlinties.
+carries the original Clippy default. All eight rules added to `qlinties` in
+0.2.3 remain opt-in in `qlilint`.
 
-| Clippy ID | qlinties status | Qleisli behavior or remaining work |
+| Clippy ID | qlilint status | Qleisli behavior or remaining work |
 | --- | --- | --- |
 | `absolute_paths` | Partial | Opt-in checks cover runtime, basis, and static natural calls with a matching import and no shadowing at the call site. Other reference positions, calls without imports, and path-length settings remain open. |
 | `needless_bool` | Partial | Opposite literal Bit branches are covered by checked controls. Other Rust branch shapes need paired observations. |
@@ -36,13 +37,13 @@ every remaining ID for later applicability review.
 
 The historical `clippy::double_neg` was renamed to the built-in Rust lint
 `double_negations`. The report records this mapping separately from the active
-Clippy IDs. Qlinties' `double_negation` covers nested `not` on Bits.
+Clippy IDs. The `double_negation` rule covers nested `not` on Bits.
 
 ## Feature status
 
-| Clippy capability | qlinties status in the 0.2.3 candidate |
+| Clippy capability | Linter behavior recorded for 0.2.3 |
 | --- | --- |
-| Standalone driver and project invocation | qlinties runs against an explicit source root. `qlirgo lint` selects the owning qrate or a standalone root and passes its frozen inputs to qlinties. Cargo crate, target, feature, and dependency selection remain specific to Rust. |
+| Standalone driver and project invocation | qlilint runs against an explicit source root. `qlirgo lint` selects the owning qrate or a standalone root and passes its frozen inputs to qlilint. Cargo crate, target, feature, and dependency selection remain specific to Rust. |
 | Rule catalog, ID lookup, default levels, and groups | `--list-rules` exposes the independently versioned catalog. An explicit lint policy can set the level for any listed rule or group. |
 | Per-rule explanation and correction guidance | `--explain ID` gives a local diagnostic explanation in human or JSON output. The command uses the catalog and the same advisory correction as the lint. |
 | CLI levels and CI escalation | Explicit policy settings support allow, warn, deny, and forbid for rules and groups. A pinned driver control checks rejection of a nested allowance under a direct prohibition. Rust attribute ordering and legacy group overrides need separate comparison. |
@@ -57,7 +58,7 @@ Clippy IDs. Qlinties' `double_negation` covers nested `not` on Bits.
 Use one developer-provided Rust 1.100.1 installation with `rustc`, `clippy-driver`, and `cargo-clippy` in the same bin directory. Obtain `clippy_lints/src/declared_lints.rs`, `clippy_lints/src/deprecated_lints.rs`, and `clippy_config/src/conf.rs` from the pinned Rust commit under `src/tools/clippy/`. Place them in one input directory with their original filenames. The script verifies the exact compiler revision, compares the normalized inventory with the checked-in record, and writes raw evidence separately.
 
 ```sh
-python3 -B scripts/qlinties_clippy_baseline.py \
+python3 -B scripts/qlilint_clippy_baseline.py \
   --bin-dir /absolute/rust-1.100.1/bin \
   --source-dir /absolute/pinned-clippy-sources \
   --evidence /absolute/clippy-evidence.json
@@ -77,11 +78,18 @@ QLEISLI_KERNEL=/absolute/verified/qleisli-kernel \
   --output /absolute/clippy-compatibility.json
 ```
 
-Prepare all four executables from qlirgo `v0.2.2` at commit `6650c00a2e65b5dca88b44e7e27ffb8b665b81ae` and all four from the candidate, each in its own already built or installed bin directory. Both bundles use the same explicit Qleisli 0.3.0 checker. The comparison covers `qlinties` and `qlirgo lint` on empty, clean, advisory, denied-advisory, syntax-error, and unresolved-name inputs. It validates each executable identity before comparing exits, schemas, diagnostic IDs and spans, checker steps, and captured input identities.
+Prepare all four executables from qlirgo `v0.2.2` at commit
+`6650c00a2e65b5dca88b44e7e27ffb8b665b81ae` and all four from the candidate,
+each in its own bin directory. The baseline uses `qlinties` with Qleisli
+0.3.0. If the candidate uses a different checker, pass the historical checker
+as `--baseline-kernel` and the candidate checker as `QLEISLI_KERNEL`. The
+comparison validates both executable identities and envelope names before
+comparing the standalone linter and `qlirgo lint` on empty, clean, advisory,
+denied-advisory, syntax-error, and unresolved-name inputs.
 
 ```sh
 QLEISLI_KERNEL=/absolute/verified/qleisli-kernel \
-  python3 -B scripts/compare_qlinties.py \
+  python3 -B scripts/compare_qlilint.py \
   --baseline-version 0.2.2 --baseline-bin-dir /absolute/qlirgo-0.2.2/bin \
   --candidate-bin-dir /absolute/candidate/bin \
   --output /absolute/lint-comparison.json

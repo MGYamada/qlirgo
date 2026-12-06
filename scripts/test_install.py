@@ -19,6 +19,15 @@ from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, QRATE_VERSION, TOOL
 ROOT = Path(__file__).resolve().parent.parent
 STABLE_PREDECESSOR = "0.2.2"
 BETA_VERSION = "0.2.0-beta"
+RENAME_VERSION = "0.3.1"
+
+
+def linter_for(version):
+    return "qlilint" if version == RENAME_VERSION else "qlinties"
+
+
+def tools_for(version):
+    return tuple(linter_for(version) if tool == "qlilint" else tool for tool in TOOLS)
 
 
 def host_target():
@@ -114,9 +123,9 @@ exec {real_mv} "$@"
 
     def release(self, version=QRATE_VERSION, target=None, *, extra=None, link=None,
                 duplicate=False, wrong_version=False, nonexecutable=False, absolute=False,
-                unsafe_mode=False, qleisli_version=None):
+                unsafe_mode=False, qleisli_version=None, linter=None):
         if qleisli_version is None:
-            qleisli_version = "0.3.0-beta" if version == BETA_VERSION else QLEISLI_VERSION
+            qleisli_version = {BETA_VERSION: "0.3.0-beta", RENAME_VERSION: "0.3.1"}.get(version, "0.3.0")
         target = target or host_target()
         name = f"qlirgo-{version}-{target}"
         directory = self.downloads / ("v" + version)
@@ -124,7 +133,8 @@ exec {real_mv} "$@"
         path = directory / (name + ".tar.gz")
         with tarfile.open(path, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
             files = {"LICENSE": b"license\n", "NOTICE": b"notice\n"}
-            for tool in TOOLS:
+            for expected in tools_for(version):
+                tool = linter if linter is not None and expected == linter_for(version) else expected
                 reported = "9.9.9" if wrong_version and tool == "qlidoc" else version
                 files["bin/" + tool] = f"#!/bin/sh\nprintf '%s\\n' '{tool} {reported} (Qleisli {qleisli_version}, finite-v0)'\n".encode()
             for label, data in files.items():
@@ -191,7 +201,7 @@ class InstallerTests(unittest.TestCase):
         before = self.fixture.current()
         self.success(self.fixture.run())
         self.assertEqual(self.fixture.current(), before)
-        for tool in TOOLS:
+        for tool in tools_for(QRATE_VERSION):
             path = self.fixture.prefix / "bin" / tool
             self.assertEqual(path.readlink().as_posix(), "../lib/qlirgo/current/bin/" + tool)
             self.assertTrue(os.access(path, os.X_OK))
@@ -235,6 +245,36 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(self.fixture.current(), old)
         self.success(self.fixture.run("--version", STABLE_PREDECESSOR))
         self.assertEqual(self.fixture.current(), old)
+
+    def test_linter_rename_upgrades_and_downgrades_in_the_same_prefix(self):
+        self.fixture.release("0.3.0")
+        self.fixture.release(RENAME_VERSION)
+        old_args = ("--version", "0.3.0")
+        new_args = ("--version", RENAME_VERSION)
+        links = self.fixture.prefix / "bin"
+        self.success(self.fixture.run(*old_args))
+        old = self.fixture.current()
+        old_linter = links / "qlinties"
+        new_linter = links / "qlilint"
+        self.failure(self.fixture.run(*new_args, environment={"QLIRGO_TEST_FAIL_SWITCH": "yes"}))
+        self.assertEqual(self.fixture.current(), old)
+        self.assertTrue(old_linter.is_symlink())
+        self.assertFalse(new_linter.is_symlink())
+
+        self.success(self.fixture.run(*new_args))
+        self.success(self.fixture.run(*new_args))
+        self.assertTrue(os.access(new_linter, os.X_OK))
+        self.assertFalse(old_linter.is_symlink())
+        self.assertTrue((self.fixture.prefix / "lib/qlirgo" / old / "bin/qlinties").is_file())
+        self.success(self.fixture.run(*old_args))
+        self.assertTrue(os.access(old_linter, os.X_OK))
+        self.assertFalse(new_linter.is_symlink())
+
+    def test_new_bundle_rejects_the_historical_linter_name(self):
+        self.fixture.release(RENAME_VERSION, linter="qlinties")
+        result = self.fixture.run("--version", RENAME_VERSION)
+        self.failure(result)
+        self.assertIn("Unsafe or unexpected archive inventory", result.stderr)
 
     def test_unknown_target_preserves_current_install_and_names_the_target_installer(self):
         self.fixture.release()
@@ -370,7 +410,7 @@ class InstallerTests(unittest.TestCase):
         self.fixture.release()
         directory = self.fixture.prefix / "bin"
         directory.mkdir(parents=True)
-        path = directory / "qlinties"
+        path = directory / linter_for(QRATE_VERSION)
         path.write_text("keep me")
         self.failure(self.fixture.run())
         self.assertEqual(path.read_text(), "keep me")
@@ -384,7 +424,7 @@ class InstallerTests(unittest.TestCase):
         self.fixture.release()
         self.success(self.fixture.run())
         current = self.fixture.current()
-        (self.fixture.prefix / "bin/qlinties").write_text("changed")
+        (self.fixture.prefix / "bin" / linter_for(QRATE_VERSION)).write_text("changed")
         self.failure(self.fixture.run())
         self.assertEqual(self.fixture.current(), current)
 
@@ -446,15 +486,15 @@ exec {real_mkdir} "$@"
         self.fixture.release()
         self.success(self.fixture.run("--version", STABLE_PREDECESSOR))
         current = self.fixture.current()
-        before = {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in TOOLS}
+        before = {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in tools_for(QRATE_VERSION)}
         self.failure(self.fixture.run(environment={"QLIRGO_TEST_FAIL_SWITCH": "yes"}))
         self.assertEqual(self.fixture.current(), current)
-        self.assertEqual(before, {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in TOOLS})
+        self.assertEqual(before, {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in tools_for(QRATE_VERSION)})
 
     def test_first_switch_failure_removes_new_entry_links(self):
         self.fixture.release()
         self.failure(self.fixture.run(environment={"QLIRGO_TEST_FAIL_SWITCH": "yes"}))
-        for tool in TOOLS:
+        for tool in tools_for(QRATE_VERSION):
             self.assertFalse((self.fixture.prefix / "bin" / tool).is_symlink())
 
     def test_symlinked_managed_directory_is_rejected(self):

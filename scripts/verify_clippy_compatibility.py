@@ -8,8 +8,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from compare_qlinties import MANIFEST, bundle_identities, invoke
-from qlinties_clippy_baseline import BASELINE, capture
+from compare_qlilint import MANIFEST, bundle_identities, invoke
+from qlilint_clippy_baseline import BASELINE, capture
 from verify_release import PRODUCT_VERSION, native_environment, require, sha256
 
 
@@ -203,7 +203,7 @@ def compare_ownership(clippy, sysroot, bundle, work, environment):
     }), encoding="utf-8")
     lint_args = [f"--lint-config={policy}"]
     observed = {"clippy": rust_findings}
-    for name, args, prefix in (("qlinties", ["src"], ""), ("qlirgo", ["lint"], "src/")):
+    for name, args, prefix in (("qlilint", ["src"], ""), ("qlirgo", ["lint"], "src/")):
         source.write_text(QLEISLI_OWNERSHIP_CONTROLS, encoding="utf-8")
         report = invoke(bundle / name, args + lint_args, work, environment, 0)
         require(findings(report, prefix) == [
@@ -251,7 +251,7 @@ def compare(clippy, sysroot, bundle, inventory, tool_evidence):
             "The historical double_neg mapping must lead to the built-in lint")
     kernel, environment = native_environment()
     kernel_digest = sha256(kernel.read_bytes())
-    with tempfile.TemporaryDirectory(prefix="qlinties-clippy-controls-") as directory:
+    with tempfile.TemporaryDirectory(prefix="qlilint-clippy-controls-") as directory:
         work = Path(directory).resolve()
         tools = bundle_identities(bundle, PRODUCT_VERSION, work, environment)
         (work / "Qlirgo.toml").write_bytes(MANIFEST)
@@ -270,11 +270,11 @@ def compare(clippy, sysroot, bundle, inventory, tool_evidence):
         policy.write_text(json.dumps({"version": 1, "settings": settings}), encoding="utf-8")
         lint_args = [f"--lint-config={policy}"]
         observed = {}
-        for name, args, prefix in (("qlinties", ["src"], ""), ("qlirgo", ["lint"], "src/")):
+        for name, args, prefix in (("qlilint", ["src"], ""), ("qlirgo", ["lint"], "src/")):
             report = invoke(bundle / name, args + lint_args, work, environment, 0)
             observed[name] = findings(report, prefix)
             require(observed[name] == EXPECTED, f"Unexpected {name} controls: {observed[name]!r}")
-            require(report["result"]["tool"] == tools["qlinties"], "Unexpected lint executable")
+            require(report["result"]["tool"] == tools["qlilint"], "Unexpected lint executable")
             require(invoke(bundle / name, args, work, environment, 0)["diagnostics"] == [],
                     "The new rules must be opt-in")
         rust.write_text("#![forbid(clippy::let_and_return)]\n#[allow(clippy::let_and_return)]\n"
@@ -286,42 +286,42 @@ def compare(clippy, sysroot, bundle, inventory, tool_evidence):
             "module": "controls.qli", "function": "positive", "reason": "Try weakening the prohibition.",
             "settings": [{"kind": "rule", "id": "let_and_return", "level": "allow"}],
         }]}), encoding="utf-8")
-        for name, args in (("qlinties", ["src"]), ("qlirgo", ["lint"])):
+        for name, args in (("qlilint", ["src"]), ("qlirgo", ["lint"])):
             report = invoke(bundle / name, args + lint_args, work, environment, 1)
             require(report["result"] is None and [d["id"] for d in report["diagnostics"]] == ["invalid_lint_config"],
                     f"{name} allowed a forbidden override")
         (work / "src/controls.qli").write_text(
             "fn reassign(value: Bit) -> Bit { let x = value; x = x; x }\n", encoding="utf-8")
         unsupported = {}
-        for name, args in (("qlinties", ["src"]), ("qlirgo", ["lint"])):
+        for name, args in (("qlilint", ["src"]), ("qlirgo", ["lint"])):
             report = invoke(bundle / name, args, work, environment, 1)
             unsupported[name] = [(d["category"], d["id"]) for d in report["diagnostics"]]
             require(report["result"]["qleisli_check"] == {"status": "failed", "reason": "compiler_error"}
                     and unsupported[name] == [("compiler", "unsupported")],
                     f"{name} did not reject ordinary Qleisli assignment")
         ownership = compare_ownership(clippy, sysroot, bundle, work, environment)
-        catalog = invoke(bundle / "qlinties", ["--list-rules"], work, environment, 0)["result"]
+        catalog = invoke(bundle / "qlilint", ["--list-rules"], work, environment, 0)["result"]
     require(all(sha256((bundle / name).read_bytes()) == tool["executable_sha256"]
                 for name, tool in tools.items()), "Candidate executables changed during comparison")
     require(sha256(kernel.read_bytes()) == kernel_digest, "Checker changed during comparison")
     require(sha256(clippy.read_bytes()) == tool_evidence["binary_sha256"]["clippy-driver"],
             "Clippy changed during comparison")
-    require(catalog["tool"] == tools["qlinties"], "Unexpected catalog executable identity")
+    require(catalog["tool"] == tools["qlilint"], "Unexpected catalog executable identity")
     catalog_ids = {rule["id"] for rule in catalog["rules"]}
     rows = {}
     for identifier, info in sorted(inventory["lints"].items()):
         status, rule, reason, tests = ASSESSMENTS.get(
             identifier, ("unassessed", None, "Qleisli applicability and paired cases need review.", []))
         require(rule is None or rule in catalog_ids, f"Unknown local rule {rule}")
-        rows[identifier] = {**info, "status": status, "qlinties_rule": rule,
+        rows[identifier] = {**info, "status": status, "qlilint_rule": rule,
                             "reason": reason, "tests": tests}
-    return {"format": "qlinties.clippy-compatibility", "version": 1, "qlirgo_version": PRODUCT_VERSION,
+    return {"format": "qlilint.clippy-compatibility", "version": 1, "qlirgo_version": PRODUCT_VERSION,
             "rust_commit": inventory["rust_commit"], "clippy": tool_evidence["binary_sha256"],
             "baseline_sha256": sha256(BASELINE.read_bytes()),
             "candidate": tools, "kernel_sha256": kernel_digest,
             "historical_analogues": {
                 "double_neg": {"renamed_to": "double_negations", "namespace": "rustc",
-                               "qlinties_rule": "double_negation",
+                               "qlilint_rule": "double_negation",
                                "reason": "Qleisli has nested Bit negation and no signed numeric negation."},
             },
             "features": {
@@ -335,7 +335,7 @@ def compare(clippy, sysroot, bundle, inventory, tool_evidence):
                                        "remaining": "Requires a source-bound upstream protocol and an explicit CLI contract."},
             },
             "observations": {"runtime_controls": {"clippy": actual, **observed},
-                             "forbid_override": {"clippy": forbidden, "qlinties": "invalid_lint_config",
+                             "forbid_override": {"clippy": forbidden, "qlilint": "invalid_lint_config",
                                                  "qlirgo": "invalid_lint_config"},
                              "unsupported_assignment": unsupported,
                              "ownership_controls": ownership},

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::qlinties_engine::policy::{CapturedPolicy, POLICY_FILE, ScopeReporting};
+use crate::qlilint_engine::policy::{CapturedPolicy, POLICY_FILE, ScopeReporting};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{Files, FrozenSources, materialize};
 
@@ -126,7 +126,7 @@ pub(crate) fn lint(
     let policy = lint_config.map(CapturedPolicy::capture).transpose()?;
     // Configuration failures on empty inputs precede source checking. Reject
     // them here without asking a child for an impossible count-zero failed
-    // checking result under the unchanged qlinties schema.
+    // checking result under the unchanged qlilint schema.
     if sources.count() == 0 {
         crate::adapter::check(sources, configuration)?;
     }
@@ -151,7 +151,7 @@ pub(crate) fn lint(
         args.push(format!("--lint-config={path}"));
     }
     execute_with_configuration(
-        "qlinties",
+        "qlilint",
         explicit,
         sources,
         Invocation::new(&args),
@@ -228,7 +228,7 @@ mod configuration_tests {
         let diagnostic = lint(
             &sources,
             &configuration,
-            Some(Path::new("/nonexistent/qlinties-not-selected")),
+            Some(Path::new("/nonexistent/qlilint-not-selected")),
             None,
             ScopeReporting::Ignore,
             false,

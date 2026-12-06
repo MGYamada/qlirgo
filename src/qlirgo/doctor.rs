@@ -10,7 +10,7 @@ pub(super) fn inspect() -> Result<Report, Diagnostic> {
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let mut checks = Vec::new();
     let mut diagnostics = Vec::new();
-    for name in ["qlinties", "qlifmt", "qlidoc"] {
+    for name in ["qlilint", "qlifmt", "qlidoc"] {
         let result = tools::inspect_version(name, &orchestrator).map(Some);
         record(
             name,

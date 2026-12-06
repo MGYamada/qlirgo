@@ -22,9 +22,10 @@
     "anchor": "decl-qft2",
     "module": "Qleisli.QftGraph",
     "theorem": "Qleisli.QftGraph.check_fourier",
-    "lean_toolchain": "leanprover/lean4:v4.30.0",
-    "lean_commit": "d024af099ca4bf2c86f649261ebf59565dc8c622",
-    "lake_manifest_sha256": "sha256:b20b277cfda76e3b62fbaac5ccffa00c331fa4d320c30c108f3fed3a80b73936",
-    "mathlib_revision": "c5ea00351c28e24afc9f0f84379aa41082b1188f"
+    "qleisli_commit": "1194674fc25c64e5cb2cf334174846cc640060b4",
+    "lean_toolchain": "leanprover/lean4:v4.35.0",
+    "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+    "lake_manifest_sha256": "sha256:48acce1c3eeb2ebbc55343d99c685f87c75c1c7aff0074233b976f9b248d503f",
+    "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679"
   }
 }

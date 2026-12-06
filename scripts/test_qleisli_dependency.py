@@ -10,7 +10,8 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from qleisli_dependency import complete_qleisli_vendor, dependency_root, main, package_files, same_packaged_source
+from qleisli_dependency import (complete_qleisli_vendor, dependency_root, main, package_files,
+                                same_packaged_source, verify_lean_sources)
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -138,6 +139,32 @@ class DependencyAssociationTests(unittest.TestCase):
         (self.source / "lean-kernel/lean-toolchain").write_text("leanprover/lean4:v4.29.0")
         with self.assertRaisesRegex(RuntimeError, "Mathlib-free"):
             dependency_root(self.metadata, self.manifest)
+
+    def test_v031_requires_fixed_lean_and_mathlib_in_both_proof_workspaces(self):
+        lean = "leanprover/lean4:v4.35.0\n"
+        revision = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+        mathlib = {"name": "mathlib", "type": "git", "inherited": False, "inputRev": "v4.35.0",
+                   "rev": revision, "url": "https://github.com/leanprover-community/mathlib4"}
+        native = self.source / "lean-kernel"
+        (native / "lean-toolchain").write_text(lean)
+        (native / "lakefile.toml").write_text('name = "qleisli_kernel"\nversion = "0.3.1"\n')
+        for name in ("lean", "qptl"):
+            workspace = self.source / name
+            workspace.mkdir()
+            (workspace / "lean-toolchain").write_text(lean)
+            (workspace / "lakefile.toml").write_text(
+                '[[require]]\nname = "mathlib"\nscope = "leanprover-community"\nrev = "v4.35.0"\n')
+            (workspace / "lake-manifest.json").write_text(json.dumps({"packages": [mathlib]}))
+        verify_lean_sources(self.source, "0.3.1")
+        qptl_toolchain = self.source / "qptl/lean-toolchain"
+        qptl_toolchain.write_text("leanprover/lean4:v4.30.0\n")
+        with self.assertRaisesRegex(RuntimeError, "qptl must pin"):
+            verify_lean_sources(self.source, "0.3.1")
+        qptl_toolchain.write_text(lean)
+        mathlib["rev"] = "a" * 40
+        (self.source / "lean/lake-manifest.json").write_text(json.dumps({"packages": [mathlib]}))
+        with self.assertRaisesRegex(RuntimeError, "lean must declare and lock Mathlib"):
+            verify_lean_sources(self.source, "0.3.1")
 
     def paired_source(self):
         reference = self.root / "explicit-registry-source"

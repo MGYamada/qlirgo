@@ -44,7 +44,7 @@ fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
     ] {
         let source = format!("static fn dimension[const n: Nat]() -> Nat {{ {expression} }}");
         fs::write(qrate.path().join("src/sizes.qli"), &source).unwrap();
-        let tool = concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"));
+        let tool = concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"));
         let default = run(qrate.path(), "lint", &[tool, "--deny-warnings"]);
         assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
         assert!(default.envelope.diagnostics.is_empty());
@@ -120,10 +120,10 @@ fn lint_recovers_in_both_entry_points_with_an_explicit_native_checker() {
     )
     .unwrap();
     let kernel = std::env::var_os("QLEISLI_KERNEL").expect("tests select the matching checker");
-    let explicit = concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"));
+    let explicit = concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"));
     for (binary, args) in [
         (env!("CARGO_BIN_EXE_qlirgo"), vec!["lint", explicit]),
-        (env!("CARGO_BIN_EXE_qlinties"), vec!["src"]),
+        (env!("CARGO_BIN_EXE_qlilint"), vec!["src"]),
     ] {
         let command = || {
             let mut command = Command::new(binary);
@@ -210,12 +210,9 @@ fn bit_literal_overlap_uses_the_effective_levels_on_both_lint_entry_points() {
         for (binary, args) in [
             (
                 env!("CARGO_BIN_EXE_qlirgo"),
-                vec![
-                    "lint",
-                    concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
-                ],
+                vec!["lint", concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"))],
             ),
-            (env!("CARGO_BIN_EXE_qlinties"), vec!["src"]),
+            (env!("CARGO_BIN_EXE_qlilint"), vec!["src"]),
         ] {
             let mut command = Command::new(binary);
             command
@@ -282,7 +279,7 @@ fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
     let write_policy = |scopes| fs::write(&policy, configured(scopes)).unwrap();
     let module = source.join("lib.qli");
     let options = [
-        concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+        concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint")),
         "--lint-config=lint.json", // The subprocess runs from the qrate directory.
     ];
     let expected = json!([
@@ -294,7 +291,7 @@ fn unmatched_scope_reports_use_source_relative_paths_and_declarations() {
             env!("CARGO_BIN_EXE_qlirgo"),
             vec!["lint", options[0], options[1]],
         ),
-        (env!("CARGO_BIN_EXE_qlinties"), vec!["library", options[1]]),
+        (env!("CARGO_BIN_EXE_qlilint"), vec!["library", options[1]]),
     ] {
         let run = |extra: &[&str]| {
             Command::new(binary)
@@ -395,7 +392,7 @@ fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
     });
     let argument = format!("--lint-config={}", policy.display());
     let standalone = || {
-        let output = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        let output = Command::new(env!("CARGO_BIN_EXE_qlilint"))
             .arg(&source)
             .args([argument.as_str(), "--format=json"])
             .output()
@@ -410,7 +407,7 @@ fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
             "lint",
             &[
                 &argument,
-                concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+                concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint")),
             ],
         )
     };
@@ -466,7 +463,7 @@ fn parity_rules_bind_diagnostics_and_enforce_inherited_forbid() {
     let default = run(
         qrate.path(),
         "lint",
-        &[concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"))],
+        &[concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"))],
     );
     assert_eq!(default.exit_code, 0);
     assert!(default.envelope.diagnostics.is_empty());
@@ -607,7 +604,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         ]
     });
     fs::write(&policy, serde_json::to_vec(&settings).unwrap()).unwrap();
-    let direct = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+    let direct = Command::new(env!("CARGO_BIN_EXE_qlilint"))
         .arg(&source)
         .arg("--lint-config")
         .arg(&policy)
@@ -618,7 +615,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         qrate.path(),
         "lint",
         &[
-            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint")),
             &format!("--lint-config={}", policy.display()),
         ],
     );
@@ -695,7 +692,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
     let default = run(
         qrate.path(),
         "lint",
-        &[concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties"))],
+        &[concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"))],
     );
     assert_eq!(default.exit_code, 0, "{:?}", default.envelope);
     assert!(default.envelope.diagnostics.is_empty());
@@ -708,7 +705,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         qrate.path(),
         "lint",
         &[
-            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint")),
             &format!("--lint-config={}", policy.display()),
             "--deny-warnings",
         ],
@@ -736,7 +733,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
         qrate.path(),
         "lint",
         &[
-            concat!("--qlinties=", env!("CARGO_BIN_EXE_qlinties")),
+            concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint")),
             &format!("--lint-config={}", policy.display()),
         ],
     );
@@ -1022,7 +1019,7 @@ fn compiler_errors_remain_compiler_errors_with_qrate_relative_locations() {
 #[test]
 fn lint_preserves_normal_compiler_failures_and_remaps_default_qrate_locations() {
     let qrate = qrate();
-    let tool = format!("--qlinties={}", env!("CARGO_BIN_EXE_qlinties"));
+    let tool = format!("--qlilint={}", env!("CARGO_BIN_EXE_qlilint"));
     for source in [
         "unitary fn broken(q:Q<Bit>)->Q<Bit>{missing}",
         "invalid syntax!",
@@ -1080,7 +1077,7 @@ fn standalone_lint_needs_no_qrate_and_preserves_warnings() {
         "// 雪\r\nuse std::gate::x;\r\nunitary fn identity(q:Q<Bit>)->Q<Bit>{q}",
     )
     .unwrap();
-    let tool = format!("--qlinties={}", env!("CARGO_BIN_EXE_qlinties"));
+    let tool = format!("--qlilint={}", env!("CARGO_BIN_EXE_qlilint"));
     let args = [
         OsString::from("lint"),
         source.path().as_os_str().to_os_string(),
@@ -1108,9 +1105,9 @@ fn standalone_lint_needs_no_qrate_and_preserves_warnings() {
 #[test]
 fn cli_misuse_is_exit_two_and_json_is_one_object() {
     for args in [
-        vec!["check", "--qlinties=somewhere"],
+        vec!["check", "--qlilint=somewhere"],
         vec!["check", "--deny-warnings"],
-        vec!["lint", "--qlinties="],
+        vec!["lint", "--qlilint="],
         vec!["--version", "check"],
         vec!["check", "--format=json", "--format=json"],
         vec!["build", "unexpected"],
@@ -1143,7 +1140,7 @@ fn cli_misuse_is_exit_two_and_json_is_one_object() {
 #[cfg(unix)]
 fn script(directory: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let path = directory.join("fake-qlinties");
+    let path = directory.join("fake-qlilint");
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     path
@@ -1172,7 +1169,7 @@ fn no_qlirgo_command_invokes_cargo() {
             .env("PATH", trap.path())
             .args([command, "--format=json"]);
         if command == "lint" {
-            process.arg(format!("--qlinties={}", env!("CARGO_BIN_EXE_qlinties")));
+            process.arg(format!("--qlilint={}", env!("CARGO_BIN_EXE_qlilint")));
         }
         let output = process.output().unwrap();
         assert_eq!(
@@ -1215,7 +1212,7 @@ fn selected_tools_do_not_fall_back_and_bad_transport_is_rejected() {
         let report = qlirgo::run(&[
             OsString::from("lint"),
             source.path().as_os_str().to_os_string(),
-            OsString::from(format!("--qlinties={}", path.display())),
+            OsString::from(format!("--qlilint={}", path.display())),
         ]);
         assert_eq!(report.exit_code, 1);
         assert_eq!(report.envelope.diagnostics[0].category, "tool");
@@ -1223,7 +1220,7 @@ fn selected_tools_do_not_fall_back_and_bad_transport_is_rejected() {
     let report = qlirgo::run(&[
         OsString::from("lint"),
         source.path().as_os_str().to_os_string(),
-        OsString::from("--qlinties=/this/path/does/not/exist"),
+        OsString::from("--qlilint=/this/path/does/not/exist"),
     ]);
     assert_eq!(report.exit_code, 1);
     assert_eq!(report.envelope.diagnostics[0].id, "tool_missing");
@@ -1249,14 +1246,14 @@ fn closed_child_schema_identity_and_coordinates_are_checked() {
     let tool_path = script(tool.path(), &format!("/bin/cat {}", quoted(&response_path)));
     let digest = qlirgo_tools::snapshot::digest_path(&tool_path).unwrap();
     let valid = json!({
-        "format":"qlinties.result","version":1,"command":"lint","outcome":"ok","diagnostics":[],
+        "format":"qlilint.result","version":1,"command":"lint","outcome":"ok","diagnostics":[],
         "result":{"source_count":1,"source_id":frozen.source_id(),"qleisli_check":{"status":"passed","reason":null},
-          "tool":{"name":"qlinties","version":qlirgo_tools::VERSION,"executable_sha256":digest,"qleisli_version":qlirgo_tools::QLEISLI_VERSION,"profile":"finite-v0"}}
+          "tool":{"name":"qlilint","version":qlirgo_tools::VERSION,"executable_sha256":digest,"qleisli_version":qlirgo_tools::QLEISLI_VERSION,"profile":"finite-v0"}}
     });
     let args = [
         OsString::from("lint"),
         source.path().as_os_str().to_os_string(),
-        OsString::from(format!("--qlinties={}", tool_path.display())),
+        OsString::from(format!("--qlilint={}", tool_path.display())),
     ];
     fs::write(&response_path, serde_json::to_vec(&valid).unwrap()).unwrap();
     assert_eq!(qlirgo::run(&args).exit_code, 0);

@@ -42,7 +42,7 @@ fn managed(root: &Path, command: &str, extra: &[&str], expected: i32) -> Value {
 }
 fn standalone(root: &Path, expected: i32) -> Value {
     report(
-        Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        Command::new(env!("CARGO_BIN_EXE_qlilint"))
             .arg(root)
             .arg("--format=json")
             .output()
@@ -125,7 +125,7 @@ fn effective_configuration_normalizes_names_but_input_snapshots_do_not() {
         }
         assert_eq!(
             standalone(&root.path().join("src"), 0)["format"],
-            "qlinties.result"
+            "qlilint.result"
         );
     }
     assert!(configurations.windows(2).all(|pair| pair[0] == pair[1]));
@@ -248,12 +248,7 @@ fn nested_manifest_pairs_are_checked_before_any_tool_execution() {
         format!("{MANIFEST}# mismatch"),
     )
     .unwrap();
-    managed(
-        root.path(),
-        "lint",
-        &["--qlinties", "/nonexistent-child"],
-        1,
-    );
+    managed(root.path(), "lint", &["--qlilint", "/nonexistent-child"], 1);
     let value = standalone(&root.path().join("src"), 1);
     assert_eq!(value["diagnostics"][0]["id"], "manifest_conflict");
     assert!(!root.path().join("target").exists());
@@ -295,7 +290,7 @@ fn old_linter_json_is_rejected_without_running_a_fallback() {
     let value = managed(
         root.path(),
         "lint",
-        &["--qlinties", child.to_str().unwrap()],
+        &["--qlilint", child.to_str().unwrap()],
         1,
     );
     assert_eq!(value["diagnostics"][0]["id"], "invalid_tool_response");
@@ -392,7 +387,7 @@ fn malformed_versions_fail_before_tool_selection_or_artifact_publication() {
             let root = project(names, &manifest);
             for command in ["check", "build", "lint", "fmt", "doc", "test"] {
                 let options: &[&str] = match command {
-                    "lint" => &["--qlinties", "/nonexistent-child"],
+                    "lint" => &["--qlilint", "/nonexistent-child"],
                     "fmt" => &["--qlifmt", "/nonexistent-child"],
                     "doc" => &["--qlidoc", "/nonexistent-child"],
                     _ => &[],

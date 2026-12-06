@@ -56,9 +56,14 @@ jobs:
       - name: Bind the actual registry dependency for runtime checking
         shell: bash
         run: |
+          release_toolchain=1.85.0
+          if [[ -f rust-toolchain.toml ]]; then
+            release_toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+            rustup toolchain install "$release_toolchain" --profile minimal
+          fi
           rustup toolchain install 1.85.0 --profile minimal
-          cargo +1.85.0 fetch --locked
-          cargo +1.85.0 metadata --frozen --format-version=1 > "$RUNNER_TEMP/published-dependencies.json"
+          cargo "+$release_toolchain" fetch --locked
+          cargo "+$release_toolchain" metadata --frozen --format-version=1 > "$RUNNER_TEMP/published-dependencies.json"
           qleisli_source_root="$(python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/published-dependencies.json" --manifest-path=Cargo.toml)"
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
       - name: Prepare the linked Qleisli kernel
@@ -104,7 +109,7 @@ jobs:
             uname -a
             if [[ '${{ runner.os }}' == 'macOS' ]]; then sw_vers; fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify the exact crates.io installation
+      - name: Verify the exact crates.io installation on the MSRV
         shell: bash
         run: |
           prefix="$RUNNER_TEMP/registry-install"

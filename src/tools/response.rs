@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::qlinties_engine::policy::{CapturedPolicy, Policy};
+use crate::qlilint_engine::policy::{CapturedPolicy, Policy};
 use crate::report::{Diagnostic, Envelope};
 use crate::snapshot::{Files, FrozenSources};
 use crate::{PROFILE, QLEISLI_VERSION, VERSION};
@@ -114,7 +114,7 @@ pub(super) fn version_response(
         .map_err(|_| transport("Selected tool returned an invalid version report."))?;
     let identity = match (name, report.result) {
         ("qlidoc", VersionResult::Direct(tool))
-        | ("qlinties" | "qlifmt", VersionResult::Wrapped(VersionTool { tool })) => tool,
+        | ("qlilint" | "qlifmt", VersionResult::Wrapped(VersionTool { tool })) => tool,
         _ => {
             return Err(transport(
                 "Selected tool returned an incompatible version result.",
@@ -248,22 +248,22 @@ pub(super) fn lint_response(
     configured: Option<&CapturedPolicy>,
 ) -> Result<Envelope, Diagnostic> {
     let _: Response<Option<LintResult>> = serde_json::from_slice(bytes).map_err(|_| {
-        transport("qlinties returned repeated fields, unsupported fields or invalid field types.")
+        transport("qlilint returned repeated fields, unsupported fields or invalid field types.")
     })?;
     let value: Value = serde_json::from_slice(bytes)
-        .map_err(|_| transport("qlinties did not emit a complete JSON response."))?;
+        .map_err(|_| transport("qlilint did not emit a complete JSON response."))?;
     if !closed_object(&value, ENVELOPE_FIELDS)
-        || value["format"] != "qlinties.result"
+        || value["format"] != "qlilint.result"
         || value["version"] != 1
         || value["command"] != "lint"
         || !["ok", "error"].contains(&value["outcome"].as_str().unwrap_or(""))
     {
         return Err(transport(
-            "qlinties returned an unsupported or malformed envelope.",
+            "qlilint returned an unsupported or malformed envelope.",
         ));
     }
     let Some(diagnostics) = value["diagnostics"].as_array() else {
-        return Err(transport("qlinties diagnostics must be an array."));
+        return Err(transport("qlilint diagnostics must be an array."));
     };
     let defaults = Policy::default();
     let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
@@ -276,7 +276,7 @@ pub(super) fn lint_response(
             || !diagnostic["message"].is_string()
             || !(diagnostic["suggestion"].is_null() || diagnostic["suggestion"].is_string())
         {
-            return Err(transport("qlinties returned a malformed diagnostic."));
+            return Err(transport("qlilint returned a malformed diagnostic."));
         }
         let category = diagnostic["category"].as_str().unwrap_or("");
         let id = diagnostic["id"].as_str().unwrap_or("");
@@ -284,12 +284,12 @@ pub(super) fn lint_response(
         let primary = &diagnostic["primary"];
         if !location_valid(primary, sources, category == "compiler") {
             return Err(transport(
-                "qlinties diagnostic locations do not match the captured source bytes.",
+                "qlilint diagnostic locations do not match the captured source bytes.",
             ));
         }
         if category == "lint" {
             let rule = crate::rules::find(id)
-                .ok_or_else(|| transport("qlinties returned an unknown lint rule."))?;
+                .ok_or_else(|| transport("qlilint returned an unknown lint rule."))?;
             let path = primary["path"].as_str().expect("validated path");
             let span = Span::new(
                 primary["start"].as_u64().expect("validated start") as usize,
@@ -297,14 +297,14 @@ pub(super) fn lint_response(
             );
             if policy.uses_function_scopes(path) && !modules.contains_key(path) {
                 let source = std::str::from_utf8(&sources.files()[path])
-                    .map_err(|_| transport("qlinties returned a finding in non-UTF-8 input."))?;
+                    .map_err(|_| transport("qlilint returned a finding in non-UTF-8 input."))?;
                 let ast = parse_module(source)
-                    .map_err(|_| transport("qlinties returned a finding in unparsable input."))?;
+                    .map_err(|_| transport("qlilint returned a finding in unparsable input."))?;
                 modules.insert(path, ast);
             }
             if policy.level(rule, path, span, modules.get(path)).severity() != Some(severity) {
                 return Err(transport(
-                    "qlinties returned a severity outside the selected lint policy.",
+                    "qlilint returned a severity outside the selected lint policy.",
                 ));
             }
             lint_errors |= severity == "error";
@@ -330,7 +330,7 @@ pub(super) fn lint_response(
             || severity != "error"
         {
             return Err(transport(
-                "qlinties returned an unexpected diagnostic category.",
+                "qlilint returned an unexpected diagnostic category.",
             ));
         } else {
             compiler_failed = true;
@@ -339,7 +339,7 @@ pub(super) fn lint_response(
     let result = &value["result"];
     if result.is_null() {
         return Err(transport(
-            "qlinties omitted the captured source and tool identity binding.",
+            "qlilint omitted the captured source and tool identity binding.",
         ));
     }
     let mut fields = vec!["source_count", "source_id", "qleisli_check", "tool"];
@@ -347,7 +347,7 @@ pub(super) fn lint_response(
         fields.push("lint_config_id");
         if result["lint_config_id"] != configured.id() {
             return Err(transport(
-                "qlinties returned an unrelated lint configuration identity.",
+                "qlilint returned an unrelated lint configuration identity.",
             ));
         }
     }
@@ -357,13 +357,13 @@ pub(super) fn lint_response(
         || !step_valid(&result["qleisli_check"], sources.count())
     {
         return Err(transport(
-            "qlinties results are not bound to the captured sources.",
+            "qlilint results are not bound to the captured sources.",
         ));
     }
     let tool = &result["tool"];
-    if !tool_matches(tool, "qlinties", digest) {
+    if !tool_matches(tool, "qlilint", digest) {
         return Err(transport(
-            "qlinties tool identity or profile is incompatible.",
+            "qlilint tool identity or profile is incompatible.",
         ));
     }
     let failed = compiler_failed || lint_errors || deny && warnings;
@@ -373,11 +373,11 @@ pub(super) fn lint_response(
         || (compiler_failed && (lint_errors || warnings))
     {
         return Err(transport(
-            "qlinties exit status, outcome and diagnostics are inconsistent.",
+            "qlilint exit status, outcome and diagnostics are inconsistent.",
         ));
     }
     serde_json::from_value(value)
-        .map_err(|_| transport("qlinties returned malformed typed diagnostics."))
+        .map_err(|_| transport("qlilint returned malformed typed diagnostics."))
 }
 
 pub(super) fn redact(envelope: &mut Envelope, paths: &[&Path]) {
@@ -526,11 +526,11 @@ mod tests {
             })
         };
         let mut response = json!({
-            "format":"qlinties.result","version":1,"command":"lint","outcome":"error",
+            "format":"qlilint.result","version":1,"command":"lint","outcome":"error",
             "diagnostics":[diagnostic(text.rfind("not not").unwrap(), 2)],
             "result":{"source_count":1,"source_id":sources.source_id(),
                       "lint_config_id":policy.id(),"qleisli_check":{"status":"passed","reason":null},
-                      "tool":{"name":"qlinties","version":VERSION,"executable_sha256":"digest",
+                      "tool":{"name":"qlilint","version":VERSION,"executable_sha256":"digest",
                               "qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}
         });
         let parse = |value: &Value, configured| {
@@ -563,9 +563,9 @@ mod tests {
         .unwrap();
         let warning = json!({"id":"unused_import","category":"lint","severity":"warning", "primary":{"path":"module.qli","start":0,"end":1,"line":1,"column":1},"message":"advice","suggestion":null});
         let compiler = json!({"id":"type_mismatch","category":"compiler","severity":"error","primary":null,"message":"rejected","suggestion":null});
-        let mut response = json!({"format":"qlinties.result","version":1,"command":"lint","outcome":"error","diagnostics":[warning],
+        let mut response = json!({"format":"qlilint.result","version":1,"command":"lint","outcome":"error","diagnostics":[warning],
             "result":{"source_count":1,"source_id":sources.source_id(),"qleisli_check":{"status":"failed","reason":"compiler_error"},
-            "tool":{"name":"qlinties","version":VERSION,"executable_sha256":"digest","qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}});
+            "tool":{"name":"qlilint","version":VERSION,"executable_sha256":"digest","qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}});
         assert!(
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),

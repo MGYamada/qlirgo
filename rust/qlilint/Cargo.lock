@@ -267,7 +267,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "qlinties-engine"
+name = "qlilint-engine"
 version = "0.3.0"
 dependencies = [
  "libc",

@@ -1,2 +1,2 @@
-use qlirgo_tools::qlinties_engine;
-include!("../qrates/qlinties/tests/snapshot.rs");
+use qlirgo_tools::qlilint_engine;
+include!("../qrates/qlilint/tests/snapshot.rs");
