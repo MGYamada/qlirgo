@@ -92,7 +92,7 @@ fn bad(location: &Location, message: impl Into<String>) -> Diagnostic {
 
 // pulldown-cmark accepts spaces but not tabs after a closing fence.
 // Normalize the suffix for parsing and keep every original byte offset.
-fn normalize_fence_tabs(text: &str) -> Cow<'_, str> {
+pub(crate) fn normalize_fence_tabs(text: &str) -> Cow<'_, str> {
     let mut normalized = None;
     let mut start = 0;
     for line in text.split_inclusive('\n') {

@@ -11,6 +11,7 @@ use crate::support::snapshot::{Files, InputDirectory, portable_relative};
 pub enum PublicationError {
     Output(String),
     UnsafePath(String),
+    NoReplaceUnavailable,
     Mismatch,
 }
 
@@ -18,6 +19,8 @@ impl fmt::Display for PublicationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Output(message) | Self::UnsafePath(message) => formatter.write_str(message),
+            Self::NoReplaceUnavailable => formatter
+                .write_str("The filesystem must support atomic no-replace directory rename."),
             Self::Mismatch => {
                 formatter.write_str("Existing artifacts are inconsistent; nothing was overwritten.")
             }
@@ -801,6 +804,9 @@ mod unix {
                     Err(PublicationError::Mismatch)
                 }
             }
+            Err(
+                rustix::io::Errno::INVAL | rustix::io::Errno::NOTSUP | rustix::io::Errno::NOSYS,
+            ) => Err(PublicationError::NoReplaceUnavailable),
             Err(error) => Err(output_error(format!(
                 "Cannot atomically publish artifact: {error}"
             ))),

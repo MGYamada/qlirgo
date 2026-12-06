@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use qleisli::edition::Edition;
 use qleisli::frontend::compile::ParsedProgram;
+use qleisli::frontend::project::{SourcePolicy, read_source_file};
 use qleisli::interchange::native::Kernel;
 use qleisli::sim::{SimulationLimits, run_closed};
 use serde::Serialize;
@@ -53,6 +54,7 @@ struct Suite {
     documents: Files,
     local: Files,
     configuration: Files,
+    manifest_paths: BTreeMap<String, String>,
     source_root: Option<String>,
 }
 
@@ -63,12 +65,29 @@ impl Suite {
                 documents: capture_markdown(path)?,
                 local: Files::new(),
                 configuration: Files::from([("Qlirgo.toml".into(), EXAMPLE_MANIFEST.to_vec())]),
+                manifest_paths: BTreeMap::new(),
                 source_root: None,
             }),
             DocumentTestSelection::Qrate { manifest } => {
                 let qrate = manifest::capture(manifest.as_deref())?;
                 let configuration = qrate.source_configuration();
                 let docs = &qrate.manifest().docs.root;
+                let source_root = &qrate.manifest().source.root;
+                // Configuration capture prefers the canonical spelling and can
+                // stage either original name under it.
+                let manifest_paths = configuration
+                    .keys()
+                    .filter_map(|label| {
+                        crate::support::manifest::NAMES
+                            .iter()
+                            .map(|name| {
+                                let path = Path::new(label).with_file_name(name);
+                                format!("{source_root}/{}", path.display())
+                            })
+                            .find(|path| qrate.files().contains_key(path))
+                            .map(|path| (label.clone(), path))
+                    })
+                    .collect();
                 Ok(Self {
                     documents: qrate
                         .documentation_markdown()
@@ -77,7 +96,8 @@ impl Suite {
                         .collect(),
                     local: qrate.sources().files().clone(),
                     configuration,
-                    source_root: Some(qrate.manifest().source.root.clone()),
+                    manifest_paths,
+                    source_root: Some(source_root.clone()),
                 })
             }
         }
@@ -226,18 +246,33 @@ fn preparation_error(
     example: &Example,
     sources: &FrozenSources,
     failure: &qleisli::frontend::compile::Error,
-    stage_path: &str,
+    stage_root: &Path,
 ) -> Diagnostic {
     let source = failure
         .module()
         .and_then(|module| {
             let label = format!("{}.qli", module.replace("::", "/"));
+            if matches!(failure.code(), "project" | "edition") {
+                // The preparation error retains the module name but loses the path
+                // of a selecting manifest. Recover it from the same frozen stage.
+                let diagnostic =
+                    read_source_file(&stage_root.join(&label), SourcePolicy::default())
+                        .err()
+                        .filter(|diagnostic| {
+                            diagnostic.code == failure.code()
+                                && diagnostic.message == failure.message()
+                        })?;
+                let primary = diagnostic.primary?;
+                let path = primary.path.strip_prefix(stage_root).ok()?;
+                let manifest = suite.manifest_paths.get(&portable_relative(path).ok()?)?;
+                return Some(format!("{manifest}:{}:{}: ", primary.line, primary.column));
+            }
             let text = std::str::from_utf8(sources.files().get(&label)?).ok()?;
-            let offset = failure.span().start;
-            if !text.is_char_boundary(offset) {
+            let span = failure.span();
+            if span == Default::default() || text.get(span.start..span.end).is_none() {
                 return None;
             }
-            let (line, column) = crate::report::coordinates(text, offset);
+            let (line, column) = crate::report::coordinates(text, span.start);
             let label = suite
                 .source_root
                 .as_deref()
@@ -246,7 +281,9 @@ fn preparation_error(
             Some(format!("{label}:{line}:{column}: "))
         })
         .unwrap_or_default();
-    let message = failure.message().replace(stage_path, "<private>");
+    let message = failure
+        .message()
+        .replace(stage_root.to_string_lossy().as_ref(), "<private>");
     at_example(
         example,
         "doc_test_compile",
@@ -296,23 +333,61 @@ fn run_example(
         at_example(example, "doc_test_execution", error)
     })?;
     row.execution = "passed";
-    let matches = example.expected.matches(&observed);
-    row.observed = Some(observed);
-    if matches {
+    let result = if example.expected.matches(&observed) {
         row.comparison = "matched";
         Ok(())
     } else {
         row.comparison = "mismatched";
-        Err(at_example(
-            example,
-            "doc_test_mismatch",
-            format!(
-                "Expected {}, observed {}.",
-                json!(example.expected),
-                json!(row.observed.as_ref().expect("observed result"))
-            ),
-        ))
+        Err(mismatch(example, &observed))
+    };
+    row.observed = Some(observed);
+    result
+}
+
+fn distribution(outcomes: &BTreeMap<String, f64>) -> String {
+    outcomes
+        .iter()
+        .map(|(bits, probability)| {
+            let rounded = format!("{probability:.6}");
+            let probability = if *probability > 0.0 && rounded == "0.000000" {
+                format!("{probability:.5e}")
+            } else {
+                rounded
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            };
+            format!("{bits:?} with probability {probability}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn mismatch(example: &Example, observed: &BTreeMap<String, f64>) -> Diagnostic {
+    let (expected, width) = match &example.expected {
+        Expectation::Bits { bits } => (format!("bits {bits:?}"), Some(bits.len())),
+        Expectation::Distribution { probabilities } => (
+            format!("probabilities {}", distribution(probabilities)),
+            probabilities.keys().next().map(String::len),
+        ),
+    };
+    let mut message = format!("Expected {expected}. Observed {}.", distribution(observed));
+    if let Some((expected, actual)) = width
+        .zip(observed.keys().next().map(String::len))
+        .filter(|(expected, actual)| expected != actual)
+    {
+        message.push_str(&format!(
+            " Expected {expected} {}, but the entry returned {actual}.",
+            if expected == 1 { "bit" } else { "bits" }
+        ));
     }
+    let mut diagnostic = at_example(example, "doc_test_mismatch", message);
+    if matches!(example.expected, Expectation::Bits { .. }) && observed.len() > 1 {
+        diagnostic.suggestion = Some(
+            "If multiple outcomes are intended, declare their expected distribution with the probabilities key.".into(),
+        );
+    }
+    diagnostic
 }
 
 fn compile(
@@ -343,7 +418,7 @@ fn compile(
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     let stage_path = stage.root().to_string_lossy();
     let parsed = ParsedProgram::load(modules.clone())
-        .map_err(|error| preparation_error(suite, example, &sources, &error, &stage_path))?;
+        .map_err(|error| preparation_error(suite, example, &sources, &error, stage.root()))?;
     for (name, path) in modules {
         let label = path.strip_prefix(stage.root()).expect("staged source path");
         let portable = portable_relative(label)?;
@@ -387,7 +462,7 @@ fn compile(
             BTreeMap::new(),
             BTreeMap::new(),
         )
-        .map_err(|error| preparation_error(suite, example, &sources, &error, &stage_path))?;
+        .map_err(|error| preparation_error(suite, example, &sources, &error, stage.root()))?;
     let checker_path = checker.launch_path()?;
     let kernel = Kernel::new(checker_path, Edition::E2026);
     let result = selected
