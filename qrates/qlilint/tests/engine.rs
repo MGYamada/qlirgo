@@ -1327,6 +1327,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         ids,
         [
             "absolute_paths",
+            "adjoint_of_standard_involution",
             "bit_annihilator",
             "bit_complement",
             "bit_complemented_conjunctions",
@@ -1346,6 +1347,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "finish_unit_round_trip",
             "fresh_bit_immediately_consumed",
             "if_bit_mask",
+            "if_bit_or",
             "if_bit_xor",
             "if_complemented_condition",
             "if_fixed_bit_result",
@@ -1369,12 +1371,16 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "needless_bool",
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
+            "power_of_standard_involution",
             "redundant_locals",
             "redundant_repeat_one",
             "redundant_repeat_zero",
+            "redundant_standard_identity",
             "redundant_static_arithmetic",
             "redundant_static_comparison",
             "redundant_unit_statement",
+            "reflexive_static_requirement",
+            "scaled_static_comparison",
             "shadowed_by_literal_binding",
             "single_arm_match",
             "single_iteration_static_fold",
@@ -1994,6 +2000,81 @@ observe fn fresh() -> Bit { measure_z(init0()) }
     actual.sort_unstable();
     expected.sort_unstable();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn new_advisories_respect_checked_gate_identity_and_exact_source_patterns() {
+    let gates = r#"
+#![no_implicit_prelude]
+use facade::z;
+unitary fn run[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> requires Applicable(U) { U(q) }
+unitary fn inverse(q: Q<Bit>) -> Q<Bit> { run[adjoint(z)](q) }
+unitary fn even(q: Q<Bit>) -> Q<Bit> { run[power(std::gate::x, 2)](q) }
+unitary fn identity_call(q: Q<Bit>) -> Q<Bit> { std::gate::id[type(Bit)](q) }
+unitary fn quarter_turn(q: Q<Bit>) -> Q<Bit> { adjoint(std::gate::t)(q) }
+"#;
+    let local = r#"
+unitary fn id(q: Q<Bit>) -> Q<Bit> { std::gate::x(q) }
+unitary fn x(q: Q<Bit>) -> Q<Bit> { std::gate::t(q) }
+unitary fn use_local(q: Q<Bit>) -> Q<Bit> { adjoint(x)(power(x, 2)(id(q))) }
+"#;
+    let arithmetic = r#"
+fn disjunction(a: Bit, b: Bit) -> Bit { if a { b } else { 1 } }
+fn existing_mask(a: Bit, b: Bit) -> Bit { if a { b } else { 0 } }
+fn same_bit(a: Bit) -> Bit { if a { a } else { 1 } }
+fn computed(a: Bit, b: Bit) -> Bit { if a { 1 } else { not b } }
+fn bound[const n: Nat](b: Bit) -> Bit requires n >= n { b }
+fn other_bound[const n: Nat, const m: Nat](b: Bit) -> Bit requires n <= m { b }
+fn scaled[const n: Nat, const m: Nat](b: Bit) -> Bit {
+    if static n * 3 != 3 * m { b } else { not b }
+}
+fn unscaled[const n: Nat, const m: Nat](b: Bit) -> Bit {
+    if static n * 3 != 2 * m { b } else { not b }
+}
+"#;
+    let files = [
+        ("gates.qli", gates),
+        ("facade.qli", "pub use std::gate::z;"),
+        ("local.qli", local),
+        ("arithmetic.qli", arithmetic),
+    ];
+    let expected = [
+        ("adjoint_of_standard_involution", "gates.qli", "z"),
+        ("power_of_standard_involution", "gates.qli", "power(std::gate::x, 2)"),
+        ("redundant_standard_identity", "gates.qli", "std::gate::id[type(Bit)](q)"),
+        ("if_bit_or", "arithmetic.qli", "if a { b } else { 1 }"),
+        ("reflexive_static_requirement", "arithmetic.qli", "n >= n"),
+        ("scaled_static_comparison", "arithmetic.qli", "n * 3 != 3 * m"),
+    ];
+    let default = lint(&files, false);
+    assert!(warnings(&default).iter().all(|finding| {
+        !expected.iter().any(|(id, _, _)| finding.id == *id)
+    }));
+    let settings = expected.map(|(id, _, _)| {
+        serde_json::json!({"kind":"rule","id":id,"level":"deny"})
+    });
+    let report = lint_with_policy(&files, &serde_json::json!({
+        "version": 1,
+        "settings": settings,
+    }).to_string());
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope.diagnostics);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed",
+        "{:?}", report.envelope.diagnostics,
+    );
+    let diagnostics = &report.envelope.diagnostics;
+    assert_eq!(diagnostics.len(), expected.len(), "{diagnostics:?}");
+    for (id, path, highlighted) in expected {
+        let diagnostic = diagnostics.iter().find(|item| item.id == id).unwrap();
+        let location = diagnostic.primary.as_ref().unwrap();
+        let source = files.iter().find(|(label, _)| *label == path).unwrap().1;
+        assert_eq!(diagnostic.severity, "error");
+        assert_eq!(location.path, path);
+        assert_eq!(&source[location.start..location.end], highlighted);
+    }
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.id == "power_of_standard_involution" && diagnostic.message.contains("even")
+    }));
 }
 
 #[test]

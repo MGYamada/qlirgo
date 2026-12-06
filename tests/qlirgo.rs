@@ -657,6 +657,7 @@ fn configured_lint_agrees_with_standalone_on_scope_levels_and_exits() {
             ("redundant_static_comparison", "warning"),
             ("literal_static_arithmetic", "warning"),
             ("single_arm_match", "warning"),
+            ("if_bit_or", "warning"),
             ("if_repeated_condition", "warning"),
             ("unused_classical_parameter", "warning"),
             ("bit_complement", "warning"),
@@ -819,6 +820,13 @@ fn empty_qrates_keep_qlt_unavailable_and_generate_documentation() {
     let report = run(qrate.path(), "test", &[]);
     assert_eq!(report.exit_code, 1);
     assert_eq!(report.envelope.diagnostics[0].id, "backend_unavailable");
+    assert!(
+        report.envelope.diagnostics[0]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("qlirgo doc --test")
+    );
     assert_eq!(result(&report)["backend"]["status"], "unavailable");
     let tool = format!("--qlidoc={}", env!("CARGO_BIN_EXE_qlidoc"));
     let report = run(qrate.path(), "doc", &[&tool]);

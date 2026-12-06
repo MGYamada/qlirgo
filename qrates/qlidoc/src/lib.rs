@@ -73,6 +73,7 @@ struct Options {
     qrate_tests: Option<PathBuf>,
     qrate_docs: Option<PathBuf>,
     qrate_name: Option<String>,
+    qrate_link_roots: Option<[String; 2]>,
 }
 
 /// Extra HTML inputs and explicit source-listing selection.
@@ -90,6 +91,7 @@ impl HtmlInputs<'_> {
             qrate_tests: &Files::new(),
             markdown: &Files::new(),
             qrate_name: None,
+            qrate_link_roots: None,
         }
         .identity(source_id, include_private, format)
     }
@@ -100,6 +102,8 @@ pub(crate) struct ReferenceInputs<'a> {
     pub qrate_tests: &'a Files,
     pub markdown: &'a Files,
     pub qrate_name: Option<&'a str>,
+    // Source and documentation roots, relative to the owning qrate.
+    pub qrate_link_roots: Option<[&'a str; 2]>,
 }
 
 impl ReferenceInputs<'_> {
@@ -156,6 +160,10 @@ impl ReferenceInputs<'_> {
         if let Some(name) = self.qrate_name.filter(|_| format != OutputFormat::Markdown) {
             roles.insert("qrate_name".into(), name.as_bytes().to_vec());
         }
+        if let Some([source, docs]) = self.qrate_link_roots {
+            roles.insert("qrate_source_root".into(), source.as_bytes().to_vec());
+            roles.insert("qrate_docs_root".into(), docs.as_bytes().to_vec());
+        }
         if let Some(proofs) = self.html.proofs {
             roles.insert(
                 "lean".into(),
@@ -200,6 +208,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
     let mut qrate_tests = None;
     let mut qrate_docs = None;
     let mut qrate_name = None;
+    let mut qrate_link_roots = None;
     let mut json_mode = false;
     let mut remaining = args.iter();
     while let Some(arg) = remaining.next() {
@@ -280,6 +289,23 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
             if name.is_empty() || qrate_name.replace(name.to_owned()).is_some() {
                 return Err(usage_error("--qrate-name requires one nonempty name."));
             }
+        } else if let Some(roots) = arg
+            .to_str()
+            .and_then(|arg| arg.strip_prefix("--qrate-link-roots="))
+        {
+            let roots: [String; 2] = serde_json::from_str(roots).map_err(|_| {
+                usage_error("--qrate-link-roots requires two qrate-relative paths.")
+            })?;
+            if qrate_link_roots.is_some()
+                || roots.iter().any(|root| {
+                    portable_relative(Path::new(root)).ok().as_deref() != Some(root.as_str())
+                })
+            {
+                return Err(usage_error(
+                    "--qrate-link-roots requires one pair of canonical paths.",
+                ));
+            }
+            qrate_link_roots = Some(roots);
         } else if arg == "--output"
             || arg
                 .to_str()
@@ -346,12 +372,12 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
             "--qrate-tests requires HTML output for a path input.",
         ));
     }
-    if (qrate_docs.is_some() || qrate_name.is_some())
+    if (qrate_docs.is_some() || qrate_name.is_some() || qrate_link_roots.is_some())
         && (!matches!(input, Input::Path(_))
             || output_format.unwrap_or_default() == OutputFormat::Markdown)
     {
         return Err(usage_error(
-            "--qrate-docs and --qrate-name require HTML output for a QLI input.",
+            "Qrate documentation options require HTML output for a QLI input.",
         ));
     }
     Ok(Options {
@@ -364,6 +390,7 @@ fn options(args: &[OsString]) -> Result<Options, Diagnostic> {
         qrate_tests,
         qrate_docs,
         qrate_name,
+        qrate_link_roots,
     })
 }
 
@@ -445,6 +472,10 @@ fn run_with_verifier(
         qrate_tests: &qrate_tests,
         markdown: &markdown,
         qrate_name: opts.qrate_name.as_deref(),
+        qrate_link_roots: opts
+            .qrate_link_roots
+            .as_ref()
+            .map(|roots| [roots[0].as_str(), roots[1].as_str()]),
     };
     let documentation_id = (output_format != OutputFormat::Markdown).then(|| {
         reference.identity_with_std(
@@ -652,6 +683,7 @@ pub fn render_reference(
         qrate_tests: &Files::new(),
         markdown: &Files::new(),
         qrate_name: None,
+        qrate_link_roots: None,
     }
     .render(files, include_private, format)
     .map(|rendered| rendered.files)

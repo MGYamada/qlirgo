@@ -113,9 +113,10 @@ installed catalog in a script.
 
 ## Try the expanded catalog
 
-Catalog 12 adds 22 opt-in rules. Run `qlilint --list-rules --format=json`
-to check whether the installed bundle provides them. Try this Bit expression
-in `src/masks.qli`.
+The 0.3.0 release added 22 opt-in rules to catalog 12. The v0.3.1 catalog
+includes six more, for a total of 82 rules. Run `qlilint --list-rules
+--format=json` to inspect the installed catalog. Try this Bit expression in
+`src/masks.qli`.
 
 <!-- qlirgo-example {"id":"manual-catalog-twelve-xor","edition":"2026","expect":"check","files":["masks.qli"]} -->
 

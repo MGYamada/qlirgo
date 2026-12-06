@@ -1823,3 +1823,51 @@ fn compact_expressions_support_calls_tuples_negation_and_an_opt_in_function_body
         output.stdout
     );
 }
+
+#[test]
+fn trailing_block_comments_end_the_statement_line() {
+    let source = concat!(
+        "pub fn c1(b: Bit) -> Bit { /* why */ b }\n",
+        "pub fn second(b: Bit) -> Bit { let x = b; /* after */ let y = x; y }\n",
+        "pub fn third(b: Bit) -> Bit { if b { /* t */ b } else { /* e */ b } }\n",
+        "pub fn chain(b: Bit) -> Bit { /* first */ /* second */ b }\n",
+        "pub fn a_function_with_a_rather_long_name_to_fill(first_parameter: Bit) -> Bit { /* explanatory comment */ first_parameter }\n",
+    );
+    let root = root(&[]);
+    let first = buffer(root.path(), source.as_bytes(), &[]);
+    assert!(first.status.success(), "{first:?}");
+    let text = std::str::from_utf8(&first.stdout).unwrap();
+    for expected in [
+        "{ /* why */\n    b",
+        "; /* after */\n    let y",
+        "{ /* t */\n        b",
+        "{ /* e */\n        b",
+        "{ /* first */ /* second */\n    b",
+        "/* explanatory comment */\n    first_parameter",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    let second = buffer(root.path(), &first.stdout, &[]);
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(second.stdout, first.stdout);
+}
+
+#[test]
+fn compact_function_width_includes_spaces_around_angle_comparisons() {
+    let root = root(&[]);
+    for comparator in ["<", ">"] {
+        let body = format!("{{ if static n {comparator} m {{ b }} else {{ b }} }}");
+        let source = format!("pub fn p[const n: Nat, const m: Nat](b: Bit) -> Bit {body}\n");
+        for width in [body.len() - 1, body.len()] {
+            let config = format!("--config-option=single_line_fn_max_width={width}");
+            let first = buffer(root.path(), source.as_bytes(), &[&config]);
+            assert!(first.status.success(), "{first:?}");
+            let text = std::str::from_utf8(&first.stdout).unwrap();
+            assert_eq!(text.contains(&body), width == body.len(), "{text}");
+            assert_eq!(
+                buffer(root.path(), &first.stdout, &[&config]).stdout,
+                first.stdout
+            );
+        }
+    }
+}

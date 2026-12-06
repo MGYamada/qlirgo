@@ -110,21 +110,39 @@ pub(super) fn version_response(
     name: &str,
     digest: &str,
 ) -> Result<Value, Diagnostic> {
-    let report: Response<VersionResult> = serde_json::from_slice(bytes)
-        .map_err(|_| transport("Selected tool returned an invalid version report."))?;
+    if status != 0 {
+        return Err(transport(
+            "Selected tool did not run its version command successfully.",
+        ));
+    }
+    let incompatible_shape = || {
+        let value: Value = serde_json::from_slice(bytes)
+            .map_err(|_| transport("Selected tool returned an invalid version report."))?;
+        let result = &value["result"];
+        let version = result["tool"]["version"]
+            .as_str()
+            .or_else(|| result["version"].as_str());
+        let observed = version.map_or_else(String::new, |version| {
+            let preview: String = version.chars().take(128).collect();
+            format!(" Observed product version {preview:?}.")
+        });
+        Ok(Diagnostic::error(
+            "tool_incompatible",
+            "tool",
+            format!("Selected tool returned an incompatible version report.{observed}"),
+        ))
+    };
+    let Ok(report) = serde_json::from_slice::<Response<VersionResult>>(bytes) else {
+        return Err(incompatible_shape()?);
+    };
     let identity = match (name, report.result) {
         ("qlidoc", VersionResult::Direct(tool))
         | ("qlilint" | "qlifmt", VersionResult::Wrapped(VersionTool { tool })) => tool,
-        _ => {
-            return Err(transport(
-                "Selected tool returned an incompatible version result.",
-            ));
-        }
+        _ => return Err(incompatible_shape()?),
     };
     let tool = serde_json::to_value(identity)
         .map_err(|_| transport("Selected tool version could not be decoded."))?;
-    if status != 0
-        || report.format != format!("{name}.result")
+    if report.format != format!("{name}.result")
         || report.version != 1
         || report.command != "version"
         || report.outcome != "ok"
@@ -454,17 +472,20 @@ pub(super) fn syntax_response<R: DeserializeOwned + Serialize>(
             && diagnostic["id"] == "format_transform_skipped"
             && diagnostic["category"] == "qlifmt"
             && diagnostic["primary"].is_null();
-        let link_warning = status == 0
+        let document_warning = status == 0
             && name == "qlidoc"
             && fields.contains(&"documentation_input_id")
             && diagnostic["severity"] == "warning"
-            && diagnostic["id"] == "doc_link_rejected"
+            && matches!(
+                diagnostic["id"].as_str(),
+                Some("doc_link_rejected" | "doc_example_annotation")
+            )
             && diagnostic["category"] == "qlidoc"
             && diagnostic["primary"].is_null();
         has_error |= diagnostic["severity"] == "error";
         if !closed_object(diagnostic, DIAGNOSTIC_FIELDS)
             || (!transform_warning
-                && !link_warning
+                && !document_warning
                 && (diagnostic["severity"] != "error"
                     || !["qlirgo", "compiler", "tool"]
                         .contains(&diagnostic["category"].as_str().unwrap_or(""))))

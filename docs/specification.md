@@ -70,7 +70,7 @@ A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, 
 
 The semantic subject of a qrate is its local Qleisli modules, public declarations, and contracts checked by the selected Qleisli implementation. Its raw input identity is a provenance envelope and can also contain host-language sources, tests, and documentation. Including Rust in that envelope does not extend Qleisli checking to Rust or make the host engine part of a proved Qleisli interface. The standard tool qrates are management examples whose smoke interfaces do not describe or certify their Rust engines. Schema 2 provides local source management, an explicit language edition, and provenance; it does not promise registry identity, dependency compatibility, or a complete semantic package contract.
 
-The qlirgo 0.2.0 candidate links the Qleisli `=0.3.0` acceptance frontend. Nonempty qlirgo check/build and qlinties use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
+Qlirgo links the Qleisli `=0.3.0` acceptance frontend. Nonempty qlirgo check/build and qlilint use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
 
 qleisliup may launch a complete qlirgo bundle through its offline proxies. Its repository declaration and selection environment choose the executable bundle before qlirgo starts; qlirgo does not interpret `qleisli-toolchain.toml`, `QLEISLIUP_TOOLCHAIN`, `QLEISLIUP_HOME`, or manager state. Proxy selection does not change the linked checker or parser. Manager declarations outside the declared qrate inputs are not included in the current input identity or build snapshot. The [qleisliup compatibility plan](toolchains.md#qleisliup-compatibility-plan) specifies future development checks and protocol prerequisites without adding a current command, manifest field, or result field.
 
@@ -118,16 +118,17 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 - `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The initial version is `0.1.0` and the edition is explicitly `2026`. The root and declared subdirectories use the process umask. The starter includes a library source, a runnable Markdown example, and a test-root placeholder that survives Git clones. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands accept parent components and directory aliases when resolving the external parent of a new qrate or the existing directory to adopt. The default qrate name is the basename of the resulting directory. Declared roots remain descriptor-anchored and cannot be symlinks.
 - Init preserves existing files and puts a `.gitkeep` file in each new root. It probes the filesystem before creating roots and installs the manifest last using atomic no-replace rename or, when the flag is unsupported, a no-replace hard link. It rejects existing manifests. For schema-2 edition-only configuration, it explains how to add the qrate name, version and all three roots without rewriting existing TOML. Neither command runs a checker or invokes a version control tool.
+- New requires atomic no-replace directory rename on the destination filesystem. If the filesystem lacks it, create the destination with `mkdir` and run `qlirgo init` there.
 - `qlirgo metadata [--manifest-path=PATH]` validates and reports the selected manifest without traversing the declared roots or selecting a native checker. Its result has `manifest` (the selected filename), `schema_version`, `qrate` (name, version and edition) and `roots` (source, tests and docs with their declared relative paths).
 - The scaffold result has `path` (the supplied directory), `manifest`, `name` and `created` (project-relative paths). A successful init additionally reports `source_root` and `source_count` for regular `.qli` files in that root. The count is null if inspection fails. A count of zero is valid, and the human result explains how to set `[source].root` for another layout. A failed init that already created paths returns those paths with its error diagnostic.
 - `qlirgo doctor` checks the selected standard tools and performs ordinary native checking on a fixed library probe. It works outside a qrate. Its result has `tool` and `checks`. Each check has `name`, `status` (`ready`, `missing`, `incompatible` or `failed`), and `tool` (the compatible companion identity or null). A check failure exits 1 and returns its diagnostic and recovery advice alongside the other check results. Companion version mismatches identify the selected path and the reported and expected identities.
-- `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires write permission on the selected file and exactly one hard link. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
+- `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal in the manifest contents. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires an exclusive lock on the qrate directory and a writable manifest owned by the effective user with exactly one hard link. The atomic replacement preserves the read, write and execute permission bits. The new file receives the directory's normal ownership and ACL inheritance, and extended attributes and ACLs specific to the old file are discarded. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
-- qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. Do not substitute a host-language test runner.
+- qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. The diagnostic points to `qlirgo doc --test` for runnable Markdown examples. Do not substitute a host-language test runner.
 - qlilint <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
 - qlilint --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlilint --explain ID (also --explain=ID): explain an exact, case-sensitive qlilint rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
@@ -267,8 +268,10 @@ JSON reports use the `qlirgo.result` version 2 envelope, with command
 `doc-test` and an independently versioned `doctest_version` of 1 in the
 result. Each selected example reports its document and line, entry,
 expectation, combined source identity when captured, and the statuses of
-verification, execution and comparison. The primary diagnostic location identifies the Markdown annotation. Parse, source and native diagnostic messages include the captured QLI filename and a one-based line and column when the checker supplies a source position. Example coordinates are relative to their fenced file, and captured local modules use qrate-relative paths. A completed simulation reports the
-observed distribution even when it mismatches. Invalid annotations,
+verification, execution and comparison. The primary diagnostic location identifies the Markdown annotation. Inner diagnostic coordinates identify the captured file to which they belong when that file and its position can be established. Example coordinates are relative to their fenced file, and captured local modules and their manifests use qrate-relative paths. A completed simulation reports the
+observed distribution even when it mismatches. Mismatch messages use the
+annotation's expected bits or probabilities and rounded display probabilities.
+The JSON result retains the original numbers. Invalid annotations,
 compilation and checker failures, simulation failures and mismatches exit
 with status 1. An invocation with no runnable examples succeeds and reports
 `no_examples` without selecting a checker.
@@ -493,7 +496,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 73
+The human rule catalog shows each rule's default level. Catalog 12 has 79
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -626,6 +629,21 @@ is shared. A tuple pattern must reconstruct every matched component.
 Permuted components and wildcard patterns fall outside the tuple rules.
 The resource rules recognize specific checked calls and report advisory metadata.
 
+#### Standard gates, Bit disjunctions, and static comparisons
+
+These six advisory rules default to `allow` in catalog 12. Standard gate
+patterns recognize a canonical qualified path, a checked import of that
+bundled declaration, or an unshadowed name from the implicit prelude.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `adjoint_of_standard_involution` | complexity | An applied or static adjoint names the bundled X or Z as its operand. Point to the gate name. Both gates are their own exact adjoints. |
+| `if_bit_or` | complexity | A statement-free runtime conditional tests a local Bit and returns either literal one or a different bare local Bit. The result is a disjunction of the other Bit with the condition or its negation. |
+| `power_of_standard_involution` | complexity | An applied or static power repeats a named bundled X or Z with a literal natural count greater than one. Report whether the count is even or odd. Preserve input evaluation and ownership when reviewing the operation. |
+| `redundant_standard_identity` | complexity | A direct call to the bundled identity passes one quantum input through unchanged. Point to the whole call. |
+| `reflexive_static_requirement` | idiom | A `requires` predicate compares the same visible static Nat using `==`, `<=`, or `>=`. Point to the predicate. |
+| `scaled_static_comparison` | complexity | An `if static` compares two visible static Nat names each multiplied by the same literal greater than one. The ordering agrees with the unscaled names when both products are defined. Preserve any needed overflow checks. |
+
 ## Formatting and documentation
 
 The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlilint rule, rule identity or product/schema version is added.
@@ -660,8 +678,10 @@ arguments that exceed the width target may wrap at inner token boundaries.
 Fit decisions count the same token spelling and spaces used in the output,
 including spaces around static comparisons and the attached opening brace.
 A nested block uses one indentation level for its body, including inside a
-tuple or call. Trailing comments stay with their preceding code. Inline
-block comments between tokens stay on the same line.
+tuple or call. Trailing comments stay with their preceding code. After a
+block-opening brace or a semicolon, the next statement starts on a new line
+even when a block comment follows the delimiter. Other inline block comments
+between tokens stay on the same line.
 
 Standalone `qlifmt` accepts one directory, one or more regular `.qli`
 files, or one input `-` for stdin. Explicit file lists accept up to 4096
@@ -977,9 +997,16 @@ destinations are accepted. Absolute and protocol-relative paths, backslashes,
 control characters and other schemes are rejected. Rejected links render
 their labels as text and produce a warning naming the source file and
 destination. HTML generation reports up to sixteen detailed warnings and a
-count of any remaining rejected links. Long paths and destinations are
-abbreviated in those warnings. External URLs and unrelated relative Markdown
-destinations retain their destinations.
+count of omitted warnings. Long paths and destinations are abbreviated in those
+warnings. A relative link from a managed guide to a captured `.qli` file under
+the declared source root points to the generated module page, or to its source
+listing when `--include-source` is set. A relative `.md` link inside the
+documentation root that does not name a generated guide renders as text and
+produces a warning. External URLs and unrelated relative destinations retain
+their destinations. An invalid executable example annotation produces a warning
+with its guide, line and column. The page still renders, and example summaries
+in that guide stop at the first invalid annotation or the first example beyond
+the extraction limit.
 
 #### Bundled std verification records
 

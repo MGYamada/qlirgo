@@ -6,6 +6,7 @@
 - Pin Rust 1.99.1 for primary builds while retaining the separately tested Rust 1.85 minimum.
 - Prepare a verified HTML artifact for GitHub Pages with `qlidoc deploy`.
 - Rework qlifmt layout around syntax groups. Width-based breaks use the printed spacing and count the attached body brace.
+- Add six opt-in lint advisories for standard identity, adjoint and power operations, Bit disjunctions, and static Nat comparisons and requirements.
 
 ## qlirgo 0.3.0 — 2026-12-06
 

@@ -315,6 +315,12 @@ fn set_version_cannot_edit_through_a_concurrent_writer_or_symlink() {
     flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
     let failed = report(&project, &["set-version", "1.0.0"], 1);
     assert_eq!(failed["diagnostics"][0]["id"], "manifest_write_lock");
+    assert!(
+        failed["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Another set-version")
+    );
     assert_eq!(fs::read(&path).unwrap(), original);
     drop(held);
     let external = home.path().join("external");
@@ -534,4 +540,46 @@ fn doctor_checks_the_installed_bundle_and_reports_an_unset_checker() {
             .unwrap()
             .contains("QLEISLI_KERNEL")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_distinguishes_incompatible_version_json_from_a_failed_probe() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let isolated = home.path().join("qlirgo");
+    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &isolated).unwrap();
+    let formatter = home.path().join("qlifmt");
+    let run = |body: &str| {
+        fs::write(&formatter, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&formatter, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(&isolated)
+            .current_dir(home.path())
+            .env_remove("QLEISLI_KERNEL")
+            .args(["doctor", "--format=json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let report = run(concat!(
+        "printf '%s\\n' '{\"format\":\"qlifmt.result\",\"version\":1,\"command\":\"version\",",
+        "\"outcome\":\"ok\",\"diagnostics\":[],\"result\":{\"tool\":{\"name\":\"qlifmt\",",
+        "\"version\":\"0.4.0\",\"executable_sha256\":\"digest\",\"qleisli_version\":\"0.4.0\",",
+        "\"profile\":\"finite-v0\",\"edition\":\"2026\"}}}'",
+    ));
+    assert_eq!(report["result"]["checks"][1]["status"], "incompatible");
+    assert!(report["result"]["checks"][1]["tool"].is_null());
+    assert!(
+        report["diagnostics"][1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("0.4.0")
+    );
+
+    let failed = run("exit 1");
+    assert_eq!(failed["result"]["checks"][1]["status"], "failed");
+    let invalid = run("printf '%s\\n' 'not json'");
+    assert_eq!(invalid["result"]["checks"][1]["status"], "failed");
 }

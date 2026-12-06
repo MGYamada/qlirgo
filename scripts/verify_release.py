@@ -736,6 +736,12 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "trivial_static_requirement": "allow",
             "unchanged_static_tuple_carry": "allow",
             "unused_classical_local": "allow",
+            "adjoint_of_standard_involution": "allow",
+            "if_bit_or": "allow",
+            "power_of_standard_involution": "allow",
+            "redundant_standard_identity": "allow",
+            "reflexive_static_requirement": "allow",
+            "scaled_static_comparison": "allow",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]

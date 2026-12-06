@@ -13,7 +13,7 @@ use qleisli::frontend::ast::{
     Type, TypeDeclKind, TypeKind, UseDecl, VariantValue,
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
-use qleisli::frontend::project::{ImportKind, ModuleOrigin, Project, SourceModule};
+use qleisli::frontend::project::{ImportKind, ImportOrigin, ModuleOrigin, Project, SourceModule};
 use serde_json::json;
 
 use super::adapter;
@@ -826,7 +826,7 @@ struct Visitor<'a> {
     qualified_calls: Vec<&'a Ident>,
     bare_primitives: BTreeSet<&'static str>,
     classical_unit_calls: BTreeSet<&'a str>,
-    bare_std_init0: bool,
+    bare_std_functions: BTreeSet<&'static str>,
     findings: Vec<Finding>,
 }
 
@@ -845,14 +845,26 @@ impl<'a> Visitor<'a> {
             .into_iter()
             .filter(|name| !module.imports.contains_key(*name) && !has_declaration(name))
             .collect();
-        let bare_std_init0 = match module.imports.get("init0") {
-            Some(import) => {
-                import.module == "std::state"
-                    && import.name == "init0"
-                    && matches!(import.kind, ImportKind::Function(_))
-            }
-            None => !module.ast.no_implicit_prelude && !has_declaration("init0"),
-        };
+        let bare_std_functions = [
+            ("std::state", "init0"),
+            ("std::gate", "id"),
+            ("std::gate", "x"),
+            ("std::gate", "z"),
+        ]
+        .into_iter()
+        .filter_map(|(module_name, name)| {
+            let standard = match module.imports.get(name) {
+                Some(import) => {
+                    import.origin == ImportOrigin::Bundled
+                        && import.module == module_name
+                        && import.name == name
+                        && matches!(import.kind, ImportKind::Function(_))
+                }
+                None => !module.ast.no_implicit_prelude && !has_declaration(name),
+            };
+            standard.then_some(name)
+        })
+        .collect();
         let classical_unit_calls = module
             .ast
             .decls
@@ -869,7 +881,7 @@ impl<'a> Visitor<'a> {
             source: &module.source,
             bare_primitives,
             classical_unit_calls,
-            bare_std_init0,
+            bare_std_functions,
             ..Self::default()
         }
     }
@@ -1073,6 +1085,8 @@ impl<'a> Visitor<'a> {
                 Requirement::Predicate(predicate) => {
                     self.findings
                         .extend(patterns::trivial_requirement(predicate));
+                    let finding = self.reflexive_requirement(predicate);
+                    self.findings.extend(finding);
                     self.predicate(predicate);
                 }
             }
@@ -1312,7 +1326,9 @@ impl<'a> Visitor<'a> {
                         "When both sums are defined, their literal offsets select the second static branch.",
                     )
                 } else {
-                    return self.shifted_comparison(predicate);
+                    return self
+                        .shifted_comparison(predicate)
+                        .or_else(|| self.scaled_comparison(predicate));
                 }
             }
         };
@@ -1604,6 +1620,7 @@ impl<'a> Visitor<'a> {
             }
         }
         self.bit_mask(span, condition, first, second)
+            .or_else(|| self.bit_or(span, condition, first, second))
     }
 
     fn record_projection(&mut self, span: Span) {
@@ -1855,6 +1872,8 @@ impl<'a> Visitor<'a> {
                 if matches!(inner.kind, StaticOpKind::Inverse(_)) {
                     self.double_inverse(operation.span);
                 }
+                let finding = self.involution_operand(inner);
+                self.findings.extend(finding);
                 self.static_op(inner);
             }
             StaticOpKind::Controlled(inner) => self.static_op(inner),
@@ -1871,6 +1890,12 @@ impl<'a> Visitor<'a> {
                             operation.span,
                             "Repeating an operation once is redundant.",
                         )),
+                        NatKind::Number(count) => match &inner.kind {
+                            StaticOpKind::Name(name) => {
+                                self.power_of_involution(&name.text, count, operation.span)
+                            }
+                            _ => None,
+                        },
                         _ => None,
                     };
                     self.findings.extend(finding);
@@ -1962,6 +1987,8 @@ impl<'a> Visitor<'a> {
                 }
             }
             ExprKind::Adjoint { operation, input } => {
+                let finding = self.involution_operand(operation);
+                self.findings.extend(finding);
                 if matches!(operation.kind, StaticOpKind::Inverse(_)) {
                     let start = operation.span.end;
                     let end = self
@@ -2004,6 +2031,9 @@ impl<'a> Visitor<'a> {
                         "Repeating an operation once is redundant.",
                     ));
                 }
+                let finding =
+                    self.power_of_involution(&function.text, i128::from(*count), function.span);
+                self.findings.extend(finding);
                 self.name(function);
                 self.expr(input);
             }
@@ -2161,6 +2191,13 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
+                if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
+                    self.findings.push(Finding::new(
+                        &rules::REDUNDANT_STANDARD_IDENTITY,
+                        expression.span,
+                        rules::REDUNDANT_STANDARD_IDENTITY.description,
+                    ));
+                }
                 self.call(callee);
                 for arg in static_args {
                     self.static_op(arg);

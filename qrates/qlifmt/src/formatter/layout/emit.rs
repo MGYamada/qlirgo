@@ -16,6 +16,7 @@ pub(super) fn render(tape: &Tape<'_>, rules: &[Rule], settings: Settings, newlin
         frames: Vec::new(),
         inline_until: 0,
         clause_until: 0,
+        line_after_comments: false,
     };
     for index in 0..tape.items.len() {
         renderer.emit(index);
@@ -137,6 +138,7 @@ struct Renderer<'a, 'n> {
     frames: Vec<Frame>,
     inline_until: usize,
     clause_until: usize,
+    line_after_comments: bool,
 }
 
 impl Renderer<'_, '_> {
@@ -166,12 +168,13 @@ impl Renderer<'_, '_> {
                     .write(text, indent.blocks + indent.lists, slot.space);
                 let inline_right = text.starts_with("/*")
                     && !text.contains('\n')
-                    && self
-                        .tape
-                        .slots
-                        .get(index + 1)
-                        .is_some_and(|next| next.gap == Gap::Adjacent);
+                    && self.tape.items.get(index + 1).is_some_and(|next| {
+                        self.tape.slots[index + 1].gap == Gap::Adjacent
+                            && (!self.line_after_comments
+                                || matches!(next.piece, Piece::Comment(_)))
+                    });
                 if !inline_right {
+                    self.line_after_comments = false;
                     self.writer.line();
                 }
             }
@@ -296,18 +299,21 @@ impl Renderer<'_, '_> {
                 self.frames.last().map(|frame| frame.scope),
                 Some(Scope::Delimited(1..))
             );
-        let trailing_comment = self.tape.items.get(index + 1).is_some_and(|next| {
-            token(next).is_none() && self.tape.slots[index + 1].gap == Gap::Adjacent
-        });
-        if !trailing_comment
-            && (matches!(opened, Some(Scope::Block))
-                || *kind == Semicolon
-                || slot.header_end
-                || expanded && rule.after
-                || list_indent > 0
-                || ends_list_item)
+        if matches!(opened, Some(Scope::Block))
+            || *kind == Semicolon
+            || slot.header_end
+            || expanded && rule.after
+            || list_indent > 0
+            || ends_list_item
         {
-            self.writer.line();
+            // Keep an attached comment run on this line before breaking.
+            self.line_after_comments = self.tape.items.get(index + 1).is_some_and(|next| {
+                matches!(next.piece, Piece::Comment(_))
+                    && self.tape.slots[index + 1].gap == Gap::Adjacent
+            });
+            if !self.line_after_comments {
+                self.writer.line();
+            }
         }
     }
 
