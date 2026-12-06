@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.1 — 2026-12-07
 
+- Link the published Qleisli 0.3.1 crate and its matching native checker. Replay the standard-library documentation evidence with Lean and Mathlib 4.35.0.
 - Rename the bundled linter to `qlilint`, including the explicit tool option and JSON format identifier.
 - Pin Rust 1.99.1 for primary builds while retaining the separately tested Rust 1.85 minimum.
 - Prepare a verified HTML artifact for GitHub Pages with `qlidoc deploy`.

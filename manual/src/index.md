@@ -29,10 +29,9 @@ The other three executables also work on explicitly selected inputs.
 | `qlilint` | Inspect the lint catalog or check Qleisli source under a policy. |
 | `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
 
-This manual follows the 0.3.0 release line. Use the published beta
-to run the entire workshop while the formal release is in preparation.
-The [installation guide](installation.md#choose-a-version) shows which
-commands are available in each stage.
+This manual follows the 0.3.1 release. The
+[installation guide](installation.md#choose-a-version) describes the
+available bundle versions and checker pairing.
 
 For the language itself, start with the
 [Qleisli handbook](https://github.com/MGYamada/Qleisli/blob/main/docs/src/introduction.md).

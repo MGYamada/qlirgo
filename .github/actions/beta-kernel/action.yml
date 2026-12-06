@@ -14,18 +14,8 @@ runs:
           Darwin-x86_64) target=source ;;
           *) echo 'No supported Qleisli kernel for this host' >&2; exit 1 ;;
         esac
-        upstream="$RUNNER_TEMP/qleisli-stable-release"
-        mkdir "$upstream"
-        gh release view v0.3.0 -R MGYamada/Qleisli --json isDraft,isPrerelease,tagName \
-          | jq -e '.tagName == "v0.3.0" and (.isDraft or .isPrerelease | not)'
-        commit=$(gh api repos/MGYamada/Qleisli/commits/v0.3.0 --jq .sha)
-        assets=(-p qleisli-0.3.0.crate)
-        if [[ "$target" != source ]]; then
-          assets+=(-p SHA256SUMS -p "qleisli-kernel-0.3.0-$target.tar.gz")
-        fi
-        gh release download v0.3.0 -R MGYamada/Qleisli "${assets[@]}" -D "$upstream"
-        python3 "$GITHUB_ACTION_PATH/verify.py" "$QLEISLI_SOURCE_ROOT" "$upstream" \
-          Cargo.lock "$RUNNER_TEMP/beta-kernel" "$commit" "$target"
+        bash "$GITHUB_ACTION_PATH/fetch.sh" \
+          "$QLEISLI_SOURCE_ROOT" Cargo.lock "$RUNNER_TEMP/beta-kernel" "$target"
     - name: Copy Intel Mac toolchain configuration outside the bound sources
       if: runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash

@@ -24,7 +24,7 @@ except at sentence start. Preserve `Qlirgo.toml` and `Qlirgo.lock` spelling.
 
 ## Preserve Qleisli checking and explicit contracts
 
-Keep the exact Qleisli `=0.3.0` pin. Follow the
+Keep the exact Qleisli `=0.3.1` pin. Follow the
 [linked migration contract](docs/linked-qleisli-030.md) for captured
 configuration, the actual bundled `std` pairing, and explicit matching native
 acceptance. Preserve ordinary independent checking and skip native checking for

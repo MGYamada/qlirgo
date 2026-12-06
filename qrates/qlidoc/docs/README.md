@@ -36,7 +36,7 @@ single file or `qlirgo doc --test` for a qrate's documentation. See the
 [executable example format](../../../docs/specification.md#executable-markdown-examples).
 These commands compare actual simulator outcomes with the declared result.
 
-Generate both formats for the Qleisli 0.3.0 standard library embedded in the
+Generate both formats for the Qleisli 0.3.1 standard library embedded in the
 executable. Without `--output`, the default directory name gains a `stdlib-`
 prefix.
 

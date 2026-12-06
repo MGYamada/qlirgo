@@ -9,7 +9,7 @@ import re
 import stat
 import tomllib
 
-EXPECTED = "0.3.0"
+EXPECTED = "0.3.1"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEAN_031 = "leanprover/lean4:v4.35.0"
 MATHLIB_031 = "56a005855ea17e0b0958f73ec801ae140b0a1679"

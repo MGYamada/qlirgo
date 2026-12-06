@@ -10,31 +10,31 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-The [0.3.0 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0)
+The [0.3.1 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.1)
 supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
 in a version-specific prefix.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.0/install.sh -o install.sh
-sh install.sh --version 0.3.0 --prefix "$HOME/.local/qlirgo-0.3.0"
-export PATH="$HOME/.local/qlirgo-0.3.0/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.1/install.sh -o install.sh
+sh install.sh --version 0.3.1 --prefix "$HOME/.local/qlirgo-0.3.1"
+export PATH="$HOME/.local/qlirgo-0.3.1/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
 installation prefix.
 
-The published 0.3.0 bundle calls its linter `qlinties`. The development
-checkout uses `qlilint` for v0.3.1. See the [upgrade notes](docs/releasing.md#linter-upgrade).
+Version 0.3.1 renames the standalone linter to `qlilint`. For changes to the
+explicit command option and JSON format, see the [upgrade notes](docs/releasing.md#linter-upgrade).
 
 Checking, building, and linting nonempty sources and running executable
 documentation examples require an explicit `QLEISLI_KERNEL` path. Linux x86_64 and Apple Silicon users can download a
 matching checker. Intel Mac users can build it from the published crate.
-[Qleisli 0.3.0 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0) ·
+[Qleisli 0.3.1 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.1) ·
 [Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.0)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.1)
 and the [crate README](README.crates.md).
 
-## Start a qrate with qlirgo 0.3.0
+## Start a qrate
 
 With the matching checker selected, create
 and check a library qrate.
@@ -49,7 +49,7 @@ qlirgo doc --output-format=html
 qlirgo doc --test
 ```
 
-In the v0.3.1 preparation checkout, generate an HTML-only reference with
+Generate an HTML-only reference with
 `qlirgo doc --output-format=html --format=json > doc-report.json`. Give
 `qlidoc deploy` the reported artifact directory and `--report=doc-report.json`
 to prepare a GitHub Pages upload. The manual has the complete
@@ -76,8 +76,7 @@ for configuration, editor previews, and opt-in transformations.
 
 ## Enable an opt-in lint
 
-From a development bundle, set the checker path to the matching Qleisli
-checker. This example creates a scratch qrate and enables
+Set the checker path to the matching Qleisli checker. This example creates a scratch qrate and enables
 `double_negation` for one run.
 
 ```sh
@@ -118,7 +117,7 @@ show how to scope settings to a module or function.
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
-Generate both reference formats for the standard library embedded in Qleisli 0.3.0.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.1.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh

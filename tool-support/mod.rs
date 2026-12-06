@@ -8,5 +8,5 @@ pub mod report;
 pub mod snapshot;
 pub mod source;
 
-pub const QLEISLI_VERSION: &str = "0.3.0";
+pub const QLEISLI_VERSION: &str = "0.3.1";
 pub const PROFILE: &str = "finite-v0";

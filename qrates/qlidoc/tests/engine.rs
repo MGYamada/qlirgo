@@ -182,7 +182,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
     let report = run(&args);
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
     let result = report.envelope.result.as_ref().unwrap();
-    assert_eq!(result["bundled_std"]["version"], "0.3.0");
+    assert_eq!(result["bundled_std"]["version"], "0.3.1");
     assert_eq!(result["bundled_std"]["edition"], "2026");
     assert_eq!(result["qleisli_check"]["reason"], "syntax_only");
     assert_eq!(result["output_format"], "both");
@@ -198,8 +198,8 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         })
         .collect();
     assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
-    assert_eq!(result["source_count"], 8);
-    assert_eq!(result["files"].as_array().unwrap().len(), 39);
+    assert_eq!(result["source_count"], 7);
+    assert_eq!(result["files"].as_array().unwrap().len(), 35);
     for file in result["files"].as_array().unwrap() {
         let path = output.join(file["path"].as_str().unwrap());
         assert_eq!(file["sha256"], digest_path(&path).unwrap());
@@ -218,7 +218,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
             assert!(source.contains("id=\"L1\""));
             assert!(module.contains(&format!("source/{stem}.{extension}#L")));
         }
-        assert_eq!((declarations, reexports), (26, 6));
+        assert_eq!((declarations, reexports), (25, 6));
         let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
             .unwrap();
         assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));
@@ -233,7 +233,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         }
     }
     let transform = fs::read_to_string(output.join("source/std/transform.html")).unwrap();
-    assert!(transform.contains(r#"<span class="kw-quantum">qif</span>"#));
+    assert!(transform.contains(r#"<span class="kw-quantum">qfor</span>"#));
     let evidence = fs::read_to_string(output.join("evidence.html")).unwrap();
     assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
     assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
@@ -930,7 +930,7 @@ fn cli_is_one_json_envelope_with_portable_relative_paths_and_usage_exit_codes() 
     assert!(version.status.success());
     let version: Value = serde_json::from_slice(&version.stdout).unwrap();
     assert_eq!(version["result"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(version["result"]["qleisli_version"], "0.3.0");
+    assert_eq!(version["result"]["qleisli_version"], "0.3.1");
     for args in [
         vec!["--format=json"],
         vec!["", "--format=json"],
