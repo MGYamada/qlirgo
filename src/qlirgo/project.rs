@@ -124,6 +124,12 @@ pub(super) fn scaffold(
                         "project_exists",
                         "The destination already exists. Use qlirgo init to adopt an existing directory.",
                     ),
+                    PublicationError::NoReplaceUnavailable => {
+                        let mut diagnostic = project_error("project_write", failure.to_string());
+                        diagnostic.suggestion =
+                            Some("Create the directory with mkdir, then run qlirgo init in it.".into());
+                        diagnostic
+                    }
                     other => project_error("project_write", other.to_string()),
                 })?;
             let created = roots

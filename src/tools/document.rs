@@ -161,6 +161,9 @@ pub(crate) fn prepare(
         if let Some(name) = reference.qrate_name {
             args.push(format!("--qrate-name={name}"));
         }
+        if let Some(roots) = reference.qrate_link_roots {
+            args.push(format!("--qrate-link-roots={}", json!(roots)));
+        }
     }
     if html.include_source {
         args.push("--include-source".into());

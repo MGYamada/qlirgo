@@ -38,13 +38,16 @@ fn qrate_operation_with_verifier(
     let tool = orchestrator.to_value();
     if let QrateOperation::Test = operation {
         verify(&orchestrator)?;
+        let mut diagnostic = error(
+            "backend_unavailable",
+            "qlirgo",
+            "QLT execution is not implemented.",
+        );
+        diagnostic.suggestion =
+            Some("For runnable Markdown examples, use qlirgo doc --test.".into());
         return Ok(failed(
             "test",
-            error(
-                "backend_unavailable",
-                "qlirgo",
-                "QLT is not implemented; no substitute backend was run.",
-            ),
+            diagnostic,
             json!({
                 "input_id":qrate.input_id(),"source_count":qrate.sources().count(),"tool":tool,
                 "backend":{"name":"QLT","status":"unavailable","reason":"not_implemented"}
@@ -200,6 +203,10 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 markdown: &markdown,
                 qrate_name: (format != OutputFormat::Markdown)
                     .then_some(qrate.manifest().qrate.name.as_str()),
+                qrate_link_roots: (!markdown.is_empty()).then_some([
+                    qrate.manifest().source.root.as_str(),
+                    qrate.manifest().docs.root.as_str(),
+                ]),
             };
             let address = if format == OutputFormat::Markdown {
                 qrate.input_id().to_owned()

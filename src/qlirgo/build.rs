@@ -50,7 +50,8 @@ fn publication_error(error: crate::publication::PublicationError) -> Diagnostic 
     let id = match &error {
         crate::publication::PublicationError::Mismatch => "artifact_mismatch",
         crate::publication::PublicationError::UnsafePath(_) => "unsafe_output",
-        crate::publication::PublicationError::Output(_) => "build_output",
+        crate::publication::PublicationError::Output(_)
+        | crate::publication::PublicationError::NoReplaceUnavailable => "build_output",
     };
     Diagnostic::error(id, "qlirgo", error.to_string())
 }

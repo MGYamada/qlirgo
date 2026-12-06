@@ -8,6 +8,7 @@ use pulldown_cmark::{
 };
 use qleisli::frontend::lexer::{TokenKind, lex};
 
+use super::super::examples::{extract_document, normalize_fence_tabs};
 use crate::support::{
     document_examples::{Example, Expectation},
     report::Diagnostic,
@@ -34,11 +35,18 @@ pub(super) fn render(
     evidence: Option<&Evidence>,
 ) -> Result<Vec<Diagnostic>, Diagnostic> {
     let module_stems: BTreeSet<_> = document.modules.iter().map(|module| module.stem).collect();
-    let guides = prepare_guides(inputs.markdown)?;
     let mut warnings = LinkWarnings::default();
+    let guides = prepare_guides(
+        inputs.markdown,
+        inputs.qrate_link_roots.map(|[_, docs]| docs),
+        &mut warnings,
+    )?;
+    let include_source = std.is_some() || inputs.html.include_source;
     let links = ReferenceLinks {
         module_stems: &module_stems,
         guides: &guides,
+        qrate_roots: inputs.qrate_link_roots,
+        include_source,
     };
     let brand = if let Some(name) = inputs.qrate_name {
         name
@@ -106,7 +114,8 @@ pub(super) fn render(
             )
             .unwrap();
             if let Some(summary) = module.docs.lines().find(|line| !line.trim().is_empty()) {
-                let module_parser = Parser::new_ext(&module.docs, PROSE_OPTIONS);
+                let markdown = normalize_fence_tabs(&module.docs);
+                let module_parser = Parser::new_ext(&markdown, PROSE_OPTIONS);
                 let references = module_parser.reference_definitions();
                 let parser = Parser::new_with_broken_link_callback(
                     summary,
@@ -216,7 +225,6 @@ pub(super) fn render(
         )
         .into_bytes(),
     );
-    let include_source = std.is_some() || inputs.html.include_source;
     for module in &document.modules {
         let path = module.path("html");
         let content = module_page(
@@ -249,14 +257,48 @@ pub(super) fn render(
     Ok(warnings.finish())
 }
 
-struct Guide<'a> {
-    events: Vec<Event<'a>>,
+struct Guide {
+    events: Vec<Event<'static>>,
     heading: Option<String>,
     aliases: BTreeMap<String, String>,
     fragments: BTreeMap<String, String>,
 }
 
-fn prepare_guides(guides: &Files) -> Result<BTreeMap<&str, Guide<'_>>, Diagnostic> {
+fn prose_parser<'a>(
+    original: &'a str,
+    normalized: &'a str,
+) -> impl Iterator<Item = (Event<'a>, std::ops::Range<usize>)> {
+    let mut code_block = false;
+    Parser::new_ext(normalized, PROSE_OPTIONS)
+        .into_offset_iter()
+        .map(move |(event, range)| {
+            let event = match event {
+                Event::Start(Tag::CodeBlock(_)) => {
+                    code_block = true;
+                    event
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    code_block = false;
+                    event
+                }
+                Event::Text(text)
+                    if code_block
+                        && original[range.clone()] != normalized[range.clone()]
+                        && normalized[range.clone()] == *text =>
+                {
+                    Event::Text(original[range.clone()].into())
+                }
+                event => event,
+            };
+            (event, range)
+        })
+}
+
+fn prepare_guides<'a>(
+    guides: &'a Files,
+    docs_root: Option<&str>,
+    warnings: &mut LinkWarnings,
+) -> Result<BTreeMap<&'a str, Guide>, Diagnostic> {
     let mut prepared = BTreeMap::new();
     for (label, bytes) in guides {
         label
@@ -269,10 +311,14 @@ fn prepare_guides(guides: &Files) -> Result<BTreeMap<&str, Guide<'_>>, Diagnosti
         })?;
         let mut events = Vec::new();
         let mut examples = Vec::new();
-        // Keep rendering prose when a guide contains an invalid run annotation.
-        let _ = super::super::examples::extract_document(label, bytes, &mut examples);
+        let display_label =
+            docs_root.map_or_else(|| label.clone(), |root| format!("{root}/{label}"));
+        if let Err(diagnostic) = extract_document(&display_label, bytes, &mut examples) {
+            warnings.annotation(diagnostic);
+        }
         let mut locations = examples.iter().peekable();
-        for (event, range) in Parser::new_ext(source, PROSE_OPTIONS).into_offset_iter() {
+        let normalized = normalize_fence_tabs(source);
+        for (event, range) in prose_parser(source, &normalized) {
             if matches!(event, Event::Html(_))
                 && locations
                     .peek()
@@ -281,7 +327,7 @@ fn prepare_guides(guides: &Files) -> Result<BTreeMap<&str, Guide<'_>>, Diagnosti
                 let example = locations.next().expect("matching example");
                 events.extend(example_summary(example));
             } else {
-                events.push(event);
+                events.push(event.into_static());
             }
         }
         let (heading, aliases, fragments) = guide_headings(&mut events);
@@ -344,7 +390,7 @@ fn render_guides(
         }
         let prose = prose_events(
             hide_markdown_comments(guide.events.iter().cloned()),
-            |url| links.reported_destination(&origin, label, url, warnings),
+            |url| links.guide_destination(&origin, label, url, warnings),
         );
         html::push_html(
             &mut content,
@@ -706,7 +752,8 @@ fn module_page(
     let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
     render_prose(
         &mut page,
-        Parser::new_ext(&module.docs, PROSE_OPTIONS),
+        prose_parser(&module.docs, &normalize_fence_tabs(&module.docs))
+            .map(|(event, _)| event.into_static()),
         &mut destination,
     );
     if module.no_implicit_prelude {
@@ -765,7 +812,8 @@ fn module_page(
         page.push_str(&code_block(item.signature.trim_end()));
         render_prose(
             &mut page,
-            Parser::new_ext(&item.docs, PROSE_OPTIONS),
+            prose_parser(&item.docs, &normalize_fence_tabs(&item.docs))
+                .map(|(event, _)| event.into_static()),
             &mut destination,
         );
         if let Some(evidence) = evidence {
@@ -795,7 +843,8 @@ fn module_page(
                 page.push_str(&code_block(member.signature));
                 render_prose(
                     &mut page,
-                    Parser::new_ext(&member.docs, PROSE_OPTIONS),
+                    prose_parser(&member.docs, &normalize_fence_tabs(&member.docs))
+                        .map(|(event, _)| event.into_static()),
                     &mut destination,
                 );
             }
@@ -972,27 +1021,60 @@ fn prose_events<'a>(
 
 struct ReferenceLinks<'a> {
     module_stems: &'a BTreeSet<&'a str>,
-    guides: &'a BTreeMap<&'a str, Guide<'a>>,
+    guides: &'a BTreeMap<&'a str, Guide>,
+    qrate_roots: Option<[&'a str; 2]>,
+    include_source: bool,
 }
 
 #[derive(Default)]
 struct LinkWarnings {
     details: Vec<Diagnostic>,
     omitted: usize,
+    omitted_annotations: usize,
 }
 
 impl LinkWarnings {
+    const MAX_DETAILS: usize = 16;
+
+    fn annotation(&mut self, diagnostic: Diagnostic) {
+        if self.details.len() == Self::MAX_DETAILS {
+            self.omitted_annotations += 1;
+            return;
+        }
+        let location = diagnostic.primary.expect("example input error location");
+        self.details.push(Diagnostic {
+            severity: "warning".into(),
+            ..Diagnostic::error(
+                "doc_example_annotation",
+                "qlidoc",
+                format!(
+                    "{}:{}:{}: {} Example summaries stop at this annotation.",
+                    link_preview(&location.path),
+                    location.line,
+                    location.column,
+                    link_preview(&diagnostic.message),
+                ),
+            )
+        });
+    }
+
     fn reject(&mut self, label: &str, url: &str) {
+        self.link(label, url, "unsupported link destination");
+    }
+
+    fn missing_guide(&mut self, label: &str, url: &str) {
+        self.link(label, url, "link to a missing guide");
+    }
+
+    fn link(&mut self, label: &str, url: &str, reason: &str) {
         // Bound both the number and size of messages for the parent JSON transport.
-        const MAX_DETAILS: usize = 16;
-        if self.details.len() == MAX_DETAILS {
+        if self.details.len() == Self::MAX_DETAILS {
             self.omitted += 1;
         } else {
             let label = link_preview(label);
             let url = link_preview(url);
-            self.details.push(Self::warning(format!(
-                "{label:?}: unsupported link destination {url:?}."
-            )));
+            self.details
+                .push(Self::warning(format!("{label:?}: {reason} {url:?}.")));
         }
     }
 
@@ -1002,6 +1084,19 @@ impl LinkWarnings {
                 "Additional rejected links omitted: {}.",
                 self.omitted
             )));
+        }
+        if self.omitted_annotations > 0 {
+            self.details.push(Diagnostic {
+                severity: "warning".into(),
+                ..Diagnostic::error(
+                    "doc_example_annotation",
+                    "qlidoc",
+                    format!(
+                        "Additional example annotation warnings omitted: {}.",
+                        self.omitted_annotations
+                    ),
+                )
+            });
         }
         self.details
     }
@@ -1023,6 +1118,62 @@ fn link_preview(text: &str) -> Cow<'_, str> {
 }
 
 impl ReferenceLinks<'_> {
+    fn guide_destination<'a>(
+        &self,
+        from: &str,
+        label: &str,
+        url: CowStr<'a>,
+        warnings: &mut LinkWarnings,
+    ) -> Option<CowStr<'a>> {
+        if allowed_link(&url) && !external_link(&url) {
+            let split = url.find(['?', '#']).unwrap_or(url.len());
+            let (path, suffix) = url.split_at(split);
+            let [source, docs] = self.qrate_roots.unwrap_or(["src", "guides"]);
+            let guide_path = format!("{docs}/{label}");
+            let directory = guide_path.rsplit_once('/').map(|(directory, _)| directory);
+            if let Some(target) = resolve_relative(directory, path) {
+                if self.qrate_roots.is_some() {
+                    let stem = target
+                        .strip_prefix(source)
+                        .and_then(|tail| tail.strip_prefix('/'))
+                        .and_then(|file| file.strip_suffix(".qli"));
+                    if let Some(stem) = stem.filter(|stem| self.module_stems.contains(stem)) {
+                        let section = if self.include_source {
+                            "source"
+                        } else {
+                            "modules"
+                        };
+                        let destination =
+                            relative_link(from, &format!("{section}/{stem}.html"), None);
+                        return Some(format!("{destination}{suffix}").into());
+                    }
+                }
+                if let Some(guide) = target
+                    .strip_prefix(docs)
+                    .and_then(|tail| tail.strip_prefix('/'))
+                    .filter(|file| file.ends_with(".md"))
+                {
+                    if !self.guides.contains_key(guide) {
+                        warnings.missing_guide(&guide_path, &url);
+                        return None;
+                    }
+                    if resolve_relative(from.rsplit_once('/').map(|(directory, _)| directory), path)
+                        .as_deref()
+                        != Some(&format!("guides/{guide}"))
+                    {
+                        let destination = relative_link(from, &format!("guides/{guide}"), None);
+                        return self.destination(
+                            from,
+                            None,
+                            format!("{destination}{suffix}").into(),
+                        );
+                    }
+                }
+            }
+        }
+        self.reported_destination(from, label, url, warnings)
+    }
+
     fn destination<'a>(
         &self,
         from: &str,
