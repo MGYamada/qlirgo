@@ -21,7 +21,7 @@
     }
   },
   "format": "qlidoc.stdlib-evidence",
-  "plan_sha256": "sha256:582527c6070ae0af25e679a15bb38668a46774c87306c4130d162810f44d862c",
+  "plan_sha256": "sha256:3c71f7bfe8a722fb5be4f0a0da32bce5636c7be5a2c97a91ed85332badc1ac5f",
   "proof": {
     "axioms": [
       "Classical.choice",
@@ -48,18 +48,18 @@
       "output : Fin width → Bool"
     ],
     "proposition": "∀ (definitions : List QleisliKernel.QftGraph.Definition) (entry width : ℕ) (receipt : QleisliKernel.QftGraph.Receipt),\n  QleisliKernel.QftGraph.check definitions entry width = some receipt →\n    ∀ (actual : QleisliKernel.QftGraph.Action),\n      QleisliKernel.QftGraph.denote definitions entry = some actual →\n        ∀ (input output : Fin width → Bool),\n          Qleisli.QftGraph.coefficient width actual input output =\n            Complex.exp\n                (2 * ↑Real.pi * Complex.I * ↑(Qleisli.Qft.value width (Qleisli.Qft.finiteBits input)) *\n                    ↑(Qleisli.Qft.value width (Qleisli.Qft.finiteBits output)) /\n                  2 ^ width) /\n              ↑√(2 ^ width)",
-    "qleisli_commit": "1194674fc25c64e5cb2cf334174846cc640060b4",
+    "qleisli_commit": "c9f94d8b11923cea6fa03cf958049c95276f6a8b",
     "replay": "module_with_pinned_imports",
     "status": "verified",
     "theorem": "Qleisli.QftGraph.check_fourier"
   },
-  "qleisli_commit": "c0bbd76238a773b3c532611782fe9d46fc2750be",
-  "std_manifest_sha256": "sha256:35abd8eb5c93055135ad1c6ebf56dac984a059e5df0c3a924226670c1879e3a9",
-  "std_source_id": "sha256:e507e8c5b864d6751528ee51d7ba53c15e6771082f5e27de4b1a1f7447dd8e16",
+  "qleisli_commit": "c9f94d8b11923cea6fa03cf958049c95276f6a8b",
+  "std_manifest_sha256": "sha256:3ccedc581d5f657369bc4804adb60c0fa4c3ade61fabe4485ed80ea1785f6b72",
+  "std_source_id": "sha256:9c41b4cabbb925839d02ff262e65d15fa286f3becc8fd5b08422258f5c67ebe2",
   "tools": {
-    "checker": "sha256:0fcb56ae4470941333bc6bb1b43579a1b48172771e3f60e1a4e51c6ef50b3cf1",
-    "qleisli": "sha256:f31e23165fe2369ffa2da9bcafcfd8663539385b689e7cb90ac15416bd8aaa0d",
-    "qlirgo": "sha256:38efcb5b9a105c2adbdb8056905cde3649c1b23f83f3bed1e1676e97ae04c58e"
+    "checker": "sha256:f9182115115c2f73ece4b798b61740d332e9e204d4633b1e4123c5a569f50b65",
+    "qleisli": "sha256:1c256154f7751ae89a6c9598c3b79d52dc1f31837659e06d754c18bf13052645",
+    "qlirgo": "sha256:a5914801e933c24d99da6910c6b0ea43fcb42afc2314602c4e837fe7d93a46b0"
   },
   "version": 1
 }

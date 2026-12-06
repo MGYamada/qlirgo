@@ -27,12 +27,23 @@ class EvidenceTests(unittest.TestCase):
 
     def test_requires_unique_boolean_outcomes(self):
         row = {"bits": [True, False], "probability": 1}
-        self.assertEqual(distribution({"distribution": [row]}), {"10": 1})
+        self.assertEqual(distribution({"distribution": [row]}, "0.3.0"), {"10": 1})
         invalid = {**row, "bits": [1, False]}
         for rows in ([row, row], [invalid], [{**row, "probability": True}],
                      [{**row, "probability": float("inf")}]):
             with self.assertRaises(RuntimeError):
-                distribution({"distribution": rows})
+                distribution({"distribution": rows}, "0.3.0")
+
+    def test_requires_the_paired_runner_schema_and_coefficient_paradigm(self):
+        legacy = {"distribution": [{"bits": [False], "probability": 1}]}
+        current = {**legacy, "coefficient_paradigm": "R_infty"}
+        self.assertEqual(distribution(current, "0.3.1"), {"0": 1})
+        for payload, version in [(current, "0.3.0"), (legacy, "0.3.1"),
+                                 ({**current, "coefficient_paradigm": "other"}, "0.3.1"),
+                                 ({**current, "extra": None}, "0.3.1"), (current, "0.3.2")]:
+            with self.subTest(payload=payload, version=version):
+                with self.assertRaisesRegex(RuntimeError, "distribution schema"):
+                    distribution(payload, version)
 
     def test_rejects_unbound_or_failed_transport(self):
         report = b'{"format":"qleisli.result","version":1,"command":"run","outcome":"ok","diagnostics":[],"result":{}}\n'

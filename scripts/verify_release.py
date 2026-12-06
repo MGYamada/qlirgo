@@ -17,7 +17,7 @@ from release_version import qrate_version
 
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 TOOLS = ("qlirgo", *QRATES)
-QLEISLI_VERSION = "0.3.0"
+QLEISLI_VERSION = "0.3.1"
 # Release orchestration reads one authority; component declarations stay literal.
 PRODUCT_VERSION = tomllib.loads((Path(__file__).resolve().parents[1] / "Cargo.toml").read_text())["package"]["version"]
 
@@ -551,7 +551,7 @@ def verify_std_documentation(binary, environment, tool, std, qleisli_source_root
                 and b"<dt>Lean replay</dt><dd>Verified</dd>" in html
                 and b"Qleisli.QftGraph.check_fourier" in html,
                 "Missing, failed, or stale stdlib evidence")
-        require(b'<span class="kw-quantum">qif</span>' in generated["source/std/transform.html"],
+        require(b'<span class="kw-quantum">qfor</span>' in generated["source/std/transform.html"],
                 "Missing quantum syntax highlighting in the bundled source")
 
 

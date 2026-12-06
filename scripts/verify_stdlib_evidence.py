@@ -81,9 +81,15 @@ def envelope(data, tool, version, command):
     return report["result"]
 
 
-def distribution(result):
-    require(set(result) == {"distribution"} and type(result["distribution"]) is list,
-            "Expected the Qleisli 0.3.0 distribution schema")
+def distribution(result, qleisli_version):
+    if qleisli_version == "0.3.0":
+        require(set(result) == {"distribution"}, "Expected the Qleisli 0.3.0 distribution schema")
+    else:
+        require(qleisli_version == "0.3.1"
+                and set(result) == {"coefficient_paradigm", "distribution"}
+                and result["coefficient_paradigm"] == "R_infty",
+                "Expected the Qleisli 0.3.1 R_infty distribution schema")
+    require(type(result["distribution"]) is list, "Expected a list of outcomes")
     observed = {}
     width = None
     for row in result["distribution"]:
@@ -142,7 +148,7 @@ def observe(args, environment, std, tool, example, tolerance):
                                "--lean-kernel=" + str(args.checker), "--format=json",
                                "--source-bytes=" + str(EXAMPLE_LIMIT), "--project-bytes=" + str(EXAMPLE_LIMIT)],
                               root, environment), "qleisli", 1, "run")
-        observed = distribution(result)
+        observed = distribution(result, std["qleisli_version"])
         compare(example["expected"], observed, tolerance)
         require(file.read_bytes() == source and manifest.read_bytes() == MANIFEST,
                 "Example changed during verification")

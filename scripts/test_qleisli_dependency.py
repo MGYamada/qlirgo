@@ -20,11 +20,11 @@ class DependencyAssociationTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.manifest = self.root / "Cargo.toml"
-        self.manifest.write_text('[package]\nname="qlirgo"\nversion="0.1.9"\n[dependencies]\nqleisli="=0.3.0"\n')
-        self.source = self.root / "registry/qleisli-0.3.0"
-        files = {"Cargo.toml": '[package]\nname="qleisli"\nversion="0.3.0"\n',
-                 "lean-kernel/lean-toolchain": "leanprover/lean4:v4.30.0\n",
-                 "lean-kernel/lakefile.toml": 'name="qleisli_kernel"\nversion="0.3.0"\n',
+        self.manifest.write_text('[package]\nname="qlirgo"\nversion="0.1.9"\n[dependencies]\nqleisli="=0.3.1"\n')
+        self.source = self.root / "registry/qleisli-0.3.1"
+        files = {"Cargo.toml": '[package]\nname="qleisli"\nversion="0.3.1"\n',
+                 "lean-kernel/lean-toolchain": "leanprover/lean4:v4.35.0\n",
+                 "lean-kernel/lakefile.toml": 'name="qleisli_kernel"\nversion="0.3.1"\n',
                  "lean-kernel/lake-manifest.json": '{"packages":[]}',
                  "stdlib/Qlirgo.toml": "not interpreted here", "src/frontend/source.rs": "source",
                  "lean-kernel/Main.lean": "source", "lean-kernel/Audit.lean": "source",
@@ -35,16 +35,28 @@ class DependencyAssociationTests(unittest.TestCase):
             path = self.source / label
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
+        self.mathlib = {
+            "name": "mathlib", "type": "git", "inherited": False, "inputRev": "v4.35.0",
+            "rev": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+            "url": "https://github.com/leanprover-community/mathlib4",
+        }
+        for name in ("lean", "qptl"):
+            workspace = self.source / name
+            workspace.mkdir()
+            (workspace / "lean-toolchain").write_text("leanprover/lean4:v4.35.0\n")
+            (workspace / "lakefile.toml").write_text(
+                '[[require]]\nname = "mathlib"\nscope = "leanprover-community"\nrev = "v4.35.0"\n')
+            (workspace / "lake-manifest.json").write_text(json.dumps({"packages": [self.mathlib]}))
         self.metadata = {"version": 1, "packages": [
             {"id": "root", "name": "qlirgo", "manifest_path": str(self.manifest)},
-            {"id": "dependency", "name": "qleisli", "version": "0.3.0",
+            {"id": "dependency", "name": "qleisli", "version": "0.3.1",
              "source": "registry+https://github.com/rust-lang/crates.io-index", "manifest_path": str(self.source / "Cargo.toml")}],
             "resolve": {"root": "root", "nodes": [{"id": "root", "deps": [{"name": "qleisli", "pkg": "dependency"}]}]}}
 
     def test_explicit_root_and_direct_package_are_bound_without_a_resolver(self):
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
         self.assertEqual(dependency_root(self.metadata, self.manifest, self.source), self.source)
-        self.manifest.write_text(self.manifest.read_text().replace('qleisli="=0.3.0"', '[dependencies.qleisli]\nversion="=0.3.0"'))
+        self.manifest.write_text(self.manifest.read_text().replace('qleisli="=0.3.1"', '[dependencies.qleisli]\nversion="=0.3.1"'))
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
 
     def test_actual_qlirgo_root_workspace_declaration_is_bound(self):
@@ -52,28 +64,28 @@ class DependencyAssociationTests(unittest.TestCase):
         source_manifest = Path(__file__).resolve().parent.parent / "Cargo.toml"
         manifest = tomllib.loads(source_manifest.read_text(encoding="utf-8"))
         self.assertEqual(manifest["dependencies"]["qleisli"], {"workspace": True})
-        self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"], "=0.3.0")
+        self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"], "=0.3.1")
         self.manifest.write_bytes(source_manifest.read_bytes())
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
-                                 '[workspace.dependencies.qleisli]\nversion="=0.3.0"\n')
+                                 '[workspace.dependencies.qleisli]\nversion="=0.3.1"\n')
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
 
     def test_workspace_inheritance_never_searches_ancestors_or_repairs_malformed_pins(self):
         invalid = [
             '[dependencies]\nqleisli={workspace=true}\n',
-            '[dependencies]\nqleisli={workspace=false}\n[workspace.dependencies]\nqleisli="=0.3.0"\n',
-            '[dependencies]\nqleisli={workspace=1}\n[workspace.dependencies]\nqleisli="=0.3.0"\n',
-            '[dependencies]\nqleisli={workspace=true,version="=0.3.0"}\n[workspace.dependencies]\nqleisli="=0.3.0"\n',
-            '[dependencies]\nqleisli={workspace=true,path="../other"}\n[workspace.dependencies]\nqleisli="=0.3.0"\n',
+            '[dependencies]\nqleisli={workspace=false}\n[workspace.dependencies]\nqleisli="=0.3.1"\n',
+            '[dependencies]\nqleisli={workspace=1}\n[workspace.dependencies]\nqleisli="=0.3.1"\n',
+            '[dependencies]\nqleisli={workspace=true,version="=0.3.1"}\n[workspace.dependencies]\nqleisli="=0.3.1"\n',
+            '[dependencies]\nqleisli={workspace=true,path="../other"}\n[workspace.dependencies]\nqleisli="=0.3.1"\n',
             '[dependencies]\nqleisli={workspace=true}\n[workspace.dependencies]\nqleisli={workspace=true}\n',
             '[dependencies]\nqleisli={workspace=true}\n[workspace.dependencies]\nqleisli="=0.2.1"\n',
-            '[dependencies]\nqleisli={workspace=true}\n[workspace.dependencies]\nqleisli={version="=0.3.0",path="../other"}\n',
+            '[dependencies]\nqleisli={workspace=true}\n[workspace.dependencies]\nqleisli={version="=0.3.1",path="../other"}\n',
         ]
         # A valid enclosing workspace must not fill the explicitly missing same-manifest pin.
         enclosing = self.root / "enclosing"
         enclosing.mkdir()
-        (enclosing / "Cargo.toml").write_text('[workspace.dependencies]\nqleisli="=0.3.0"\n')
+        (enclosing / "Cargo.toml").write_text('[workspace.dependencies]\nqleisli="=0.3.1"\n')
         nested = enclosing / "nested"
         nested.mkdir()
         missing = nested / "Cargo.toml"
@@ -106,10 +118,10 @@ class DependencyAssociationTests(unittest.TestCase):
                 dependency_root(changed, self.manifest)
 
     def test_no_local_dependency_declaration_or_missing_link_is_filled_in(self):
-        self.manifest.write_text('[dependencies.qleisli]\nversion="=0.3.0"\npath="../other"\n')
+        self.manifest.write_text('[dependencies.qleisli]\nversion="=0.3.1"\npath="../other"\n')
         with self.assertRaisesRegex(RuntimeError, "Unsupported"):
             dependency_root(self.metadata, self.manifest)
-        self.manifest.write_text('[dependencies]\nqleisli="=0.3.0"\n')
+        self.manifest.write_text('[dependencies]\nqleisli="=0.3.1"\n')
         changed = copy.deepcopy(self.metadata)
         changed["resolve"]["nodes"][0]["deps"] = []
         with self.assertRaisesRegex(RuntimeError, "Missing or duplicate"):
@@ -142,26 +154,13 @@ class DependencyAssociationTests(unittest.TestCase):
 
     def test_v031_requires_fixed_lean_and_mathlib_in_both_proof_workspaces(self):
         lean = "leanprover/lean4:v4.35.0\n"
-        revision = "56a005855ea17e0b0958f73ec801ae140b0a1679"
-        mathlib = {"name": "mathlib", "type": "git", "inherited": False, "inputRev": "v4.35.0",
-                   "rev": revision, "url": "https://github.com/leanprover-community/mathlib4"}
-        native = self.source / "lean-kernel"
-        (native / "lean-toolchain").write_text(lean)
-        (native / "lakefile.toml").write_text('name = "qleisli_kernel"\nversion = "0.3.1"\n')
-        for name in ("lean", "qptl"):
-            workspace = self.source / name
-            workspace.mkdir()
-            (workspace / "lean-toolchain").write_text(lean)
-            (workspace / "lakefile.toml").write_text(
-                '[[require]]\nname = "mathlib"\nscope = "leanprover-community"\nrev = "v4.35.0"\n')
-            (workspace / "lake-manifest.json").write_text(json.dumps({"packages": [mathlib]}))
         verify_lean_sources(self.source, "0.3.1")
         qptl_toolchain = self.source / "qptl/lean-toolchain"
         qptl_toolchain.write_text("leanprover/lean4:v4.30.0\n")
         with self.assertRaisesRegex(RuntimeError, "qptl must pin"):
             verify_lean_sources(self.source, "0.3.1")
         qptl_toolchain.write_text(lean)
-        mathlib["rev"] = "a" * 40
+        mathlib = {**self.mathlib, "rev": "a" * 40}
         (self.source / "lean/lake-manifest.json").write_text(json.dumps({"packages": [mathlib]}))
         with self.assertRaisesRegex(RuntimeError, "lean must declare and lock Mathlib"):
             verify_lean_sources(self.source, "0.3.1")
@@ -173,7 +172,7 @@ class DependencyAssociationTests(unittest.TestCase):
         other_manifest.parent.mkdir()
         other_manifest.write_bytes(self.manifest.read_bytes())
         checksum = "a" * 64
-        lock = ('version=4\n[[package]]\nname="qleisli"\nversion="0.3.0"\n'
+        lock = ('version=4\n[[package]]\nname="qleisli"\nversion="0.3.1"\n'
                 'source="registry+https://github.com/rust-lang/crates.io-index"\nchecksum="' + checksum + '"\n')
         (self.manifest.parent / "Cargo.lock").write_text(lock)
         (other_manifest.parent / "Cargo.lock").write_text(lock)

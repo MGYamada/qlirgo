@@ -20,8 +20,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         for label, content in {
-            "Cargo.toml": '[package]\nname="qleisli"\nversion="0.3.0"\n',
-            "stdlib/Qlirgo.toml": 'schema-version=2\n[qrate]\nname="std"\nversion="0.3.0"\nedition="2026"\n',
+            "Cargo.toml": '[package]\nname="qleisli"\nversion="0.3.1"\n',
+            "stdlib/Qlirgo.toml": 'schema-version=2\n[qrate]\nname="std"\nversion="0.3.1"\nedition="2026"\n',
             "stdlib/src/a.qli": "unitary fn a(q:Q<Bit>)->Q<Bit>{q}\n",
             "stdlib/src/b.qli": "unitary fn b(q:Q<Bit>)->Q<Bit>{h(q)}\n",
             "src/frontend/source.rs": '''impl BundledRegistry {
@@ -123,8 +123,8 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_full_release_pair_and_explicit_edition_are_not_inferred(self):
         path = self.root / "stdlib/Qlirgo.toml"
         original = path.read_text()
-        for old, new in [('version="0.3.0"', 'version="0.3.0-beta"'),
-                         ('version="0.3.0"', 'version="0.3.0-beta+other"'),
+        for old, new in [('version="0.3.1"', 'version="0.3.0-beta"'),
+                         ('version="0.3.1"', 'version="0.3.0-beta+other"'),
                          ('edition="2026"', 'edition="2027"'),
                          ('edition="2026"', ''), ('name="std"', 'name="other"')]:
             with self.subTest(new=new):
