@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add six opt-in lint advisories for standard identity, adjoint and power operations, Bit disjunctions, and static Nat comparisons and requirements.
+
 ## qlirgo 0.3.0 — 2026-12-06
 
 - Create and adopt local library qrates, inspect manifests, edit qrate versions, and diagnose bundle setup with the qlirgo CLI.

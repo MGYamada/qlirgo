@@ -958,9 +958,82 @@ pub const UNUSED_CLASSICAL_LOCAL: Rule = Rule {
     suggestion: "Use the value or mark the binding as intentional, preserving any evaluation and quantum operations.",
 };
 
+pub const ADJOINT_OF_STANDARD_INVOLUTION: Rule = Rule {
+    id: "adjoint_of_standard_involution",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { adjoint(x)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { x(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An adjoint names the standard X or Z gate as its operand.",
+    rationale: "The bundled X and Z gates are their own adjoints with their exact phase.",
+    suggestion: "Use the same gate without the adjoint if the explicit inverse is unnecessary.",
+};
+
+pub const IF_BIT_OR: Rule = Rule {
+    id: "if_bit_or",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { if a { 1 } else { b } }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { not (not a and not b) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Bit conditional computes a disjunction of two distinct local Bits, with one possibly negated.",
+    rationale: "Two local Bit reads can express this result directly with negation and conjunction.",
+    suggestion: "Use De Morgan's law if a Bit expression makes the condition clearer.",
+};
+
+pub const POWER_OF_STANDARD_INVOLUTION: Rule = Rule {
+    id: "power_of_standard_involution",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { power(z, 3)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { z(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A literal power greater than one repeats the standard X or Z gate.",
+    rationale: "Applying the same bundled involution twice gives the identity with exact phase.",
+    suggestion: "Consider using one application for an odd count or the identity for an even count. Preserve input evaluation and ownership.",
+};
+
+pub const REDUNDANT_STANDARD_IDENTITY: Rule = Rule {
+    id: "redundant_standard_identity",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::id[type(Bit)](q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { q }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A direct call applies the bundled identity gate to a quantum input.",
+    rationale: "The identity returns the input unchanged, including its Basis tree and exact phase.",
+    suggestion: "If the identity is unnecessary, return or pass its input directly while preserving evaluation and ownership.",
+};
+
+pub const REFLEXIVE_STATIC_REQUIREMENT: Rule = Rule {
+    id: "reflexive_static_requirement",
+    example: "fn sample[const n: Nat](b: Bit) -> Bit requires n <= n { b }",
+    corrected_example: Some("fn sample[const n: Nat](b: Bit) -> Bit { b }"),
+    group: Group::Idiom,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "This requirement compares the same static natural with a reflexive operator.",
+    rationale: "Equality and non-strict ordering hold when both operands are the same natural.",
+    suggestion: "Remove the requirement if it is not intentional documentation.",
+};
+
+pub const SCALED_STATIC_COMPARISON: Rule = Rule {
+    id: "scaled_static_comparison",
+    example: "fn sample[const n: Nat, const m: Nat](b: Bit) -> Bit { if static 2 * n < m * 2 { b } else { not b } }",
+    corrected_example: None,
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both sides of a static comparison multiply a natural by the same literal greater than one.",
+    rationale: "Multiplying both operands by the same positive factor preserves their ordering when both products are defined.",
+    suggestion: "Compare the unscaled naturals if the multiplication and its overflow checks are unnecessary.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 76] = [
+pub const RULES: [Rule; 82] = [
     ABSOLUTE_PATHS,
+    ADJOINT_OF_STANDARD_INVOLUTION,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
     BIT_COMPLEMENTED_CONJUNCTIONS,
@@ -980,6 +1053,7 @@ pub const RULES: [Rule; 76] = [
     FINISH_UNIT_ROUND_TRIP,
     FRESH_BIT_IMMEDIATELY_CONSUMED,
     IF_BIT_MASK,
+    IF_BIT_OR,
     IF_BIT_XOR,
     IF_COMPLEMENTED_CONDITION,
     IF_FIXED_BIT_RESULT,
@@ -1003,12 +1077,16 @@ pub const RULES: [Rule; 76] = [
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
+    POWER_OF_STANDARD_INVOLUTION,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_REPEAT_ZERO,
+    REDUNDANT_STANDARD_IDENTITY,
     REDUNDANT_STATIC_ARITHMETIC,
     REDUNDANT_STATIC_COMPARISON,
     REDUNDANT_UNIT_STATEMENT,
+    REFLEXIVE_STATIC_REQUIREMENT,
+    SCALED_STATIC_COMPARISON,
     SHADOWED_BY_LITERAL_BINDING,
     SINGLE_ARM_MATCH,
     SINGLE_ITERATION_STATIC_FOLD,

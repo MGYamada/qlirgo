@@ -2,8 +2,8 @@
 
 use super::{
     BindingKind, BitExpr, Block, Compare, Expr, ExprKind, Finding, NatKind, Natural, Ordering,
-    Pattern, PatternKind, Predicate, SimpleResult, Span, TokenKind, UseDecl, Visitor, lex, rules,
-    static_offset,
+    Pattern, PatternKind, Predicate, SimpleResult, Span, StaticOp, StaticOpKind, TokenKind,
+    UseDecl, Visitor, lex, rules, static_offset,
 };
 
 pub(super) fn compare(comparison: Compare, order: Ordering) -> bool {
@@ -216,6 +216,59 @@ impl<'a> Visitor<'a> {
         None
     }
 
+    pub(super) fn bit_or(
+        &self,
+        span: Span,
+        condition: &str,
+        first: BitExpr<'a>,
+        second: BitExpr<'a>,
+    ) -> Option<Finding> {
+        for (one, other, guard) in [(first, second, ""), (second, first, "not ")] {
+            if one.simple() != Some(SimpleResult::Bit(true)) {
+                continue;
+            }
+            let value = self
+                .local_bit_name(other)
+                .filter(|name| *name != condition)?;
+            return Some(Finding::new(
+                &rules::IF_BIT_OR,
+                span,
+                format!(
+                    "This conditional produces one when `{guard}{condition}` or `{value}` is one."
+                ),
+            ));
+        }
+        None
+    }
+
+    pub(super) fn reflexive_requirement(&self, predicate: &Predicate) -> Option<Finding> {
+        let (NatKind::Name(left), NatKind::Name(right)) =
+            (&predicate.left.kind, &predicate.right.kind)
+        else {
+            return None;
+        };
+        (self.same_static_name(left, right) && compare(predicate.comparison, Ordering::Equal)).then(
+            || {
+                Finding::new(
+                    &rules::REFLEXIVE_STATIC_REQUIREMENT,
+                    predicate.left.span.cover(predicate.right.span),
+                    rules::REFLEXIVE_STATIC_REQUIREMENT.description,
+                )
+            },
+        )
+    }
+
+    pub(super) fn scaled_comparison(&self, predicate: &Predicate) -> Option<Finding> {
+        let (left, factor) = literal_multiple(&predicate.left)?;
+        let (right, other_factor) = literal_multiple(&predicate.right)?;
+        (factor == other_factor && self.same_static_name(left, left)
+            && self.same_static_name(right, right)).then(|| Finding::new(
+                &rules::SCALED_STATIC_COMPARISON,
+                predicate.left.span.cover(predicate.right.span),
+                format!("Both sides multiply by {factor}. This preserves the ordering of `{left}` and `{right}` when both products are defined."),
+            ))
+    }
+
     pub(super) fn static_arithmetic_pattern(&self, natural: &Natural) -> Option<Finding> {
         if let NatKind::Add(left, right) = &natural.kind {
             if let (Some((left, a)), Some((right, b))) =
@@ -405,12 +458,61 @@ impl<'a> Visitor<'a> {
         .then_some(args)
     }
 
+    pub(super) fn standard_function(&self, written: &str, module_name: &str, name: &str) -> bool {
+        written.rsplit_once("::").map_or_else(
+            || {
+                written == name
+                    && self.bare_std_functions.contains(name)
+                    && !self.active_binders.contains_key(name)
+            },
+            |(module, member)| module == module_name && member == name,
+        )
+    }
+
+    fn standard_involution(&self, name: &str) -> bool {
+        ["x", "z"]
+            .into_iter()
+            .any(|gate| self.standard_function(name, "std::gate", gate))
+    }
+
+    pub(super) fn involution_operand(&self, operand: &StaticOp) -> Option<Finding> {
+        let StaticOpKind::Name(name) = &operand.kind else {
+            return None;
+        };
+        self.standard_involution(&name.text).then(|| {
+            Finding::new(
+                &rules::ADJOINT_OF_STANDARD_INVOLUTION,
+                operand.span,
+                format!("The standard gate `{}` is its own adjoint.", name.text),
+            )
+        })
+    }
+
+    pub(super) fn power_of_involution(
+        &self,
+        name: &str,
+        count: i128,
+        span: Span,
+    ) -> Option<Finding> {
+        let count = u32::try_from(count).ok().filter(|count| *count > 1)?;
+        self.standard_involution(name).then(|| {
+            let parity = if count % 2 == 0 {
+                "An even number of applications gives the identity."
+            } else {
+                "An odd number of applications gives one application of the gate."
+            };
+            Finding::new(
+                &rules::POWER_OF_STANDARD_INVOLUTION,
+                span,
+                format!("This power applies the standard gate `{name}` {count} times. {parity}"),
+            )
+        })
+    }
+
     fn fresh_bit(&self, expression: &Expr) -> bool {
         matches!(&expression.kind, ExprKind::Call { callee, static_args, args }
             if static_args.is_empty() && args.is_empty()
-                && (callee.text == "std::state::init0"
-                    || (callee.text == "init0" && self.bare_std_init0
-                        && !self.active_binders.contains_key("init0"))))
+                && self.standard_function(&callee.text, "std::state", "init0"))
     }
 
     pub(super) fn resource_pattern(&self, expression: &Expr) -> Option<Finding> {

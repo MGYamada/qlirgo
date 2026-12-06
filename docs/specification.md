@@ -496,7 +496,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 73
+The human rule catalog shows each rule's default level. Catalog 12 has 79
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -628,6 +628,21 @@ Bit patterns apply to runtime and basis expressions wherever the syntax
 is shared. A tuple pattern must reconstruct every matched component.
 Permuted components and wildcard patterns fall outside the tuple rules.
 The resource rules recognize specific checked calls and report advisory metadata.
+
+#### Standard gates, Bit disjunctions, and static comparisons
+
+These six advisory rules default to `allow` in catalog 12. Standard gate
+patterns recognize a canonical qualified path, a checked import of that
+bundled declaration, or an unshadowed name from the implicit prelude.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `adjoint_of_standard_involution` | complexity | An applied or static adjoint names the bundled X or Z as its operand. Point to the gate name. Both gates are their own exact adjoints. |
+| `if_bit_or` | complexity | A statement-free runtime conditional tests a local Bit and returns either literal one or a different bare local Bit. The result is a disjunction of the other Bit with the condition or its negation. |
+| `power_of_standard_involution` | complexity | An applied or static power repeats a named bundled X or Z with a literal natural count greater than one. Report whether the count is even or odd. Preserve input evaluation and ownership when reviewing the operation. |
+| `redundant_standard_identity` | complexity | A direct call to the bundled identity passes one quantum input through unchanged. Point to the whole call. |
+| `reflexive_static_requirement` | idiom | A `requires` predicate compares the same visible static Nat using `==`, `<=`, or `>=`. Point to the predicate. |
+| `scaled_static_comparison` | complexity | An `if static` compares two visible static Nat names each multiplied by the same literal greater than one. The ordering agrees with the unscaled names when both products are defined. Preserve any needed overflow checks. |
 
 ## Formatting and documentation
 
