@@ -61,11 +61,11 @@ async function checkStdlibSearch(qlidoc, executablePath, args) {
             const language = page.getByLabel('Language');
             const links = page.locator('.result:not([hidden]) a');
             const exact = 'std::transform::qft3';
-            const fuzzy = 'std::transform::qft2';
+            const fuzzy = ['std::transform::qft', 'std::transform::qft2'];
 
             for (const query of ['qft3', exact]) {
                 await input.fill(query);
-                assert.deepEqual(await links.allTextContents(), [exact, fuzzy], query);
+                assert.deepEqual(await links.allTextContents(), [exact, ...fuzzy], query);
             }
             await input.fill('"qft3"');
             assert.deepEqual(await links.allTextContents(), [exact]);
