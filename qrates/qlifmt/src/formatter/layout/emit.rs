@@ -299,19 +299,20 @@ impl Renderer<'_, '_> {
                 self.frames.last().map(|frame| frame.scope),
                 Some(Scope::Delimited(1..))
             );
-        if matches!(opened, Some(Scope::Block))
-            || *kind == Semicolon
+        let ends_statement_line = matches!(opened, Some(Scope::Block)) || *kind == Semicolon;
+        if ends_statement_line
             || slot.header_end
             || expanded && rule.after
             || list_indent > 0
             || ends_list_item
         {
-            // Keep an attached comment run on this line before breaking.
-            self.line_after_comments = self.tape.items.get(index + 1).is_some_and(|next| {
+            let trailing_comment = self.tape.items.get(index + 1).is_some_and(|next| {
                 matches!(next.piece, Piece::Comment(_))
                     && self.tape.slots[index + 1].gap == Gap::Adjacent
             });
-            if !self.line_after_comments {
+            // Defer statement breaks until after their attached comments.
+            self.line_after_comments = ends_statement_line && trailing_comment;
+            if !trailing_comment {
                 self.writer.line();
             }
         }
