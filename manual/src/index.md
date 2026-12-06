@@ -26,7 +26,7 @@ The other three executables also work on explicitly selected inputs.
 | --- | --- |
 | `qlirgo` | Create and inspect qrates, check their source, and run formatting, linting and documentation workflows. |
 | `qlifmt` | Format files or preview changes to files or editor buffers. |
-| `qlinties` | Inspect the lint catalog or check Qleisli source under a policy. |
+| `qlilint` | Inspect the lint catalog or check Qleisli source under a policy. |
 | `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
 
 This manual follows the 0.3.0 release line. Use the published beta

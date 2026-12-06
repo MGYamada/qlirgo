@@ -2,7 +2,7 @@
 
 pub mod adapter;
 pub mod policy;
-pub mod qlinties;
+pub mod qlilint;
 pub mod rules;
 pub use crate::support;
 

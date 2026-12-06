@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod deploy;
 pub(crate) mod examples;
 mod render;
 
@@ -24,6 +25,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
 const HELP: &str = "\
 qlidoc <file.qli|file.md|source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]\n\
+qlidoc deploy SITE --target=github-pages --report=PATH --output=PATH [--format=json]\n\
 qlidoc --help\n\
 qlidoc --version\n\
 --output and --proofs also accept space-separated paths. A .md file generates HTML.\n\
@@ -402,6 +404,9 @@ fn run_with_verifier(
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Report {
     let special: Vec<_> = args.iter().filter(|arg| *arg != "--format=json").collect();
+    if special.first().is_some_and(|arg| *arg == "deploy") {
+        return deploy::run(args, verify);
+    }
     if special.len() == 1 && (special[0] == "--help" || special[0] == "--version") {
         if args.iter().filter(|arg| *arg == "--format=json").count() > 1 {
             return usage("--format=json may only be specified once.");

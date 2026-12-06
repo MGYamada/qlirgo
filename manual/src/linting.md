@@ -18,7 +18,7 @@ fn repeated(a: Bit, b: Bit) -> Bit {
 ```
 
 ```sh
-qlinties --explain nested_bit_repetition
+qlilint --explain nested_bit_repetition
 qlirgo lint
 ```
 
@@ -87,9 +87,9 @@ for groups, `forbid`, and scope precedence.
 ## Explore the 0.3.0 catalog
 
 ```sh
-qlinties --list-rules
-qlinties --explain static_nat_zero_comparison
-qlinties --explain unchanged_static_fold_carry
+qlilint --list-rules
+qlilint --explain static_nat_zero_comparison
+qlilint --explain unchanged_static_fold_carry
 ```
 
 These three 0.3.0-alpha additions default to `allow`. Put the desired IDs
@@ -102,20 +102,21 @@ in `lint.json` as in the first example.
 | `unchanged_static_fold_carry` | A positive literal-range static fold that yields its single carry unchanged. |
 
 Beta also recognizes directly applied double inverses and adds 16 opt-in
-rules. For example, try `qlinties --explain bit_factor_common_operand`
-for Bit expressions or `qlinties --explain unused_static_parameter` for
+rules. For example, try `qlilint --explain bit_factor_common_operand`
+for Bit expressions or `qlilint --explain unused_static_parameter` for
 static bindings. The
 [beta rule inventory](https://github.com/MGYamada/qlirgo/blob/v0.3.0-beta/docs/specification.md#catalog-11-additions)
 lists the additions. If a policy enables the `complexity` or `idiom`
 group, check the catalog of the installed release before using that policy
-across versions. Use `qlinties --list-rules --format=json` to read the
+across versions. Use `qlilint --list-rules --format=json` to read the
 installed catalog in a script.
 
 ## Try the expanded catalog
 
-Catalog 12 adds 22 opt-in rules. Run `qlinties --list-rules --format=json`
-to check whether the installed bundle provides them. Try this Bit expression
-in `src/masks.qli`.
+The 0.3.0 release added 22 opt-in rules to catalog 12. The v0.3.1 catalog
+includes six more, for a total of 82 rules. Run `qlilint --list-rules
+--format=json` to inspect the installed catalog. Try this Bit expression in
+`src/masks.qli`.
 
 <!-- qlirgo-example {"id":"manual-catalog-twelve-xor","edition":"2026","expect":"check","files":["masks.qli"]} -->
 
@@ -133,7 +134,7 @@ Enable the rule by adding this item to the policy's `settings` array.
 
 ```sh
 qlirgo lint --lint-config=lint.json
-qlinties --explain bit_xor_shared_operand
+qlilint --explain bit_xor_shared_operand
 ```
 
 The warning points to the outer xor. The two occurrences of `a` cancel

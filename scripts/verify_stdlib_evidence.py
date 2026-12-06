@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 
+from qleisli_dependency import verify_lean_sources
 from verify_release import expected_std, input_id, require, sha256, unique_object
 
 
@@ -149,16 +150,21 @@ def observe(args, environment, std, tool, example, tolerance):
             "check": "passed", "execution": "passed", "observed": observed}
 
 
-def audit_proof_inputs(root, plan, environment):
-    def git(cwd, *args):
-        return run(["git", *args], cwd, environment, allow_stderr=True).decode().strip()
+def git(cwd, environment, *args):
+    return run(["git", *args], cwd, environment, allow_stderr=True).decode().strip()
 
-    require(git(root, "rev-parse", "HEAD") == plan["qleisli_commit"]
-            and not git(root, "status", "--porcelain", "--untracked-files=normal", "--",
-                        "lean", "lean-kernel", "stdlib", "Cargo.toml", "src/frontend/source.rs"),
-            "Select the clean pinned Qleisli proof project")
+
+def audit_checkout(root, commit, environment, inputs, role):
+    require(git(root, environment, "rev-parse", "HEAD") == commit
+            and not git(root, environment, "status", "--porcelain", "--untracked-files=normal", "--", *inputs),
+            f"Select the clean pinned Qleisli {role} checkout at {commit}")
+
+
+def audit_proof_inputs(root, plan, environment):
     lean = root / "lean"
     proof = plan["proof"]
+    audit_checkout(root, proof.get("qleisli_commit", plan["qleisli_commit"]),
+                   environment, ("lean", "lean-kernel"), "proof")
     require((lean / "lean-toolchain").read_text().strip() == proof["lean_toolchain"],
             "Wrong pinned Lean toolchain")
     manifest = (lean / "lake-manifest.json").read_bytes()
@@ -172,14 +178,15 @@ def audit_proof_inputs(root, plan, environment):
             require(package["dir"] == "../lean-kernel", "Unexpected local proof dependency")
             continue
         path = lean / ".lake/packages" / package["name"]
-        require(path.is_dir() and git(path, "rev-parse", "HEAD") == package["rev"]
-                and not git(path, "status", "--porcelain", "--untracked-files=normal"),
+        require(path.is_dir() and git(path, environment, "rev-parse", "HEAD") == package["rev"]
+                and not git(path, environment, "status", "--porcelain", "--untracked-files=normal"),
                 f"Wrong or modified proof dependency: {package['name']}")
     return lean
 
 
 def verify_proof(args, plan, environment):
-    lean = audit_proof_inputs(args.qleisli_source, plan, environment)
+    proof_source = args.proof_source or args.qleisli_source
+    lean = audit_proof_inputs(proof_source, plan, environment)
     proof = plan["proof"]
     binaries = {name: args.lean_bin / name for name in ("lean", "lake", "leanchecker")}
     identities = {name: digest(path) for name, path in binaries.items()}
@@ -202,10 +209,12 @@ def verify_proof(args, plan, environment):
             and result["parameters"] and set(result["axioms"]) <= {
                 "propext", "Classical.choice", "Quot.sound"},
             "Wrong theorem, missing premises, or unexpected axioms")
-    audit_proof_inputs(args.qleisli_source, plan, environment)
+    audit_proof_inputs(proof_source, plan, environment)
     require(identities == {name: digest(path) for name, path in binaries.items()}
             and digest(olean) == compiled_sha256 and digest(driver) == driver_sha256,
             "Proof inputs changed during replay")
+    if "qleisli_commit" in proof:
+        result["qleisli_commit"] = proof["qleisli_commit"]
     return {**result, "axioms": sorted(result["axioms"]), "status": "verified",
             "replay": "module_with_pinned_imports",
             "lean_commit": proof["lean_commit"], "mathlib_revision": proof["mathlib_revision"],
@@ -226,16 +235,22 @@ def verify(args):
     selected = {name: digest(getattr(args, name)) for name in ("qleisli", "checker", "qlirgo")}
     require(selected["qleisli"] == args.qleisli_sha256 and selected["checker"] == args.checker_sha256,
             "Selected Qleisli runner or native checker differs from the expected executable")
-    audit_proof_inputs(args.qleisli_source, plan, environment)
+    runtime_inputs = ("stdlib", "Cargo.toml", "src/frontend/source.rs")
+    audit_checkout(args.qleisli_source, plan["qleisli_commit"], environment, runtime_inputs, "runtime")
+    audit_proof_inputs(args.proof_source or args.qleisli_source, plan, environment)
     std, inputs = expected_std(args.qleisli_source)
+    qleisli_version = std["qleisli_version"]
+    if qleisli_version == "0.3.1":
+        verify_lean_sources(args.qleisli_source, qleisli_version)
     identity = envelope(run([args.qlirgo, "--version", "--format=json"],
                             ROOT, environment), "qlirgo", 2, "version")
-    require(identity["name"] == "qlirgo" and identity["qleisli_version"] == "0.3.0"
+    require(identity["name"] == "qlirgo" and identity["qleisli_version"] == qleisli_version
             and identity["executable_sha256"] == selected["qlirgo"],
             "Wrong qlirgo ordinary checker identity")
     examples = {id: observe(args, environment, std, identity, item, plan["probability_tolerance"])
                 for id, item in sorted(plan["examples"].items())}
     proof = verify_proof(args, plan, environment)
+    audit_checkout(args.qleisli_source, plan["qleisli_commit"], environment, runtime_inputs, "runtime")
     require(selected == {name: digest(getattr(args, name)) for name in selected}
             and plan_file.read_bytes() == plan_bytes and expected_std(args.qleisli_source)[1] == inputs,
             "Selected verification inputs changed")
@@ -252,6 +267,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("qleisli-source", "qleisli", "checker", "qlirgo", "lean-bin"):
         parser.add_argument("--" + name, type=lambda path: Path(path).resolve(strict=True), required=True)
+    parser.add_argument("--proof-source", type=lambda path: Path(path).resolve(strict=True),
+                        help="Clean checkout of the proof commit pinned by the plan when it differs from --qleisli-source")
     parser.add_argument("--qleisli-sha256", required=True)
     parser.add_argument("--checker-sha256", required=True)
     destination = parser.add_mutually_exclusive_group(required=True)

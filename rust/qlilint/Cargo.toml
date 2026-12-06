@@ -1,12 +1,12 @@
 # Developer-only Rust build configuration. Qlirgo never reads or executes this.
 [package]
-name = "qlinties-engine"
+name = "qlilint-engine"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 publish = false
-description = "Pure Rust lint engine whose sources belong to the qlinties qrate"
+description = "Pure Rust lint engine whose sources belong to the qlilint qrate"
 
 [lib]
 path = "lib.rs"
@@ -32,13 +32,13 @@ unsafe_code = "forbid"
 resolver = "3"
 
 [[bin]]
-name = "qlinties"
-path = "../../qrates/qlinties/src/bin/qlinties.rs"
+name = "qlilint"
+path = "../../qrates/qlilint/src/bin/qlilint.rs"
 
 [[test]]
 name = "engine"
-path = "../../qrates/qlinties/tests/engine.rs"
+path = "../../qrates/qlilint/tests/engine.rs"
 
 [[test]]
 name = "snapshot"
-path = "../../qrates/qlinties/tests/snapshot.rs"
+path = "../../qrates/qlilint/tests/snapshot.rs"

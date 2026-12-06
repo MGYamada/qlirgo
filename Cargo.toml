@@ -18,7 +18,7 @@ name = "qlirgo_tools"
 
 [workspace]
 members = ["."]
-exclude = ["rust/qlinties", "rust/qlifmt", "rust/qlidoc"]
+exclude = ["rust/qlilint", "rust/qlifmt", "rust/qlidoc"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -54,12 +54,12 @@ name = "qlirgo"
 path = "src/bin/qlirgo.rs"
 
 [[bin]]
-name = "qlinties"
-path = "src/bin/qlinties.rs"
+name = "qlilint"
+path = "src/bin/qlilint.rs"
 
 [[test]]
-name = "qlinties"
-path = "tests/qlinties.rs"
+name = "qlilint"
+path = "tests/qlilint.rs"
 
 [[bin]]
 name = "qlifmt"

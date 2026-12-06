@@ -28,7 +28,7 @@ Path options accept both `--option=PATH` and `--option PATH`.
 | `qlirgo doc --test [file.md]` | Run marked Markdown examples. Omit the file to use the declared documentation root. |
 | `qlirgo test` | Reports `backend_unavailable`. For runnable Markdown examples, use `qlirgo doc --test`. |
 
-Use an explicit companion path with `--qlinties` on `lint`, `--qlifmt`
+Use an explicit companion path with `--qlilint` on `lint`, `--qlifmt`
 on `fmt` or `--qlidoc` on reference generation. Without one, qlirgo
 looks for an executable sibling and then on `PATH`. A selected tool
 must match the full qlirgo product version.
@@ -36,14 +36,14 @@ must match the full qlirgo product version.
 ## Standalone tools
 
 ```sh
-qlinties --list-rules
-qlinties --explain nested_bit_repetition
+qlilint --list-rules
+qlilint --explain nested_bit_repetition
 qlifmt src/lib.qli --emit=diff
 qlifmt src/lib.qli --print-config=current
 qlidoc src --output-format=html --output=api
 ```
 
-When you pass a source directory to `qlinties`, it needs a Qleisli
+When you pass a source directory to `qlilint`, it needs a Qleisli
 edition declaration. It can discover a manifest in an ancestor directory
 unless you use `--no-inherited-manifests`. `qlifmt` accepts a directory,
 one or more files, or `-` for stdin. `qlidoc` accepts a source directory,

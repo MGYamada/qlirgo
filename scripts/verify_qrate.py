@@ -24,7 +24,7 @@ def isolated_config(project, component, work, native_env):
     require(not (development.parent / ".cargo").exists(), "Uncaptured intermediate Cargo configuration")
     require(not (development / "rust-toolchain").exists(), "Conflicting legacy toolchain selection")
     require(manifest(development / "rust-toolchain.toml") == {
-        "toolchain": {"channel": "1.85.0", "profile": "minimal", "components": ["clippy", "rustfmt"]}},
+        "toolchain": {"channel": "1.99.1", "profile": "minimal", "components": ["clippy", "rustfmt"]}},
         "Unsupported toolchain declaration")
     environment = dict(native_env)
     for name, directory in (("HOME", "home"), ("CARGO_HOME", "cargo-home"), ("RUSTUP_HOME", "rustup-home"),
@@ -38,13 +38,13 @@ def isolated_config(project, component, work, native_env):
 
 def require_lint_case(name, fixture, args, json_mode, result, envelope):
     """Do not count two matching early refusals as source-check equivalence."""
-    if name != "qlinties" or args not in (["src"], ["src", "--deny-warnings"]):
+    if name != "qlilint" or args not in (["src"], ["src", "--deny-warnings"]):
         return
     expected = 1 if fixture in ("syntax", "type") else 0
     require(result.returncode == expected, "Unexpected lint fixture exit: " + fixture)
     if not json_mode:
         return
-    require(envelope.get("format") == "qlinties.result" and
+    require(envelope.get("format") == "qlilint.result" and
             type(envelope.get("version")) is int and envelope["version"] == 1 and
             envelope.get("command") == "lint" and
             envelope.get("outcome") == ("error" if expected else "ok"),
@@ -78,7 +78,7 @@ def compare_entrypoints(name, standalone, bundled, work, environment):
                 "syntax": "not a module {{{", "type": "pub unitary fn invalid()->Q<Bit>{missing()}"}
     cases = [["--help"], ["--version"], ["--unknown"], [], ["--version", "--version"],
              ["--format=xml"], ["--help", "--version"]]
-    if name == "qlinties":
+    if name == "qlilint":
         cases += [["--list-rules"], ["--explain", "unused_import"], ["--explain=unknown"],
                   ["src"], ["src", "--deny-warnings"]]
     elif name == "qlifmt":

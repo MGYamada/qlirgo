@@ -21,21 +21,21 @@
     }
   },
   "format": "qlidoc.stdlib-evidence",
-  "plan_sha256": "sha256:242889fd070cc7d402b167a7c83ce90ffb0723cf83e78bb92ce5ba56a9e7e665",
+  "plan_sha256": "sha256:582527c6070ae0af25e679a15bb38668a46774c87306c4130d162810f44d862c",
   "proof": {
     "axioms": [
       "Classical.choice",
       "Quot.sound",
       "propext"
     ],
-    "compiled_module_sha256": "sha256:46385d0d0ce4513990b15bd258190ee777cad86bd0fe93ee4a5482f361549c25",
+    "compiled_module_sha256": "sha256:efcab85223f93acad26ab5fd89ac4e8dafb0b93afc6fe48a3630c2354f7edc4f",
     "driver_sha256": "sha256:5786aa3d869eaab0d5249748a3155b50cbfe662d5b6c9cdf7bc915a82aff462a",
-    "lake_manifest_sha256": "sha256:b20b277cfda76e3b62fbaac5ccffa00c331fa4d320c30c108f3fed3a80b73936",
-    "lake_sha256": "sha256:9a89b2af1bddb7e6d5a8dbb2c715288bcb4f24b9129132640cee950734366bcb",
-    "lean_commit": "d024af099ca4bf2c86f649261ebf59565dc8c622",
-    "lean_sha256": "sha256:b48bc5ab229bd8b320a224b87e20fc428dba6fa8a1c054bd4fa6def846e19997",
-    "leanchecker_sha256": "sha256:75e31792c0cc304df5f20ea64249d627686dfb1a098d5f7f6869ba80e913d2c9",
-    "mathlib_revision": "c5ea00351c28e24afc9f0f84379aa41082b1188f",
+    "lake_manifest_sha256": "sha256:48acce1c3eeb2ebbc55343d99c685f87c75c1c7aff0074233b976f9b248d503f",
+    "lake_sha256": "sha256:d2d63c80ca10bd2cc9557d11d59221b95c6eefb078c9652a11ef887ab8a068a5",
+    "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+    "lean_sha256": "sha256:d1d9c26a539f54fe839d2aa7760bf1ac1dd76a30b26e2c9684bebf2900038fcf",
+    "leanchecker_sha256": "sha256:d70e645ea2b0e597d0ff4cf67aa0c268483fac0b5b2b991ca2d4cd7fb78ab73c",
+    "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
     "parameters": [
       "definitions : List QleisliKernel.QftGraph.Definition",
       "entry : ℕ",
@@ -48,6 +48,7 @@
       "output : Fin width → Bool"
     ],
     "proposition": "∀ (definitions : List QleisliKernel.QftGraph.Definition) (entry width : ℕ) (receipt : QleisliKernel.QftGraph.Receipt),\n  QleisliKernel.QftGraph.check definitions entry width = some receipt →\n    ∀ (actual : QleisliKernel.QftGraph.Action),\n      QleisliKernel.QftGraph.denote definitions entry = some actual →\n        ∀ (input output : Fin width → Bool),\n          Qleisli.QftGraph.coefficient width actual input output =\n            Complex.exp\n                (2 * ↑Real.pi * Complex.I * ↑(Qleisli.Qft.value width (Qleisli.Qft.finiteBits input)) *\n                    ↑(Qleisli.Qft.value width (Qleisli.Qft.finiteBits output)) /\n                  2 ^ width) /\n              ↑√(2 ^ width)",
+    "qleisli_commit": "1194674fc25c64e5cb2cf334174846cc640060b4",
     "replay": "module_with_pinned_imports",
     "status": "verified",
     "theorem": "Qleisli.QftGraph.check_fourier"

@@ -6,9 +6,31 @@ The qlirgo 0.3.0 bundle links the exact Qleisli `=0.3.0` registry crate. Parent 
 
 Qlirgo delegates ordinary checking to its linked Qleisli frontend and an explicitly selected native kernel. The linked library fixes frontend syntax and embedded std bytes; nonempty checking requires a compatible native checker with no fallback. The PATH `qleisli` has no effect on that selection. Records distinguish actual linked std, normalized source configuration, captured host identity and observed unpinned native paths. `finite-v0` is an adapter compatibility identifier, not a native proof scope. qlifmt and qlidoc remain syntax-only.
 
-The sibling discovery and explicit-path rules for qlinties, qlifmt, and qlidoc select auxiliary processing tools. They do not select the acceptance implementation. Qlirgo owns snapshot collection and transport validation; Qleisli owns acceptance. This distinction remains visible through the linked/native migration and any later external acceptance adapter.
+The sibling discovery and explicit-path rules for qlilint, qlifmt, and qlidoc select auxiliary processing tools. They do not select the acceptance implementation. Qlirgo owns snapshot collection and transport validation; Qleisli owns acceptance. This distinction remains visible through the linked/native migration and any later external acceptance adapter.
 
 Every qrate declares Qleisli `edition = "2026"` under `[qrate]`. Schema 2 requires this string without a default and rejects other editions. The edition is captured in the manifest and checked for compatibility with the linked implementation. A future toolchain selector must also validate that the selected checker supports the qrate's declared edition. Rust implementation manifests separately declare Cargo edition `"2024"`.
+
+## v0.3.1 build and pairing policy
+
+The root and independent Rust workspaces select Rust 1.99.1 for builds.
+Cargo's declared minimum and the separate compatibility CI lane remain at
+Rust 1.85. The native checker uses the Lean and Lake inputs selected by the
+actual Qleisli crate. The v0.3.1 pair requires Lean 4.35.0 in
+`lean-kernel/`, `lean/`, and `qptl/`. The proof workspaces `lean/` and
+`qptl/` lock Mathlib 4.35.0 at
+`56a005855ea17e0b0958f73ec801ae140b0a1679`. The native checker remains
+Mathlib-free. The Lean CI job exercises the pinned compiler and Mathlib
+import, while release qualification checks the actual paired kernel and
+proof workspaces. The published 0.3.0 checker procedure below uses its
+original inputs.
+
+From 0.3.1 through 0.4.x, align the official Qleisli and qlirgo product
+versions by default and review exceptions. Compatibility requires evidence
+from the exact library, std, checker, and tools. qleisliup has its own version
+and release approval. The v0.4.x work exercises explicit version-topology
+resolution before independent pairing, with delivery due by v0.5.0. Follow
+the [release checklist](releasing.md#qlirgo-031-preparation) and
+[#81](https://github.com/MGYamada/qlirgo/issues/81).
 
 ## Native checker on Intel macOS
 
@@ -39,7 +61,7 @@ Keep the emitted checker directory for later invocations. From a qlirgo
 checkout, run this ordinary nonempty check with the installed qlirgo on PATH.
 
 ```sh
-qlirgo check --manifest-path=qrates/qlinties/Qlirgo.toml
+qlirgo check --manifest-path=qrates/qlilint/Qlirgo.toml
 ```
 
 ## qleisliup compatibility plan
@@ -55,7 +77,7 @@ In published 0.1.9 a proxy can select a qargo executable, whose linked Qleisli v
 | Increment | Concrete work | Completion condition |
 | --- | --- | --- |
 | 1. Proxy compatibility | Run already built baseline/candidate bundles through an explicitly selected, already built qleisliup in isolated temporary homes and local links. Record all component versions, actual executable digests, scenario inputs, and exits. | Direct and proxy execution agree on CLI/result behavior and linked checker identity; failure cases remain explicit. |
-| 2. Linked Qleisli update | Before qleisliup's initial production distribution, name the exact Qleisli/std release to ship and update qlirgo's exact library pin to that release in a separate implementation change. Adapt checker/parser APIs and review the locked dependency graph. | The standalone compiler, stdlib, and qlirgo/qlinties linked checker agree on the intended Qleisli release; the compatibility corpus and existing source/package/native-install checks pass. |
+| 2. Linked Qleisli update | Before qleisliup's initial production distribution, name the exact Qleisli/std release to ship and update qlirgo's exact library pin to that release in a separate implementation change. Adapt checker/parser APIs and review the locked dependency graph. | The standalone compiler, stdlib, and qlirgo/qlilint linked checker agree on the intended Qleisli release; the compatibility corpus and existing source/package/native-install checks pass. |
 | 3. Joint distribution validation | Validate the real compiler plus the complete same-release qlirgo bundle under the manager's internal manifest and authenticated installation contract on all supported hosts. | Recorded versions match runtime identities; native inventory/linkage, offline execution, and real installation pass. Production trust and publication need their own authorization. |
 | 4. External acceptance adapter | Specify captured-source checking, identity/diagnostics, edition/profile compatibility, declaration capture, and independently versioned qlirgo records before dispatching to an external checker. | The upstream protocol and qlirgo contract are supported and tested, with failure without fallback or implicit installation. |
 

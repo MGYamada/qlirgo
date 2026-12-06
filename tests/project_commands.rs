@@ -465,7 +465,7 @@ fn passing_lint_summaries_include_the_warning_count() {
         fs::write(&source, text).unwrap();
         for (binary, argument) in [
             (env!("CARGO_BIN_EXE_qlirgo"), "lint"),
-            (env!("CARGO_BIN_EXE_qlinties"), "src"),
+            (env!("CARGO_BIN_EXE_qlilint"), "src"),
         ] {
             let output = Command::new(binary)
                 .current_dir(home.path())

@@ -1,7 +1,7 @@
 # qlidoc
 
 qlidoc generates Markdown and HTML from Qleisli source syntax. It is
-one of the three standard qlirgo qrates, alongside qlinties and qlifmt. Its Rust
+one of the three standard qlirgo qrates, alongside qlilint and qlifmt. Its Rust
 engine, CLI and Rust tests are qrate inputs. Cargo configuration lives in the
 independent Rust workspace.
 
@@ -25,6 +25,11 @@ generated index or `guides/README.html` in the output directory. Managed
 `qlirgo doc --output-format=html` also renders Markdown under the qrate's
 `[docs].root`, including when the source root is empty. The HTML index links
 to the guides and API modules.
+
+Use `qlidoc deploy SITE --target=github-pages --report=PATH --output=PATH`
+with the saved JSON report from HTML-only generation to validate and prepare
+a Pages artifact. See the
+[project deployment workflow](../../../manual/src/documentation.md#publish-project-documentation).
 
 Use `qlirgo doc --test README.md` for explicit executable examples from a
 single file or `qlirgo doc --test` for a qrate's documentation. See the
@@ -116,7 +121,8 @@ The identity and Bell-pair examples show ordinary check results separately from
 exact simulator-output comparisons. The Fourier theorem entry shows the Lean
 proposition, parameters, premises, axioms, and replay environment. Its link
 to `qft2` is editorial. The Lean replay checks the theorem module with its
-pinned imports.
+pinned imports. The current proof record uses Lean and Mathlib 4.35.0 and
+identifies its Qleisli source commit separately from the execution examples.
 
 The [release checklist](../../../docs/releasing.md#replaying-the-stdlib-verification-record)
 describes how to regenerate and compare the record. A missing or mismatched

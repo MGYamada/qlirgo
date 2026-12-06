@@ -1752,6 +1752,28 @@ fn requires_and_its_first_predicate_start_together_on_a_continuation() {
 }
 
 #[test]
+fn signature_uses_the_printed_width_at_a_comparison_boundary() {
+    let root = root(&[]);
+    for operator in [">", "<", ">=", "<="] {
+        let header = format!("fn f[const n: Nat](b: Bit) -> Bit requires n {operator} 0 {{");
+        let source = format!("{header} b }}");
+        let width = header.chars().count();
+        let exact = format!("--config-option=max_width={width}");
+        let narrow = format!("--config-option=max_width={}", width - 1);
+        let output = buffer(root.path(), source.as_bytes(), &[&exact]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("{header}\n    b\n}}\n"));
+
+        let output = buffer(root.path(), source.as_bytes(), &[&narrow]);
+        assert!(output.status.success(), "{output:?}");
+        let formatted = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(formatted.contains(&format!("\n        requires n {operator} 0 {{\n")));
+        assert!(formatted.lines().all(|line| line.chars().count() < width));
+        assert_eq!(buffer(root.path(), &output.stdout, &[&narrow]).stdout, output.stdout);
+    }
+}
+
+#[test]
 fn nested_argument_blocks_use_one_body_indentation() {
     for (source, expected) in [
         (
@@ -1808,6 +1830,7 @@ fn trailing_block_comments_end_the_statement_line() {
         "pub fn c1(b: Bit) -> Bit { /* why */ b }\n",
         "pub fn second(b: Bit) -> Bit { let x = b; /* after */ let y = x; y }\n",
         "pub fn third(b: Bit) -> Bit { if b { /* t */ b } else { /* e */ b } }\n",
+        "pub fn chain(b: Bit) -> Bit { /* first */ /* second */ b }\n",
         "pub fn a_function_with_a_rather_long_name_to_fill(first_parameter: Bit) -> Bit { /* explanatory comment */ first_parameter }\n",
     );
     let root = root(&[]);
@@ -1819,6 +1842,7 @@ fn trailing_block_comments_end_the_statement_line() {
         "; /* after */\n    let y",
         "{ /* t */\n        b",
         "{ /* e */\n        b",
+        "{ /* first */ /* second */\n    b",
         "/* explanatory comment */\n    first_parameter",
     ] {
         assert!(text.contains(expected), "{text}");
@@ -1840,7 +1864,10 @@ fn compact_function_width_includes_spaces_around_angle_comparisons() {
             assert!(first.status.success(), "{first:?}");
             let text = std::str::from_utf8(&first.stdout).unwrap();
             assert_eq!(text.contains(&body), width == body.len(), "{text}");
-            assert_eq!(buffer(root.path(), &first.stdout, &[&config]).stdout, first.stdout);
+            assert_eq!(
+                buffer(root.path(), &first.stdout, &[&config]).stdout,
+                first.stdout
+            );
         }
     }
 }

@@ -29,7 +29,7 @@ verified explicitly.
 
 ## 2. Standard tools are three ordinary qrates
 
-`qlinties`, `qlifmt`, and `qlidoc` are bundled with the qlirgo environment as standard
+`qlilint`, `qlifmt`, and `qlidoc` are bundled with the qlirgo environment as standard
 tools. They remain three independent qrates, subject to the same boundaries as
 any internal or external qrate.
 
@@ -67,7 +67,7 @@ Isolation and adapter-equivalence checks are specified in the extraction plan.
 
 ## 3. Aligned tool versions are a distribution policy
 
-Keep the standard qlinties, qlifmt, and qlidoc releases aligned with qlirgo for bundle
+Keep the standard qlilint, qlifmt, and qlidoc releases aligned with qlirgo for bundle
 convenience. For historical qargo 0.1.9 this included the three qrate manifests, their private Rust
 development packages, and all four executables. Release preparation explicitly
 updates and validates these declarations.

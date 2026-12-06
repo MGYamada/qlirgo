@@ -15,7 +15,7 @@ from qrate_project import audit
 from release_version import qrate_version
 
 
-QRATES = ("qlinties", "qlifmt", "qlidoc")
+QRATES = ("qlilint", "qlifmt", "qlidoc")
 TOOLS = ("qlirgo", *QRATES)
 QLEISLI_VERSION = "0.3.0"
 # Release orchestration reads one authority; component declarations stay literal.
@@ -436,7 +436,7 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
         label.startswith("docs/") and label.endswith(".md") for label in expected
     ) else ()
     reports = {}
-    for command, selected_tool in (("check", "qlirgo"), ("build", "qlirgo"), ("lint", "qlinties"), ("fmt", "qlifmt"), ("doc", "qlidoc")):
+    for command, selected_tool in (("check", "qlirgo"), ("build", "qlirgo"), ("lint", "qlilint"), ("fmt", "qlifmt"), ("doc", "qlidoc")):
         args = [command, manifest]
         if command == "lint":
             args.append("--deny-warnings")
@@ -489,9 +489,9 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
     require(report["result"]["input_id"] == expected_input_id, "Unavailable QLT lost input binding")
     require(report["result"]["backend"] == {"name": "QLT", "status": "unavailable", "reason": "not_implemented"}, "Incorrect unavailable QLT record")
 
-    for name in ("qlinties", "qlifmt"):
+    for name in ("qlilint", "qlifmt"):
         args = [str(qrate / "src")]
-        args.append("--deny-warnings" if name == "qlinties" else "--check")
+        args.append("--deny-warnings" if name == "qlilint" else "--check")
         report = invoke(binaries[name], args, environment, name)
         require(report["format"] == name + ".result" and report["result"]["tool"] == tools[name], "Incorrect standalone tool identity")
         require(report["result"]["source_id"] == expected_source_id, "Standalone source binding mismatch")
@@ -635,7 +635,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
     verify_versions(source_root, PRODUCT_VERSION)
     audit(source_root)
     for label in (
-        "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "README.md", "README.crates.md",
+        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "NOTICE", "README.md", "README.crates.md",
         "CHANGELOG.md", "install.sh", "docs/specification.md", "docs/releasing.md",
         "docs/toolchains.md", "docs/ecosystem-policy.md", "docs/qrate-extraction-plan.md",
         "docs/qrate-development.md", "AGENTS.md", "QRATEBOUNDARY.md",
@@ -676,10 +676,10 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             require(tool["executable_sha256"] == sha256(binary.read_bytes()), "Incorrect executable identity")
             tools[name] = tool
         verify_project_workflow(binaries["qlirgo"], environment)
-        catalog = invoke(binaries["qlinties"], ["--list-rules"], environment, "qlinties")
+        catalog = invoke(binaries["qlilint"], ["--list-rules"], environment, "qlilint")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 12 and policy["tool"] == tools["qlinties"], "Incorrect catalog identity")
+        require(policy["catalog_version"] == 12 and policy["tool"] == tools["qlilint"], "Incorrect catalog identity")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",
@@ -749,10 +749,10 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         require("qleisli_check" not in policy and "verified" not in policy, "Rule catalog claimed checking")
         explanation_environment = dict(environment, QLEISLI_KERNEL=str(trap_root / "absent-kernel"))
         for rule in policy["rules"]:
-            explained = invoke(binaries["qlinties"], ["--explain", rule["id"]], explanation_environment, "qlinties")
+            explained = invoke(binaries["qlilint"], ["--explain", rule["id"]], explanation_environment, "qlilint")
             result = explained["result"]
             require(explained["command"] == "explain" and set(result) == {"catalog_version", "explanation", "tool"}
-                    and result["catalog_version"] == policy["catalog_version"] and result["tool"] == tools["qlinties"],
+                    and result["catalog_version"] == policy["catalog_version"] and result["tool"] == tools["qlilint"],
                     "Incorrect explanation result")
             explanation = result["explanation"]
             require(set(explanation) == {"id", "description", "rationale", "correction", "example", "corrected_example"}

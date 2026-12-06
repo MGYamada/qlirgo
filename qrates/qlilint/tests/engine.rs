@@ -2,8 +2,8 @@ use std::ffi::OsString;
 use std::fs;
 use std::process::Command;
 
-use qlinties_engine::qlinties;
-use qlinties_engine::report::{Diagnostic, Envelope, Report};
+use qlilint_engine::qlilint;
+use qlilint_engine::report::{Diagnostic, Envelope, Report};
 use tempfile::TempDir;
 
 const APPLY: &str =
@@ -30,14 +30,14 @@ fn lint(files: &[(&str, &str)], deny: bool) -> Report {
     if deny {
         args.push(OsString::from("--deny-warnings"));
     }
-    qlinties::run(&args)
+    qlilint::run(&args)
 }
 
 fn lint_with_policy(files: &[(&str, &str)], policy: &str) -> Report {
     let root = root(files);
     let config = root.path().join("lint.json");
     fs::write(&config, policy).unwrap();
-    qlinties::run(&[
+    qlilint::run(&[
         root.path().as_os_str().to_owned(),
         OsString::from("--lint-config"),
         config.into_os_string(),
@@ -77,11 +77,11 @@ fn warnings(report: &Report) -> &[Diagnostic] {
         assert_eq!(diagnostic.category, "lint");
         assert_eq!(diagnostic.severity, "warning");
         assert!(diagnostic.suggestion.is_some());
-        let policy = qlinties_engine::rules::find(&diagnostic.id).expect("catalogued lint rule");
+        let policy = qlilint_engine::rules::find(&diagnostic.id).expect("catalogued lint rule");
         assert_eq!(diagnostic.severity, policy.default_severity);
         assert_eq!(
             policy.promotion,
-            qlinties_engine::rules::Promotion::Advisory
+            qlilint_engine::rules::Promotion::Advisory
         );
     }
     &report.envelope.diagnostics
@@ -1278,7 +1278,7 @@ fn coherent_blocks_retain_imports_used_only_inside_an_arm() {
 #[test]
 fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     let root = root(&[("invalid.qli", "this is not Qleisli")]);
-    let output = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+    let output = Command::new(env!("CARGO_BIN_EXE_qlilint"))
         .current_dir(root.path())
         .args(["--list-rules", "--format=json"])
         .output()
@@ -1290,7 +1290,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         1
     );
     let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(envelope.format, "qlinties.result");
+    assert_eq!(envelope.format, "qlilint.result");
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
@@ -1420,7 +1420,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         assert_eq!(rule["default_severity"], default);
         assert!(!rule["rationale"].as_str().unwrap().is_empty());
     }
-    let human = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+    let human = Command::new(env!("CARGO_BIN_EXE_qlilint"))
         .arg("--list-rules")
         .output()
         .unwrap();
@@ -1446,21 +1446,21 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         vec!["--list-rules", "--format=json", "--format=json"],
     ] {
         let args: Vec<_> = args.into_iter().map(OsString::from).collect();
-        assert_eq!(qlinties::run(&args).exit_code, 2);
+        assert_eq!(qlilint::run(&args).exit_code, 2);
     }
 }
 
 #[test]
 fn explanations_use_the_rule_catalog_without_checking_sources() {
     let root = root(&[("invalid.qli", "this is not Qleisli")]);
-    let binary = env!("CARGO_BIN_EXE_qlinties");
+    let binary = env!("CARGO_BIN_EXE_qlilint");
     let missing_kernel = root.path().join("missing-kernel");
     let command = || {
         let mut command = Command::new(binary);
         command.current_dir(root.path()).env("QLEISLI_KERNEL", &missing_kernel);
         command
     };
-    for rule in qlinties_engine::rules::RULES {
+    for rule in qlilint_engine::rules::RULES {
         let json = command()
             .args(["--format=json", "--explain", rule.id])
             .output()
@@ -1490,7 +1490,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
     assert!(human.stderr.is_empty());
     let human = String::from_utf8(human.stdout).unwrap();
     assert!(human.starts_with("unused_import\n"));
-    assert!(human.contains(qlinties_engine::rules::UNUSED_IMPORT.suggestion));
+    assert!(human.contains(qlilint_engine::rules::UNUSED_IMPORT.suggestion));
 
     for (args, expected) in [
         (vec!["--explain", "Unused_Import"], "unknown_rule"),
@@ -1768,7 +1768,7 @@ fn invalid_cli_combinations_are_usage_failures() {
         vec![""],
     ] {
         let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
-        let report = qlinties::run(&args);
+        let report = qlilint::run(&args);
         assert_eq!(report.exit_code, 2, "{args:?}: {:?}", report.envelope);
         assert_eq!(report.envelope.diagnostics[0].category, "usage");
         assert!(report.envelope.result.is_none());
@@ -1783,7 +1783,7 @@ fn binary_json_version_help_and_empty_roots_have_one_envelope() {
         vec![OsString::from("--help")],
         vec![root.path().as_os_str().to_owned()],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        let output = Command::new(env!("CARGO_BIN_EXE_qlilint"))
             .arg("--format=json")
             .args(&args)
             .output()
@@ -1796,7 +1796,7 @@ fn binary_json_version_help_and_empty_roots_have_one_envelope() {
             1
         );
         let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(envelope.format, "qlinties.result");
+        assert_eq!(envelope.format, "qlilint.result");
         assert_eq!(envelope.version, 1);
         assert_eq!(envelope.outcome, "ok");
         if envelope.command == "lint" {
@@ -1818,7 +1818,7 @@ fn binary_json_failures_use_consistent_exit_codes_and_results() {
         (vec!["--deny-warnings"], 1, true, "warning"),
         (vec!["--unknown"], 2, false, "error"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_qlinties"))
+        let output = Command::new(env!("CARGO_BIN_EXE_qlilint"))
             .arg(root.path())
             .args(options)
             .arg("--format=json")
@@ -2079,7 +2079,7 @@ fn unscaled[const n: Nat, const m: Nat](b: Bit) -> Bit {
 
 #[test]
 fn explanation_examples_exercise_every_catalogued_rule() {
-    use qlinties_engine::rules::RULES;
+    use qlilint_engine::rules::RULES;
     for rules in RULES.chunks(8) {
         let mut input = Vec::new();
         let mut scopes = Vec::new();

@@ -1,5 +1,61 @@
 # Release checklist
 
+## qlirgo 0.3.1 preparation
+
+Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the
+independent compatibility lane on Linux and macOS. The separate Lean job
+builds a Mathlib 4.35.0 module with Lean 4.35.0 from a fixed Mathlib commit.
+
+Align official Qleisli and qlirgo product versions by default through 0.4.x.
+Review and record any exception against the actual paired artifacts. Keep
+release approvals separate, keep qleisliup independently versioned, and ship
+qlirgo, qlilint, qlifmt, and qlidoc at one exact qlirgo product version.
+
+1. Qualify the selected Qleisli 0.3.1 candidate on an isolated checkout using
+   its exact source or candidate crate, a temporary Cargo source override,
+   and the corresponding native checker and bundled std. Record the upstream
+   revision, locked dependencies, build inputs, and checker digests.
+   Run `python3 scripts/qleisli_dependency.py --v031-lean-source=/path/to/qleisli`
+   to check the Lean 4.35.0 pins and the exact Mathlib 4.35.0 lock in both
+   upstream proof workspaces. Run the upstream kernel audit and proof
+   workspace builds against those same sources.
+2. After Qleisli publishes, update the exact qlirgo dependency and all four
+   registry locks together. Verify the published crate checksum, native
+   inventory and checker identities. Re-run ordinary bundle CI on both Rust
+   pins and the supported native hosts. Run the manager's install/update and
+   dispatch checks for qleisliup 0.1.7 with the same paired artifacts.
+3. Verify the [linter upgrade](#linter-upgrade) and the
+   [project Pages workflow](../manual/src/documentation.md#publish-project-documentation).
+   [Regenerate the qlidoc stdlib verification record](#replaying-the-stdlib-verification-record)
+   with the selected Qleisli 0.3.1 pair.
+   Run the package and Cargo-free installation checks. Record the verified
+   commit and assembled assets before seeking publication authorization.
+
+While the preparation checkout still uses the published Qleisli 0.3.0 pin
+and qlirgo product version, the platform jobs exercise the renamed binaries
+and installer fixtures without assembling release assets under v0.3.0.
+Prior tags and published installers remain the reference for their versions.
+See [#60](https://github.com/MGYamada/qlirgo/issues/60),
+[#61](https://github.com/MGYamada/qlirgo/issues/61),
+[#74](https://github.com/MGYamada/qlirgo/issues/74), and
+[#81](https://github.com/MGYamada/qlirgo/issues/81).
+
+### Linter upgrade
+
+Starting with 0.3.1, run `qlilint` and use `qlirgo lint --qlilint=PATH`
+when selecting the executable explicitly. Update JSON consumers to expect
+`qlilint.result` (schema 1) and the tool name `qlilint`. Existing lint policy
+files and rule IDs carry over. The Rust engine is development-only, and the
+four binaries are installed through the single public `qlirgo` crate.
+Audit the executable name and package namespaces before publication.
+
+Use the target release's native installer with the existing prefix. It
+checks the exact executable names and versions, switches the complete
+bundle, and removes the superseded managed linter link. Verify upgrade from
+0.3.0 and repeated installation. Exercise downgrade by passing
+`--version 0.3.0` to the 0.3.1 installer. Check the legacy name against the
+original 0.3.0 artifacts.
+
 ## qlirgo 0.3.0 release train
 
 Promote `0.3.0-alpha`, `0.3.0-beta`, and `0.3.0` in order. Keep the exact
@@ -51,7 +107,7 @@ the canonical base version. Edition selection, qrate schema and result
 protocol versions have their own contracts.
 
 Release qualification uses the exact candidate’s ordinary
-Linux/macOS × Rust 1.85/stable CI, crate packaging and clean installation, the
+Linux/macOS × Rust 1.85.0/1.99.1 CI, crate packaging and clean installation, the
 registry dry run, and the three native distribution jobs with asset collection.
 For a formal release, check that the `README.md` release link, installer URL,
 `--version` argument, example installation prefix, and crates.io link all name
@@ -99,21 +155,29 @@ Include the manual URL in the GitHub release notes.
 
 For candidates with a bundled qlidoc verification record, replay that
 record before release qualification. Use a clean detached checkout at the
-Qleisli commit in
+runtime Qleisli commit in
 [`stdlib-plan.json`](../qrates/qlidoc/src/evidence/stdlib-plan.json).
-Prepare the pinned Lake dependencies and install the pinned Lean toolchain
-listed there. The replay checks the theorem module with its pinned imports.
-The checked-in record was produced on macOS ARM64. To compare the exact
-bytes, select the runner, checker, ordinary qlirgo executable and Lean tools
-whose hashes appear in
-[`stdlib-record.json`](../qrates/qlidoc/src/evidence/stdlib-record.json).
-The ordinary executable used for this record is the published qlirgo 0.2.8
-with Qleisli 0.3.0. This keeps the recorded executable identity independent
-of the bundle incorporating the record.
+If the plan has a separate `proof.qleisli_commit`, prepare a second clean
+checkout at that commit. Install the pinned Lean toolchain and materialize the
+Lake dependencies for the proof checkout. The replay checks the theorem module
+with its pinned imports. To compare the exact recorded bytes, select the
+runner, checker, ordinary qlirgo executable and Lean tools whose hashes appear
+in [`stdlib-record.json`](../qrates/qlidoc/src/evidence/stdlib-record.json).
+The current example observations use the published qlirgo 0.2.8 with Qleisli
+0.3.0. The proof uses the Lean 4.35.0 preview recorded by Qleisli issue #469.
+
+For v0.3.1, update the plan to the selected Qleisli commit, Lean 4.35.0
+compiler commit, and checked Mathlib 4.35.0 Lake lock. Replay
+`Qleisli.QftGraph.check_fourier` through `Docproof.lean` and execute the
+stdlib examples with the matching tools. Generate and review a new record
+before embedding it. The standalone Mathlib CI check covers toolchain
+compatibility. The stdlib record requires its own theorem replay and example
+results.
 
 ```sh
 python3 scripts/verify_stdlib_evidence.py \
   --qleisli-source /path/to/pinned-qleisli \
+  --proof-source /path/to/pinned-proof-checkout \
   --qleisli /path/to/qleisli \
   --qleisli-sha256 "sha256:<runner-digest>" \
   --checker /path/to/qleisli-kernel \
@@ -123,6 +187,7 @@ python3 scripts/verify_stdlib_evidence.py \
   --check qrates/qlidoc/src/evidence/stdlib-record.json
 ```
 
+Omit `--proof-source` when both parts of the plan use the same checkout.
 Use `--output` with a new file to generate a record. Inspect changed
 identities and observations before replacing the candidate's record. The
 runtime verifier generates both formats and checks the successful example and
@@ -211,15 +276,20 @@ cargo publish --dry-run --locked -p qargo --registry crates-io
 
 ## Prepare binary assets without publication
 
-The `Cargo-free binary distribution` workflow builds native Rust 1.85.0 bundles for Linux x86_64 on Ubuntu 24.04 and macOS x86_64/ARM64 on macOS 15/14 respectively. Linux installs the distribution's musl-tools and links statically; macOS sets `MACOSX_DEPLOYMENT_TARGET=11.0`. The verifier checks executable architecture, rejects ELF dynamic loaders/libraries, and checks Mach-O deployment metadata and system-only library dependencies. The CI summary records the exact candidate commit, tested OS, and compiler. macOS 11.0 is a deployment target, not a CI-tested host.
+The `Cargo-free binary distribution` workflow builds native Rust 1.99.1 bundles
+for Linux x86_64 on Ubuntu 24.04 and macOS x86_64/ARM64 on macOS 15. Linux
+installs musl-tools and links statically. macOS sets
+`MACOSX_DEPLOYMENT_TARGET=11.0`. The verifier checks executable architecture,
+static linking on Linux, deployment metadata and system-only dependencies on
+macOS. The CI summary records the exact commit, host and compiler.
 
 The workflow runs for every pull request, pushes to `main` and `v*` tags, and manual dispatches. Feature-branch pushes do not start a duplicate native build. Configure the default branch's required status checks to include `Native distribution verified`, with GitHub Actions as its source, alongside the four bundle OS/toolchain checks. This final job always evaluates both the native build matrix and complete asset collection, and fails if either failed, was cancelled, or was skipped. Register it after its first successful run; the workflow name itself is not the status-check name. The published-release workflow verifies the public URLs and installers after publication. Independent extraction is available as an optional manual developer workflow.
 
 For a native macOS ARM64 candidate, the equivalent local preparation is:
 
 ```sh
-cargo +1.85.0 fetch --locked
-MACOSX_DEPLOYMENT_TARGET=11.0 cargo +1.85.0 build --release --frozen --bins --target=aarch64-apple-darwin
+cargo +1.99.1 fetch --locked
+MACOSX_DEPLOYMENT_TARGET=11.0 cargo +1.99.1 build --release --frozen --bins --target=aarch64-apple-darwin
 python3 scripts/test_install.py
 python3 scripts/distribution.py build --source-root=. --bin-dir=target/aarch64-apple-darwin/release --target=aarch64-apple-darwin --output-dir=target/binary-assets
 python3 scripts/distribution.py verify --source-root=. --archive=target/binary-assets/qargo-0.1.9-aarch64-apple-darwin.tar.gz --target=aarch64-apple-darwin

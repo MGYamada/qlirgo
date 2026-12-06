@@ -67,6 +67,90 @@ use `--include-source`. Use `--include-proofs` if you have a separate
 These options render material for inspection. QLT draft pages and Lean
 headers are indexes of written sources.
 
+## Publish project documentation
+
+With a v0.3.1 bundle, start in the qrate directory. Generate HTML and save
+the JSON report alongside the generated tree.
+
+```sh
+qlirgo doc --output-format=html --format=json > doc-report.json
+site=$(jq -er '.result.artifact_path' doc-report.json)
+qlidoc deploy "$site" --target=github-pages --report=doc-report.json --output=target/pages
+```
+
+`qlidoc deploy` prepares the Pages artifact on disk. It checks the complete
+set of generated file paths and SHA-256 values in the report. Store the report
+outside the site. If the bytes changed, generate a fresh site and report. Use
+an empty output location or reuse an identical prepared artifact. Review any
+source listings or private declarations you enabled before sharing the site.
+
+In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+Save the following as `.github/workflows/project-docs.yml` in the project
+repository. Run **Publish project docs** on the default branch when you want
+to update the site. The `github-pages` environment reports the public URL,
+usually `https://OWNER.github.io/REPOSITORY/`.
+
+```yaml
+name: Publish project docs
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: project-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    outputs:
+      index_sha256: ${{ steps.build.outputs.index_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install the pinned bundle
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 install qlirgo --version '=0.3.1' --locked --bins --root "$RUNNER_TEMP/qlirgo"
+          printf '%s\n' "$RUNNER_TEMP/qlirgo/bin" >> "$GITHUB_PATH"
+      - name: Prepare the Pages artifact
+        id: build
+        run: |
+          report="$RUNNER_TEMP/doc-report.json"
+          qlirgo doc --output-format=html --format=json > "$report" || { cat "$report" >&2; exit 1; }
+          site=$(jq -er '.result.artifact_path' "$report")
+          qlidoc deploy "$site" --target=github-pages --report="$report" --output="$RUNNER_TEMP/pages"
+          printf 'index_sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/pages/index.html" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/pages
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deployment
+      - name: Verify the public index
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          INDEX_SHA256: ${{ needs.prepare.outputs.index_sha256 }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 4 "${PAGE_URL%/}/" -o "$RUNNER_TEMP/index.html"
+          printf '%s  %s\n' "$INDEX_SHA256" "$RUNNER_TEMP/index.html" | sha256sum --check
+```
+
+If the deployment job fails before providing a URL, check the repository's
+Pages source and the environment's deployment permissions. The upload and
+deployment actions surface provider errors in the job log.
+
 ## Run examples in Markdown
 
 Save the following as `docs/coin.md`, including the blockquote markers.
