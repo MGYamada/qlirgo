@@ -49,7 +49,7 @@ timestamps, caches, Git state and build outputs. Qrate inputs and this complete
 Rust project are separate artifacts. No qlirgo result schema is extended.
 
 On Linux x86_64 and macOS ARM64, CI selects the native checker archive from
-the Qleisli 0.3.0 release after publication.
+the matching published Qleisli release.
 It checks the archive SHA-256, the release commit recorded by the registry
 crate, the full-replay manifest, its source hashes against the selected
 dependency, and its installed payload. The Intel macOS distribution job builds

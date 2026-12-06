@@ -2,26 +2,27 @@
 
 ## Choose a version
 
-The product version selects the four qlirgo executables. Every version in
-this table links Qleisli **0.3.0** and uses its matching native checker.
-A qrate's own version and language edition are declared in its manifest.
-These 0.3.0 bundles use `qlinties` as the standalone linter. From 0.3.1,
-use `qlilint` and `qlirgo lint --qlilint=PATH` for explicit tool selection.
+The product version selects the four qlirgo executables. The 0.3.1 bundle
+links Qleisli **0.3.1** and uses its matching native checker. The earlier
+bundles below link Qleisli **0.3.0**. A qrate's own version and language
+edition are declared in its manifest. From 0.3.1, use `qlilint` and
+`qlirgo lint --qlilint=PATH` for explicit tool selection.
 
 | Bundle | What to try |
 | --- | --- |
 | [0.3.0-alpha](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-alpha) | Create or adopt a qrate with `new` and `init`, inspect it with `metadata`, and run the formatting, linting and documentation workflows. |
 | [0.3.0-beta](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0-beta) | Run the entire workshop, including `doctor` and `set-version`. |
 | [0.3.0](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.0) | Install the stable bundle or upgrade from 0.2.9 or 0.3.0-beta. |
+| [0.3.1](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.1) | Install the stable bundle with `qlilint`, the updated formatter, and project documentation preparation for GitHub Pages. |
 
 ## Install the binary bundle
 
 On Linux x86_64 or macOS x86_64/ARM64, use the installer for the version you
-want. This example installs 0.3.0 in its own prefix. It requires a POSIX
+want. This example installs 0.3.1 in its own prefix. It requires a POSIX
 shell, curl, tar and SHA-256 tooling.
 
 ```sh
-version=0.3.0
+version=0.3.1
 prefix="$HOME/.local/qlirgo-$version"
 curl --proto '=https' --tlsv1.2 -fsSL \
   "https://github.com/MGYamada/qlirgo/releases/download/v$version/install.sh" \
@@ -46,21 +47,21 @@ shell selected.
 ## Select the native checker
 
 On Linux x86_64 or Apple Silicon, use the checker archive from the
-[Qleisli 0.3.0 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0).
+[Qleisli 0.3.1 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.1).
 Run the following from the directory where you want to keep the checker.
-For Linux x86_64, set `target=x86_64-unknown-linux-gnu` and
-`checksum=sha256sum` in the first two lines.
+For Linux x86_64, set `target=x86_64-unknown-linux-gnu` in the first line.
+For an earlier qlirgo bundle, select the corresponding Qleisli version.
 
 ```sh
 target=aarch64-apple-darwin
-checksum=shasum
-bundle="qleisli-kernel-0.3.0-$target"
+qleisli_version=0.3.1
+bundle="qleisli-kernel-$qleisli_version-$target"
 archive="$bundle.tar.gz"
-release=https://github.com/MGYamada/Qleisli/releases/download/v0.3.0
+release="https://github.com/MGYamada/Qleisli/releases/download/v$qleisli_version"
 curl --proto '=https' --tlsv1.2 -fsSL "$release/$archive" -o "$archive" &&
 curl --proto '=https' --tlsv1.2 -fsSL "$release/SHA256SUMS" -o qleisli-SHA256SUMS &&
 awk -v archive="$archive" '$2 == archive' qleisli-SHA256SUMS |
-  "$checksum" -c - &&
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else shasum -a 256 -c -; fi &&
 tar -xzf "$archive" &&
 export QLEISLI_KERNEL="$PWD/$bundle/bin/qleisli-kernel"
 ```
@@ -76,7 +77,7 @@ can use them before configuring the native checker.
 
 ## Diagnose the installation
 
-In 0.3.0-beta and 0.3.0, run `qlirgo doctor` from any directory.
+From 0.3.0-beta onward, run `qlirgo doctor` from any directory.
 It checks companion versions and submits a small library probe to the native
 checker. On a working installation it prints:
 
@@ -107,8 +108,8 @@ installer-managed prefix. This switches the four commands together.
 Choose a fresh prefix if the existing executables belong to another
 installation method.
 
-To upgrade to 0.3.0, use the [pinned install command](#install-the-binary-bundle)
-with `prefix` set to the directory you already use for 0.2.9 or 0.3.0-beta.
+To upgrade to 0.3.1 from 0.3.0, use the [pinned install command](#install-the-binary-bundle)
+with `prefix` set to the directory you already use for 0.3.0.
 After upgrading, run `qlirgo --version` and `qlirgo doctor`.
 
 The [latest-release installer](https://github.com/MGYamada/qlirgo/releases/latest/download/install.sh)
@@ -125,7 +126,7 @@ Use Rust 1.85 or newer. On macOS, install the Xcode Command Line Tools for
 Clang and libclang. Use a separate prefix and pin the published crate version.
 
 ```sh
-cargo install qlirgo --version '=0.3.0' --locked --bins \
+cargo install qlirgo --version '=0.3.1' --locked --bins \
   --root "$HOME/.local/qlirgo-cargo"
 export PATH="$HOME/.local/qlirgo-cargo/bin:$PATH"
 qlirgo --version

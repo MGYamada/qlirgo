@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from verify_release import input_id, invoke, native_environment, require, sha256, unique_object
+from verify_release import QLEISLI_VERSION, input_id, invoke, native_environment, require, sha256, unique_object
 from verify_review_records import validate
 
 
@@ -202,7 +202,7 @@ def verify(root, labels, bin_dir):
             version = invoke(binary, ["--version"], environment, name)
             identity = version["result"] if name == "qlirgo" else version["result"]["tool"]
             require(version["command"] == "version" and identity["name"] == name and
-                    identity["executable_sha256"] == digest and identity["qleisli_version"] == "0.3.0",
+                    identity["executable_sha256"] == digest and identity["qleisli_version"] == QLEISLI_VERSION,
                     f"Unexpected tool identity for {name}")
             binaries[name] = binary
             identities[name] = identity

@@ -22,8 +22,8 @@ qlirgo, qlilint, qlifmt, and qlidoc at one exact qlirgo product version.
 2. After Qleisli publishes, update the exact qlirgo dependency and all four
    registry locks together. Verify the published crate checksum, native
    inventory and checker identities. Re-run ordinary bundle CI on both Rust
-   pins and the supported native hosts. Run the manager's install/update and
-   dispatch checks for qleisliup 0.1.7 with the same paired artifacts.
+   pins and the supported native hosts. Qualify authenticated installation
+   through qleisliup 0.1.7 separately when the manager is ready.
 3. Verify the [linter upgrade](#linter-upgrade) and the
    [project Pages workflow](../manual/src/documentation.md#publish-project-documentation).
    [Regenerate the qlidoc stdlib verification record](#replaying-the-stdlib-verification-record)
@@ -31,9 +31,8 @@ qlirgo, qlilint, qlifmt, and qlidoc at one exact qlirgo product version.
    Run the package and Cargo-free installation checks. Record the verified
    commit and assembled assets before seeking publication authorization.
 
-While the preparation checkout still uses the published Qleisli 0.3.0 pin
-and qlirgo product version, the platform jobs exercise the renamed binaries
-and installer fixtures without assembling release assets under v0.3.0.
+The 0.3.1 pair uses Qleisli's published registry crate, the Linux and Apple
+Silicon checker archives, and an Intel Mac checker rebuilt from the same crate.
 Prior tags and published installers remain the reference for their versions.
 See [#60](https://github.com/MGYamada/qlirgo/issues/60),
 [#61](https://github.com/MGYamada/qlirgo/issues/61),
@@ -163,8 +162,9 @@ Lake dependencies for the proof checkout. The replay checks the theorem module
 with its pinned imports. To compare the exact recorded bytes, select the
 runner, checker, ordinary qlirgo executable and Lean tools whose hashes appear
 in [`stdlib-record.json`](../qrates/qlidoc/src/evidence/stdlib-record.json).
-The current example observations use the published qlirgo 0.2.8 with Qleisli
-0.3.0. The proof uses the Lean 4.35.0 preview recorded by Qleisli issue #469.
+The 0.3.1 example observations use the published Qleisli crate and an ordinary
+qlirgo build linked to it. The proof uses the published Qleisli source
+with Lean and Mathlib 4.35.0.
 
 For v0.3.1, update the plan to the selected Qleisli commit, Lean 4.35.0
 compiler commit, and checked Mathlib 4.35.0 Lake lock. Replay

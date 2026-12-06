@@ -183,6 +183,8 @@ jobs:
       - name: Compare the fixed Clippy and qlirgo lint baselines
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component clippy
           clippy_bin_dir=$(dirname "$(rustup which --toolchain 1.100.1 rustc)")
@@ -207,8 +209,27 @@ jobs:
           git archive --format=tar "$baseline_commit" | tar -x -C "$baseline_dir"
           cargo +1.99.1 fetch --locked --manifest-path="$baseline_dir/Cargo.toml"
           cargo +1.99.1 build --release --frozen --bins --manifest-path="$baseline_dir/Cargo.toml"
+          cargo +1.99.1 metadata --frozen --format-version=1 --manifest-path="$baseline_dir/Cargo.toml" \
+            > "$RUNNER_TEMP/historical-dependencies.json"
+          historical_manifest=$(jq -er '.packages[] | select(.name == "qleisli" and .version == "0.3.0") | .manifest_path' \
+            "$RUNNER_TEMP/historical-dependencies.json")
+          historical_kernel="$RUNNER_TEMP/historical-kernel"
+          bash .github/actions/beta-kernel/fetch.sh "${historical_manifest%/*}" "$baseline_dir/Cargo.lock" \
+            "$historical_kernel" x86_64-unknown-linux-gnu
           python3 -B scripts/compare_qlilint.py --baseline-version=0.2.2 --baseline-bin-dir "$baseline_dir/target/release" \
+            --baseline-kernel "$historical_kernel/bin/qleisli-kernel" \
             --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/lint-comparison.json"
+          previous="$RUNNER_TEMP/qlirgo-stable-baseline"
+          archive=qlirgo-0.3.0-x86_64-unknown-linux-musl.tar.gz
+          gh release download v0.3.0 -R MGYamada/qlirgo -p SHA256SUMS -p "$archive" -D "$previous"
+          (
+            cd "$previous"
+            awk -v archive="$archive" '$2 == archive' SHA256SUMS | sha256sum --check --strict
+            tar -xzf "$archive"
+          )
+          python3 -B scripts/compare_qlilint.py --baseline-version=0.3.0 --baseline-bin-dir "$previous/${archive%.tar.gz}/bin" \
+            --baseline-kernel "$historical_kernel/bin/qleisli-kernel" \
+            --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/stable-lint-comparison.json"
       - name: Retain lint comparisons
         if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

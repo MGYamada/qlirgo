@@ -8,7 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from verify_release import DOCUMENTATION_URL, PRODUCT_VERSION, QRATES, TOOLS, files_under, qrate_inputs, require, verify
+from verify_release import DOCUMENTATION_URL, PRODUCT_VERSION, QLEISLI_VERSION, QRATES, TOOLS, files_under, qrate_inputs, require, verify
 
 
 def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None):
@@ -78,7 +78,7 @@ def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None)
                 "Dependency is not available from a registry")
         compiler = [dependency for dependency in package["dependencies"]
                     if dependency["name"] == "qleisli"]
-        require(len(compiler) == 1 and compiler[0]["req"] == "=0.3.0", "Incorrect Qleisli requirement")
+        require(len(compiler) == 1 and compiler[0]["req"] == "=" + QLEISLI_VERSION, "Incorrect Qleisli requirement")
         require(set(files_under(bin_dir.resolve())) == set(TOOLS), "Incorrect installed executable set")
 
     verify(source_root, bin_dir, qleisli_source_root)

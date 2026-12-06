@@ -486,10 +486,13 @@ exec {real_mkdir} "$@"
         self.fixture.release()
         self.success(self.fixture.run("--version", STABLE_PREDECESSOR))
         current = self.fixture.current()
-        before = {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in tools_for(QRATE_VERSION)}
+        old_tools = tools_for(STABLE_PREDECESSOR)
+        before = {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in old_tools}
         self.failure(self.fixture.run(environment={"QLIRGO_TEST_FAIL_SWITCH": "yes"}))
         self.assertEqual(self.fixture.current(), current)
-        self.assertEqual(before, {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in tools_for(QRATE_VERSION)})
+        self.assertEqual(before, {tool: (self.fixture.prefix / "bin" / tool).read_bytes() for tool in old_tools})
+        for tool in set(tools_for(QRATE_VERSION)) - set(old_tools):
+            self.assertFalse(os.path.lexists(self.fixture.prefix / "bin" / tool))
 
     def test_first_switch_failure_removes_new_entry_links(self):
         self.fixture.release()

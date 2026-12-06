@@ -1,6 +1,6 @@
 # Qrate semantics and acceptance toolchains
 
-The qlirgo 0.3.0 bundle links the exact Qleisli `=0.3.0` registry crate. Parent result and build-record schemas use version 2, and child result schemas use version 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. The qleisliup integration plan below covers independent manager compatibility and joint distribution.
+The qlirgo 0.3.1 bundle links the exact Qleisli `=0.3.1` registry crate. Parent result and build-record schemas use version 2, and child result schemas use version 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. The qleisliup integration plan below covers independent manager compatibility and joint distribution.
 
 ## Current acceptance authority
 
@@ -21,8 +21,7 @@ actual Qleisli crate. The v0.3.1 pair requires Lean 4.35.0 in
 `56a005855ea17e0b0958f73ec801ae140b0a1679`. The native checker remains
 Mathlib-free. The Lean CI job exercises the pinned compiler and Mathlib
 import, while release qualification checks the actual paired kernel and
-proof workspaces. The published 0.3.0 checker procedure below uses its
-original inputs.
+proof workspaces.
 
 From 0.3.1 through 0.4.x, align the official Qleisli and qlirgo product
 versions by default and review exceptions. Compatibility requires evidence
@@ -34,9 +33,9 @@ the [release checklist](releasing.md#qlirgo-031-preparation) and
 
 ## Native checker on Intel macOS
 
-The qlirgo Intel Mac archive provides all four tools. Build their Qleisli 0.3.0
+The qlirgo Intel Mac archive provides all four tools. Build their Qleisli 0.3.1
 checker on Intel macOS from the exact published crate. The crate pins Lean
-4.30.0 in `lean-kernel/lean-toolchain` and records the Lake dependency
+4.35.0 in `lean-kernel/lean-toolchain` and records the Lake dependency
 revisions. Install Xcode Command Line Tools, Python 3.11 or newer, and elan
 with `lake` on PATH. The package script runs the same full validation as the
 [Intel GitHub Actions job](../.github/actions/beta-kernel/action.yml).
@@ -44,15 +43,15 @@ with `lake` on PATH. The package script runs the same full validation as the
 ```sh
 work=$(mktemp -d)
 curl --proto '=https' --tlsv1.2 -fsSL \
-  https://github.com/MGYamada/Qleisli/releases/download/v0.3.0/qleisli-0.3.0.crate \
-  -o "$work/qleisli-0.3.0.crate"
+  https://github.com/MGYamada/Qleisli/releases/download/v0.3.1/qleisli-0.3.1.crate \
+  -o "$work/qleisli-0.3.1.crate"
 (
   cd "$work" &&
-  printf '%s  %s\n' d749a9371d117c728deb27c44f9d06419deb2118a5339e583b51c1653713bd3d qleisli-0.3.0.crate |
+  printf '%s  %s\n' 29781f66a655960a6191a212b560dfef2faa0cdae41c7903aaa8e87c7aad5004 qleisli-0.3.1.crate |
     shasum -a 256 -c - &&
-  tar -xzf qleisli-0.3.0.crate
+  tar -xzf qleisli-0.3.1.crate
 )
-python3 "$work/qleisli-0.3.0/scripts/package_lean_kernel.py" \
+python3 "$work/qleisli-0.3.1/scripts/package_lean_kernel.py" \
   --validation full --output "$work/native-checker"
 export QLEISLI_KERNEL="$work/native-checker/bin/qleisli-kernel"
 ```
@@ -81,7 +80,7 @@ In published 0.1.9 a proxy can select a qargo executable, whose linked Qleisli v
 | 3. Joint distribution validation | Validate the real compiler plus the complete same-release qlirgo bundle under the manager's internal manifest and authenticated installation contract on all supported hosts. | Recorded versions match runtime identities; native inventory/linkage, offline execution, and real installation pass. Production trust and publication need their own authorization. |
 | 4. External acceptance adapter | Specify captured-source checking, identity/diagnostics, edition/profile compatibility, declaration capture, and independently versioned qlirgo records before dispatching to an external checker. | The upstream protocol and qlirgo contract are supported and tested, with failure without fallback or implicit installation. |
 
-The qlirgo bundle targets the exact published Qleisli `=0.3.0` crate. The manager qualification in increments 2 and 3 must verify the same compiler, std and checker pairing in its own distribution. Preserve the explicit Qleisli edition and Rust 1.85 support.
+The qlirgo bundle targets the exact published Qleisli `=0.3.1` crate. The manager qualification in increments 2 and 3 must verify the same compiler, std and checker pairing in its own distribution. Preserve the explicit Qleisli edition and Rust 1.85 support.
 
 The manager manifest's `qlirgo_checker_qleisli` must always describe the actual linked checker. A development bundle may contain a different standalone compiler if that difference is visible; it cannot count as completion of the release-alignment increment. Manager receipt/authentication records describe distribution history, not current executable integrity or mathematical evidence. Qlirgo continues to bind its own runtime executable identities.
 
