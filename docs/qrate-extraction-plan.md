@@ -23,7 +23,7 @@ Actual repository creation and publication are separate future operations.
 - Each component's `Cargo.toml` owns its Rust package identity, version,
   dependencies, targets, and Rust edition. Neither manifest inherits from the
   other, and shared sources do not implicitly require matching versions.
-- Qlinties, qlifmt, and qlidoc are three independent, ordinary qrates. Their qrate
+- qlilint, qlifmt, and qlidoc are three independent, ordinary qrates. Their qrate
   and Rust release versions remain aligned with qlirgo for bundle convenience;
   alignment grants no privileged qrate status.
 - Only `std` is privileged; it is bundled with and versioned alongside Qleisli.
@@ -64,7 +64,7 @@ changing its version or establishing a change to its Qleisli interface.
 The six neutral modules in `tool-support/` provide input capture, manifests,
 identities, diagnostics, syntax utilities and publication. Each Rust workspace
 assembles them with its own engine using a wiring-only library entry point.
-Qlinties owns its rules, catalog and ordinary-checker adapter. Qlirgo can
+qlilint owns its rules, catalog and ordinary-checker adapter. Qlirgo can
 call that adapter. Qlifmt and qlidoc only parse syntax.
 
 Support APIs accept each caller's identity and policy explicitly. A linter

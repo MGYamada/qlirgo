@@ -128,7 +128,7 @@ Completion requires defined criteria, validation of subject identity and record 
 | Structured repairs | Source-bound edits, UTF-8 ranges, applicability, and semantics of the relevant diagnostics | Validate stale inputs, paths/ranges and edit conflicts; apply only declared supported edits and rerun appropriate checks |
 | QLT execution | Test discovery and execution, outcomes, limits, source and tool binding, and any evidence protocol | Orchestrate QLT through its own protocol. Executable Markdown examples follow their separate documented contract. |
 
-The qlilint expansion keeps the Qleisli dependency at the published `=0.3.0`. A later dependency update requires an explicit decision and compatibility review. Manifest schema 2 continues to require edition `"2026"` and reject unknown fields. New toolchain, channel, feature, dependency, or audit fields require their own supported contracts.
+The qlilint expansion keeps the Qleisli dependency at the published `=0.3.1`. A later dependency update requires an explicit decision and compatibility review. Manifest schema 2 continues to require edition `"2026"` and reject unknown fields. New toolchain, channel, feature, dependency, or audit fields require their own supported contracts.
 
 ## Release and extension policy
 

@@ -112,6 +112,8 @@ qlirgo lint --lint-config lint.json
 
 ## Documentation
 
+The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable artifacts. You can remove those two directories manually when no commands are writing to them.
+
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
 - [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.1/docs/specification.md)
 - [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.1)

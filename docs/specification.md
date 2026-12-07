@@ -1,6 +1,6 @@
 # qlirgo and the standard Qleisli tools: specification
 
-Status: development contract for the authorized exact Qleisli `=0.3.0-beta` migration, derived from [Qleisli issue 53](https://github.com/MGYamada/Qleisli/issues/53) and the [linked migration contract](linked-qleisli-030.md). Manifest schema remains 2. Parent `qlirgo.result` and `qlirgo.build-record` become version 2; child result schemas remain 1. The merged implementation is the basis for qlirgo 0.2.0-beta. The [release checklist](releasing.md) tracks the checks required for each candidate. Published 0.1.9 from `0722fa78fe16dcf504b260103fe00f0d24d0cf88` (2026-10-10 UTC) remains immutable with Qleisli 0.2.1 and its original schemas.
+Status for qlirgo 0.3.1. The linked Qleisli dependency is pinned to `=0.3.1`. The manifest schema and the parent `qlirgo.result` and `qlirgo.build-record` schemas are version 2. Child result schemas are version 1. The [release checklist](releasing.md) tracks the checks required for each candidate.
 
 The qargo-to-qlirgo transition is specified in [naming migration](naming-migration.md).
 The formal qlirgo 0.2.0 candidate uses the exact Qleisli 0.3.0 dependency. It passes the selected manifest names and bytes to the linked compiler. The published qlirgo 0.2.0-beta uses Qleisli 0.3.0-beta and staged its derived legacy manifest only for that compiler.
@@ -204,8 +204,11 @@ Use `qlirgo doc --test README.md` to execute examples from one explicit
 Markdown file. Use `qlirgo doc --test [--manifest-path=PATH]` to select
 Markdown files under the qrate's `[docs].root`. The file form is standalone
 and uses the example's own source modules and bundled std. The managed form
-also supplies the captured `.qli` modules under `[source].root` with their
-original module names, normal visibility and captured manifest configuration.
+also follows imports, reexports and qualified names from the example modules
+into captured `.qli` modules under `[source].root`. It follows those
+references transitively and retains the selected modules' original names,
+visibility and manifest configuration. The linked loader resolves and checks
+the selected modules.
 The two input forms are mutually exclusive. `--test` has no rendering options.
 
 The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
@@ -252,15 +255,22 @@ Outcomes list classical bits in the order returned by the simulator. An empty
 bit string represents a result with zero bits. Distributions require unique
 keys of the same width, strictly positive finite probabilities, total
 probability within `1e-9` of 1, and exactly the expected outcomes. Probability
-differences up to `1e-9` are accepted. Deterministic comparisons require the
-declared bit string as the sole outcome. Actual endpoint roundoff up to
-2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. The comparison uses
-the distribution directly.
+differences up to `1e-9` are accepted. A deterministic expectation matches
+when the declared bit string is the sole observed outcome, or when the
+linked bounded terminal exact-zero calculation classifies every small
+residual outcome as zero. If that calculation is unavailable for small
+residuals, the comparison reports `uncertain` and fails the example. A
+known nonzero branch remains a mismatch. Actual endpoint roundoff up to
+2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. Zero classification
+does not change the recorded observations.
 
 The implementation accepts up to 64 runnable examples per invocation, up to
 256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
 64 modules including bundled modules, 64 KiB per module, and 1 MiB for the
-combined source and manifest inputs including bundled sources. Simulation
+combined selected source and manifest inputs including bundled sources.
+Managed examples therefore allow smaller modules and source sets than
+`check` or `build`. Limit errors identify the selected module or input
+total and the applicable limit. Simulation
 uses 16 qubits, 256 ensemble components, 1,048,576 amplitude cells and
 1,000,000 execution steps as separate ceilings.
 
@@ -270,7 +280,8 @@ result. Each selected example reports its document and line, entry,
 expectation, combined source identity when captured, and the statuses of
 verification, execution and comparison. The primary diagnostic location identifies the Markdown annotation. Inner diagnostic coordinates identify the captured file to which they belong when that file and its position can be established. Example coordinates are relative to their fenced file, and captured local modules and their manifests use qrate-relative paths. A completed simulation reports the
 observed distribution even when it mismatches. Mismatch messages use the
-annotation's expected bits or probabilities and rounded display probabilities.
+annotation's expected bits or probabilities and rounded display probabilities,
+with the difference and tolerance for out-of-range numeric comparisons.
 The JSON result retains the original numbers. Invalid annotations,
 compilation and checker failures, simulation failures and mismatches exit
 with status 1. An invocation with no runnable examples succeeds and reports
@@ -289,7 +300,7 @@ empty and compiler-failure results use null. Early capture/configuration/tool
 errors may have null result. Parent lint records its staged configuration ID,
 not an independently measured child std inventory. The exact new metadata keys/types are in the [linked contract](linked-qleisli-030.md#native-checks-and-result-schemas), with its [digest domains](linked-qleisli-030.md#recorded-environment).
 
-Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. Tool selection for all three children uses explicit path, executable sibling of qlirgo, then PATH, with no fallback after a selected tool fails.
+Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. Tool selection for all three children uses explicit path, an executable sibling of qlirgo, then PATH. Sibling lookup checks both the launch directory and the directory of the resolved qlirgo executable. A selected tool failure ends the operation.
 
 Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. Candidates must pass syntax, comment preservation, and doc-comment attachment validation. See the opt-in transformations and editor recovery rules below for their additional validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
@@ -876,6 +887,16 @@ and output outside the site. Deployment preparation writes the captured
 bytes atomically and reuses an identical output. It accepts
 `--format=json` and both forms of the path options.
 
+A first argument `deploy` selects deployment preparation. When `deploy`
+exists as a local source path and no deployment option (`--target` or
+`--report`) is present, it selects the source path. Use `./deploy` to
+select that source explicitly.
+
+HTML-only generation checks the deployment limits before publication. A
+site permits 1 MiB per file, 16 MiB overall, at most 4096 entries below
+the root, and at most 64 levels of directories. The deployment report
+is a separate ordinary file of at most 1 MiB.
+
 Success uses the version 1 `qlidoc.result` envelope with command
 `deploy`. Its result includes the target, `deployment_status="prepared"`,
 artifact path, site identity, regular file count, documentation input
@@ -1053,6 +1074,8 @@ Nominal type pages render the original type header followed by member signatures
 
 Complete documentation directories are staged and published atomically without replacing existing output. Exact repeated contents are validated and reused. Conflicting contents, symlinks, and unsafe paths fail. Generated files cannot feed back into captured qrate inputs.
 
+The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable build and documentation artifacts. Remove those two directories manually when no commands are publishing to them. Keep other content under `target/` and any output supplied explicitly with `--output` according to its own lifecycle. qlirgo has no automatic cleanup or `clean` command.
+
 ## Snapshots, identity and artifacts
 
 Each directory capture records a sorted, descriptor-anchored entry inventory
@@ -1060,7 +1083,9 @@ before reading its children and repeats that inventory before acceptance. Entry
 names, types, device/inode identities, and file metadata must agree; directory
 metadata is also checked across both passes. Additions, removals, and replacements
 observed during capture fail, including entries excluded by a source-extension
-filter. The validation pass does not consume the 4096-entry traversal budget a
+filter. Descriptor-relative stat supplies the identity, including at mount
+points whose directory entries may report a covered inode. The validation pass
+does not consume the 4096-entry traversal budget a
 second time. These checks detect concurrent changes; they do not provide a
 filesystem-wide atomic snapshot or lock out other writers.
 

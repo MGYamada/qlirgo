@@ -67,7 +67,7 @@ The phases constrain dependencies:
   boundary accepts a response only after all validation succeeds. Its format
   and document plans keep validated bytes until the effect phase.
 - The neutral Rust modules in `tool-support/` provide snapshots, reports,
-  executable identity and publication. Qlinties owns the checker adapter used
+  executable identity and publication. qlilint owns the checker adapter used
   by qlirgo and its linter. Syntax engines read immutable captured bytes.
 
 Each workspace compiles its own product and the neutral modules. Root component adapters

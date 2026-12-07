@@ -114,6 +114,8 @@ show how to scope settings to a module or function.
 
 ## Documentation
 
+The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable artifacts. You can remove those two directories manually when no commands are writing to them.
+
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
