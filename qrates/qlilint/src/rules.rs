@@ -1033,7 +1033,9 @@ pub const SCALED_STATIC_COMPARISON: Rule = Rule {
 pub const BIT_CONDITIONAL_SELECT: Rule = Rule {
     id: "bit_conditional_select",
     example: "fn sample(select: Bit, a: Bit, b: Bit) -> Bit { (select and a) xor (not select and b) }",
-    corrected_example: Some("fn sample(select: Bit, a: Bit, b: Bit) -> Bit { if select { a } else { b } }"),
+    corrected_example: Some(
+        "fn sample(select: Bit, a: Bit, b: Bit) -> Bit { if select { a } else { b } }",
+    ),
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
