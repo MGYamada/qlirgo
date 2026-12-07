@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
+  candidate with a reviewed plan and pinned executable digests.
 - Bind the upstream package target and the companion build target separately
   in offline qualification and rehearse the paired native checker in each
   binary distribution lane (#81, #176).
