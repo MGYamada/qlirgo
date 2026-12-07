@@ -758,14 +758,11 @@ mod unix {
             }
         }
         let mut stage = Stage::create(&parent, parent_path)?;
-        let final_mode = (!reuse_existing)
-            .then(|| stage.new_directory_mode())
-            .transpose()
-            .map_err(|error| {
-                output_error(format!(
-                    "Cannot determine output directory permissions: {error}"
-                ))
-            })?;
+        let final_mode = stage.new_directory_mode().map_err(|error| {
+            output_error(format!(
+                "Cannot determine output directory permissions: {error}"
+            ))
+        })?;
         stage.populate(files, &directories)?;
         before_install();
         let current_parent = open_parent_at(root, parent_path, false)?;
@@ -779,11 +776,9 @@ mod unix {
                 "Artifact output ancestors or staging directory changed during publication.",
             ));
         }
-        if let Some(mode) = final_mode {
-            fs::fchmod(&stage.directory, mode).map_err(|error| {
-                output_error(format!("Cannot set output directory permissions: {error}"))
-            })?;
-        }
+        fs::fchmod(&stage.directory, final_mode).map_err(|error| {
+            output_error(format!("Cannot set output directory permissions: {error}"))
+        })?;
         match fs::renameat_with(
             &parent,
             stage.name.as_os_str(),

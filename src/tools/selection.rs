@@ -48,7 +48,13 @@ pub(super) fn find_tool(tool_name: &str, explicit: Option<&Path>) -> Result<Path
         tool_name.to_owned()
     };
     if let Ok(current) = std::env::current_exe() {
-        if let Some(directory) = current.parent() {
+        let resolved = fs::canonicalize(&current).ok();
+        for directory in current.parent().into_iter().chain(
+            resolved
+                .as_deref()
+                .and_then(Path::parent)
+                .filter(|directory| Some(*directory) != current.parent()),
+        ) {
             let sibling = directory.join(&name);
             if executable(&sibling) {
                 return fs::canonicalize(&sibling).map_err(|failure| {
