@@ -1,8 +1,10 @@
 # Offline qualification of an installed pair
 
-The v0.3.2 qualification slice verifies an installed Qleisli and qlirgo pair
-against route-specific records. It is a Rust release-test entry point.
-Production route selection for `qlirgo doctor` and `qlirgo check` awaits review.
+The v0.3.2 qualification code verifies an installed Qleisli and qlirgo pair
+against route-specific records. `qlirgo::qualification::run_qualified` lets the
+acquisition verifier run the regular `doctor` and `check` commands with its
+authenticated records and selected installation. The standard executable
+still needs the production acquisition and selection interface.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
@@ -62,13 +64,21 @@ that the installer and operator control writes to the installation during use.
 The signed installer inventory and runtime library closure need independent
 qualification.
 
-The test entry point runs the fixed doctor probe or a nonempty qrate through the
-ordinary linked checker. It records the actual checker, native request count,
-qualification, revocation and compatibility digests, the declared R∞ write
-profile, both targets and, for a qrate, the captured input identity. The test
-suite uses synthetic records. The ordinary CI matrix runs the candidate
-rehearsal with a genuine Lean checker in a temporary installation. Binary
-distribution CI runs a separate prebuilt-route rehearsal for each build
-target. Production signing roots, an acquisition verifier,
-time and revocation policy, and the final route selection interface require
-review before the official commands use this entry point.
+The qualified commands use the retained paths directly. `doctor` checks the
+versions reported by the three companion tools and runs the native probe.
+`check` uses ordinary qrate capture, diagnostics and decision reporting.
+Successful results include a `qualification` object with the verified component
+paths and digests, the actual checker and native request count, the three
+record digests, the declared R∞ write profile, both targets, and the
+verification and revocation snapshot times. A valid empty qrate has a null
+native request count and invokes no native verifier. If any required component
+or record fails qualification, the command reports the failure and advises
+reacquisition through the same route.
+
+The native rehearsals use the built companion binaries, a genuine Lean checker
+and synthetic qualification records in a temporary installation. The ordinary
+CI matrix rehearses the candidate route. Binary distribution CI rehearses the
+prebuilt route for each build target. Production signing roots, acquisition
+authentication, time and revocation policy, and the final route selection
+interface still require review before the official executable can enable
+these commands.

@@ -454,7 +454,7 @@ fn file_id(path: &Path) -> Value {
 }
 
 #[test]
-#[ignore = "native candidate rehearsal requires QLEISLI_KERNEL"]
+#[ignore = "native candidate rehearsal requires the built companions and QLEISLI_KERNEL"]
 fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
     rehearse_qualified_pair(
         Route::Candidate,
@@ -463,7 +463,7 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
 }
 
 #[test]
-#[ignore = "native prebuilt rehearsal requires QLEISLI_KERNEL and a distribution target"]
+#[ignore = "native prebuilt rehearsal requires the built companions, QLEISLI_KERNEL and a distribution target"]
 fn doctor_and_nonempty_qrate_use_the_prebuilt_pair() {
     rehearse_qualified_pair(
         Route::Prebuilt,
@@ -476,7 +476,9 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
         let root = PathBuf::from(root);
         let (mut snapshot, revocations) = records(route);
         snapshot["executables"]["kernel"] = file_id(&root.join("bin/qleisli-kernel"));
-        snapshot["executables"]["qlirgo"] = file_id(&root.join("qlirgo"));
+        for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
+            snapshot["executables"][name] = file_id(&root.join(name));
+        }
         let tool = ToolIdentity::capture("qlirgo", crate::VERSION)
             .unwrap()
             .to_value();
@@ -495,6 +497,13 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
         )
         .unwrap();
         fs::write(qrate.join("src/main.qli"), super::super::project::STARTER).unwrap();
+        let doctor = [OsString::from("doctor"), OsString::from("--format=json")];
+        let check = [
+            OsString::from("check"),
+            OsString::from("--manifest-path"),
+            manifest.clone().into_os_string(),
+            OsString::from("--format=json"),
+        ];
         for (subject, is_qrate) in [
             (Subject::DoctorProbe, false),
             (Subject::Qrate(&manifest), true),
@@ -516,7 +525,88 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
                 json!(observation.declared_rinfty_write_profile),
                 declaration(&snapshot)["rinfty"]["write"]
             );
+            let args: &[OsString] = if is_qrate { &check } else { &doctor };
+            let report = run_qualified(args, &anchor, fixture.records(), layout(&root));
+            assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+            assert_eq!(report.envelope.version, 2);
+            let result = report.envelope.result.unwrap();
+            let qualified = &result["qualification"];
+            assert_eq!(qualified["route"], json!(route));
+            assert_eq!(qualified["checker_path"], json!(observation.checker_path));
+            assert_eq!(
+                qualified["checker_sha256"],
+                json!(observation.checker_sha256)
+            );
+            assert_eq!(
+                qualified["native_requests"],
+                json!(observation.native_requests)
+            );
+            if is_qrate {
+                assert_eq!(result["input_id"], json!(observation.qrate_input_id));
+                assert_eq!(result["qleisli_check"]["status"], "passed");
+            } else {
+                for (row, name) in result["checks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .zip(["qlilint", "qlifmt", "qlidoc"])
+                {
+                    assert_eq!(row["name"], name);
+                    assert_eq!(
+                        row["tool"]["executable_sha256"],
+                        snapshot["executables"][name]["sha256"]
+                    );
+                }
+            }
         }
+
+        fs::remove_file(qrate.join("src/main.qli")).unwrap();
+        let empty = run_qualified(&check, &anchor, fixture.records(), layout(&root));
+        assert_eq!(empty.exit_code, 0, "{:?}", empty.envelope.diagnostics);
+        let empty = empty.envelope.result.unwrap();
+        assert_eq!(empty["qleisli_check"]["reason"], "no_sources");
+        assert!(empty["qualification"]["native_requests"].is_null());
+        assert!(empty["native_decisions"].is_null());
+        fs::write(qrate.join("src/main.qli"), super::super::project::STARTER).unwrap();
+
+        let expired = Acquisition {
+            verification_time: 200,
+            ..fixture.acquisition(route)
+        };
+        let error = run_qualified(&doctor, &expired, fixture.records(), layout(&root));
+        assert_eq!(error.exit_code, 1);
+        assert_eq!(error.envelope.diagnostics[0].id, "pair_qualification");
+        assert!(error.envelope.result.is_none());
+
+        let selected = root.join("bin/qleisli-kernel");
+        let fallback = root.join("qleisli-kernel");
+        fs::rename(&selected, &fallback).unwrap();
+        let assert_refused = |expected| {
+            for command in [&doctor[..], &check[..]] {
+                let refused = run_qualified(command, &anchor, fixture.records(), layout(&root));
+                assert_eq!(refused.exit_code, 1);
+                let diagnostic = &refused.envelope.diagnostics[0];
+                assert_eq!(diagnostic.id, "pair_qualification");
+                assert!(diagnostic.message.contains("bin/qleisli-kernel"));
+                assert!(
+                    diagnostic.message.contains(expected),
+                    "{}",
+                    diagnostic.message
+                );
+                assert!(diagnostic.suggestion.is_some());
+                assert!(refused.envelope.result.is_none());
+            }
+        };
+        assert_refused("cannot open qualified component");
+        fs::copy(root.join("qlidoc"), &selected).unwrap();
+        assert_refused("differs from the qualification");
+        fs::copy(&fallback, &selected).unwrap();
+        let mut amended = fs::read(&selected).unwrap();
+        amended[0] ^= 1;
+        fs::write(&selected, amended).unwrap();
+        assert_refused("SHA-256 differs");
+        fs::copy(&fallback, &selected).unwrap();
+
         let other_target = match running_companion_target() {
             Some(MACOS_ARM) => MACOS_INTEL,
             _ => MACOS_ARM,
@@ -551,13 +641,19 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
         root.join("bin/qleisli-kernel"),
     )
     .unwrap();
-    fs::copy(std::env::current_exe().unwrap(), root.join("qlirgo")).unwrap();
+    let test_binary = std::env::current_exe().unwrap();
+    let built_bin = test_binary.parent().unwrap().parent().unwrap();
+    for name in ["qlilint", "qlifmt", "qlidoc"] {
+        let compiled = built_bin.join(name);
+        fs::copy(&compiled, root.join(name))
+            .unwrap_or_else(|error| panic!("Build {} first: {error}", compiled.display()));
+    }
+    fs::copy(test_binary, root.join("qlirgo")).unwrap();
     let result = std::process::Command::new(root.join("qlirgo"))
         .env_clear()
         .env("HOME", &root)
         .env("TMPDIR", &root)
         .env("PATH", &root)
-        .env("QLEISLI_KERNEL", root.join("missing-checker"))
         .env(CHILD_ROOT, &root)
         .current_dir(&root)
         .args(["--exact", test_name, "--ignored"])

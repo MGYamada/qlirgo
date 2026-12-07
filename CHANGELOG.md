@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run `doctor` and `check` with the explicit checker and companion binaries
+  from authenticated acquisition records in the offline qualification API.
+
 - Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
   candidate with a reviewed plan and pinned executable digests.
 - Bind the upstream package target and the companion build target separately
