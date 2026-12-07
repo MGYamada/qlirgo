@@ -206,7 +206,7 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
     let report = run(&args);
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
     let result = report.envelope.result.as_ref().unwrap();
-    assert_eq!(result["bundled_std"]["version"], "0.3.1");
+    assert_eq!(result["bundled_std"]["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(result["bundled_std"]["edition"], "2026");
     assert_eq!(result["qleisli_check"]["reason"], "syntax_only");
     assert_eq!(result["output_format"], "both");
@@ -954,7 +954,7 @@ fn cli_is_one_json_envelope_with_portable_relative_paths_and_usage_exit_codes() 
     assert!(version.status.success());
     let version: Value = serde_json::from_slice(&version.stdout).unwrap();
     assert_eq!(version["result"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(version["result"]["qleisli_version"], "0.3.1");
+    assert_eq!(version["result"]["qleisli_version"], env!("CARGO_PKG_VERSION"));
     for args in [
         vec!["--format=json"],
         vec!["", "--format=json"],

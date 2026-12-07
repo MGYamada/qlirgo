@@ -6,6 +6,13 @@ Follow the [offline pair qualification draft](offline-pair-qualification.md)
 for independently acquired route records and the installed native probe.
 The production selection and acquisition interfaces require separate review.
 
+Use the stdlib [verification record replay](#replaying-the-stdlib-verification-record)
+with `--qleisli-version 0.3.2`, `--plan PATH` and `--qlirgo-sha256 sha256:HEX`
+for the aligned candidate. Select a reviewed plan that pins the actual
+Qleisli runtime and Lean proof inputs. Keep the plan and newly generated
+record together when reviewing the candidate qlidoc build. Use the same
+candidate CLI, checker and companion builds that the release evidence names.
+
 ## qlirgo 0.3.1 preparation
 
 Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the
@@ -125,6 +132,34 @@ The command requires one dated changelog heading for the full Cargo package
 version, including any beta suffix. Other versions and an `Unreleased`
 section for future work are allowed. Native distribution CI applies this
 check on manual runs and release tags, and verifies tag versions against Cargo.toml.
+
+### Registry support crate for 0.3.2
+
+After the approved `qleisli-tooling` release is available on crates.io, pin it
+as the `qleisli` dependency in the root and independent workspace manifests and
+locks. Verify the normalized qlirgo 0.3.2 package in a fresh extraction outside
+the checkout. Use a fresh `CARGO_HOME` with the default crates.io configuration
+and no Cargo overrides. Obtain the expected support crate checksum from the
+approved upstream release record.
+
+```sh
+export CARGO_HOME="$fresh_cargo_home"
+cd "$extracted_qlirgo_package"
+rustup run 1.99.1 cargo fetch --locked
+rustup run 1.99.1 cargo metadata --frozen --format-version=1 > "$metadata"
+python3 "$release_tools/qleisli_dependency.py" --metadata "$metadata" \
+  --manifest-path Cargo.toml --cargo-home "$CARGO_HOME" \
+  --support-sha256 "$approved_support_sha256" > "$support_receipt"
+rustup run 1.99.1 cargo build --frozen --release --bins
+```
+
+The check binds the exact aliased library in Cargo's graph and lockfile to the
+cached registry archive. It compares the archive with every resolved source
+file and records the qlirgo manifest and lock digests. Collect dependency
+evidence separately from the native checker supplied by the matching Qleisli
+installer and from the clean online and offline first-use records.
+[Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858)
+[qlirgo #176](https://github.com/MGYamada/qlirgo/issues/176)
 Keep all previously published files intact.
 Developers can run optional extraction verification locally. See the
 [local verification instructions](qrate-development.md#verifying-without-the-original-checkout).

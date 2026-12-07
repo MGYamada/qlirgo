@@ -243,7 +243,7 @@ def verify_formatter_config(binary, environment, tool):
             "syntax_diagnostic": "parse"}
 
 
-def expected_std(source_root):
+def expected_std(source_root, *, expected_product=QLEISLI_VERSION):
     """Compare an explicitly associated source distribution, not binary provenance.
 
     Parse only the current literal sole-registry grammar. A registry refactor
@@ -259,7 +259,7 @@ def expected_std(source_root):
     require(package.get("name") == "qleisli", "Intended source package is not Qleisli")
     product = package["version"]
     manifest = tomllib.loads(inputs["stdlib/Qlirgo.toml"].decode("utf-8"))
-    require(product == QLEISLI_VERSION, "Unexpected intended Qleisli source version")
+    require(product == expected_product, "Unexpected intended Qleisli source version")
     require(type(manifest.get("schema-version")) is int and manifest["schema-version"] == 2,
             "Incorrect std manifest schema")
     require(manifest.get("qrate", {}).get("name") == "std" and

@@ -139,6 +139,19 @@ class ReleaseMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not Qleisli"):
             verifier.expected_std(self.root)
 
+    def test_explicit_candidate_version_requires_a_matching_compiler_and_std(self):
+        manifest = self.root / "Cargo.toml"
+        manifest.write_text(manifest.read_text().replace('version="0.3.1"', 'version="0.3.2"'))
+        with self.assertRaisesRegex(RuntimeError, "Unexpected intended Qleisli source version"):
+            verifier.expected_std(self.root)
+        with self.assertRaisesRegex(RuntimeError, "Incorrect full Qleisli/std pair"):
+            verifier.expected_std(self.root, expected_product="0.3.2")
+        std_manifest = self.root / "stdlib/Qlirgo.toml"
+        std_manifest.write_text(std_manifest.read_text().replace('version="0.3.1"', 'version="0.3.2"'))
+        std, _ = verifier.expected_std(self.root, expected_product="0.3.2")
+        self.assertEqual(std["qleisli_version"], "0.3.2")
+        self.assertEqual(std["std"]["version"], "0.3.2")
+
     def test_explicit_symlink_kernel_is_normalized_in_actual_execution_environment(self):
         real = self.root / "kernel"
         real.write_bytes(b"not executed")

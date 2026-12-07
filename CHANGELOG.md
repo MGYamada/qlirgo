@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+- Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
+  candidate with a reviewed plan and pinned executable digests.
+- Bind the upstream package target and the companion build target separately
+  in offline qualification and rehearse the paired native checker in each
+  binary distribution lane (#81, #176).
+- Verify the exact linked protocol and R∞ compatibility declaration during
+  candidate acquisition and offline pair qualification (#81, #176).
 - Add a release-test entry point for route-specific offline pair and
   revocation checks, followed by ordinary native checking of the doctor
   probe and a nonempty qrate (#81, #176).
+- Prepare a registry release check for the locked qleisli-tooling archive and
+  its actual resolved source in the normalized qlirgo 0.3.2 package.
 - Add opt-in advisories for Bit selection expressed as guarded conjunctions
   and nested applications of the same standard X or Z gate.
 - Limit managed doctests to their source dependencies, preserve native

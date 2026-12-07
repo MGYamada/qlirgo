@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from qleisli_dependency import verify_lean_sources
-from verify_release import expected_std, input_id, require, sha256, unique_object
+from verify_release import QLEISLI_VERSION, expected_std, input_id, require, sha256, unique_object
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,10 +85,10 @@ def distribution(result, qleisli_version):
     if qleisli_version == "0.3.0":
         require(set(result) == {"distribution"}, "Expected the Qleisli 0.3.0 distribution schema")
     else:
-        require(qleisli_version == "0.3.1"
+        require(qleisli_version in {"0.3.1", "0.3.2"}
                 and set(result) == {"coefficient_paradigm", "distribution"}
                 and result["coefficient_paradigm"] == "R_infty",
-                "Expected the Qleisli 0.3.1 R_infty distribution schema")
+                "Expected the Qleisli R_infty distribution schema for the selected release")
     require(type(result["distribution"]) is list, "Expected a list of outcomes")
     observed = {}
     width = None
@@ -139,6 +139,9 @@ def observe(args, environment, std, tool, example, tolerance):
                 and check["qleisli_check"] == {"status": "passed", "reason": None}
                 and check["tool"] == tool and check["effective_std"] == std
                 and check["native_decisions"]["checker_paths"] == [str(args.checker)]
+                and check["native_decisions"]["complete"] is True
+                and type(check["native_decisions"]["requests_checked"]) is int
+                and check["native_decisions"]["requests_checked"] > 0
                 and check["source_configuration_id"] == input_id(
                     "qlirgo.source-configuration.v1", {"Qlirgo.toml": MANIFEST})
                 and check["input_id"] == input_id(
@@ -231,7 +234,7 @@ def verify_proof(args, plan, environment):
 
 
 def verify(args):
-    plan_file = EVIDENCE / "stdlib-plan.json"
+    plan_file = args.plan
     plan_bytes = plan_file.read_bytes()
     plan = object_json(plan_bytes)
     require(plan["version"] == 1 and plan["edition"] == "2026", "Unknown stdlib plan")
@@ -241,16 +244,19 @@ def verify(args):
     selected = {name: digest(getattr(args, name)) for name in ("qleisli", "checker", "qlirgo")}
     require(selected["qleisli"] == args.qleisli_sha256 and selected["checker"] == args.checker_sha256,
             "Selected Qleisli runner or native checker differs from the expected executable")
+    if args.qleisli_version == "0.3.2" or args.qlirgo_sha256 is not None:
+        require(selected["qlirgo"] == args.qlirgo_sha256,
+                "Selected qlirgo differs from the expected executable")
     runtime_inputs = ("stdlib", "Cargo.toml", "src/frontend/source.rs")
     audit_checkout(args.qleisli_source, plan["qleisli_commit"], environment, runtime_inputs, "runtime")
     audit_proof_inputs(args.proof_source or args.qleisli_source, plan, environment)
-    std, inputs = expected_std(args.qleisli_source)
+    std, inputs = expected_std(args.qleisli_source, expected_product=args.qleisli_version)
     qleisli_version = std["qleisli_version"]
-    if qleisli_version == "0.3.1":
-        verify_lean_sources(args.qleisli_source, qleisli_version)
+    verify_lean_sources(args.qleisli_source, qleisli_version)
     identity = envelope(run([args.qlirgo, "--version", "--format=json"],
                             ROOT, environment), "qlirgo", 2, "version")
     require(identity["name"] == "qlirgo" and identity["qleisli_version"] == qleisli_version
+            and identity["version"] == qleisli_version
             and identity["executable_sha256"] == selected["qlirgo"],
             "Wrong qlirgo ordinary checker identity")
     examples = {id: observe(args, environment, std, identity, item, plan["probability_tolerance"])
@@ -258,7 +264,8 @@ def verify(args):
     proof = verify_proof(args, plan, environment)
     audit_checkout(args.qleisli_source, plan["qleisli_commit"], environment, runtime_inputs, "runtime")
     require(selected == {name: digest(getattr(args, name)) for name in selected}
-            and plan_file.read_bytes() == plan_bytes and expected_std(args.qleisli_source)[1] == inputs,
+            and plan_file.read_bytes() == plan_bytes
+            and expected_std(args.qleisli_source, expected_product=qleisli_version)[1] == inputs,
             "Selected verification inputs changed")
     sources = {"std/" + label.removeprefix("stdlib/src/"): (args.qleisli_source / label).read_bytes()
                for label in inputs if label.startswith("stdlib/src/")}
@@ -275,8 +282,13 @@ def main():
         parser.add_argument("--" + name, type=lambda path: Path(path).resolve(strict=True), required=True)
     parser.add_argument("--proof-source", type=lambda path: Path(path).resolve(strict=True),
                         help="Clean checkout of the proof commit pinned by the plan when it differs from --qleisli-source")
+    parser.add_argument("--plan", type=lambda path: Path(path).resolve(strict=True),
+                        default=EVIDENCE / "stdlib-plan.json", help="Selected evidence plan for the exact candidate")
+    parser.add_argument("--qleisli-version", choices=("0.3.1", "0.3.2"), default=QLEISLI_VERSION,
+                        help="Expected aligned Qleisli and qlirgo release version")
     parser.add_argument("--qleisli-sha256", required=True)
     parser.add_argument("--checker-sha256", required=True)
+    parser.add_argument("--qlirgo-sha256", help="Expected qlirgo digest, required for 0.3.2")
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--check", type=Path)
