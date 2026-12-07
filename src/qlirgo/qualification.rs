@@ -1,0 +1,508 @@
+//! Offline pair qualification after an independent acquisition verifier has
+//! authenticated the expected snapshot and revocation digests for one route.
+
+use std::collections::BTreeSet;
+use std::fs::{File, Metadata, symlink_metadata};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use qleisli::edition::Edition;
+use qleisli::interchange::native::Kernel;
+use rustix::fs::{Mode, OFlags, open};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::executable::{digest_file, same_file_state};
+use crate::report::{Diagnostic, ToolIdentity};
+
+use super::{doctor, environment::EffectiveStd, manifest};
+
+const RECORD_LIMIT: usize = 1 << 20;
+const FILE_LIMIT: u64 = 256 << 20;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    Candidate,
+    CratesIo,
+    Prebuilt,
+}
+
+/// Inputs from the trusted acquisition verifier. The two pins must come
+/// from its authenticated route, independently of the untrusted record bytes.
+/// Times are Unix seconds. The caller supplies the approved time source.
+pub struct Acquisition<'a> {
+    pub route: Route,
+    pub target: &'a str,
+    pub os_abi: &'a str,
+    pub snapshot_sha256: &'a str,
+    pub revocations_sha256: &'a str,
+    pub acquired_at: u64,
+    pub verification_time: u64,
+    pub max_offline_seconds: u64,
+}
+
+/// Install paths are selected by the caller's route, outside project inputs.
+pub struct Installed<'a> {
+    pub upstream_prefix: &'a Path,
+    pub companion_bin: &'a Path,
+}
+
+/// Actual payloads from the acquisition route. These paths are not inputs to
+/// the later installed check, which can run after the archives are removed.
+pub struct AcquiredAssets<'a> {
+    pub upstream_package: &'a Path,
+    pub companion_payload: &'a Path,
+    pub support_crate: &'a Path,
+}
+
+/// Both subjects require actual native decisions from the selected installation.
+pub enum Subject<'a> {
+    DoctorProbe,
+    Qrate(&'a Path),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    schema: u32,
+    route: Route,
+    target: String,
+    os_abi: String,
+    issued_at: u64,
+    expires_at: u64,
+    product_version: String,
+    profile: String,
+    edition: String,
+    qrate_schema: u32,
+    compatibility_id: String,
+    std_content_id: String,
+    candidate_id: String,
+    public_id: Option<String>,
+    pair_id: Option<String>,
+    upstream_asset: FileIdentity,
+    companion_asset: FileIdentity,
+    support_crate: FileIdentity,
+    executables: Executables,
+    upstream_gmp: Option<Library>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Executables {
+    qleisli: FileIdentity,
+    kernel: FileIdentity,
+    qlirgo: FileIdentity,
+    qlilint: FileIdentity,
+    qlifmt: FileIdentity,
+    qlidoc: FileIdentity,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileIdentity {
+    sha256: String,
+    bytes: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Library {
+    name: String,
+    identity: FileIdentity,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Revocations {
+    schema: u32,
+    route: Route,
+    target: String,
+    issued_at: u64,
+    expires_at: u64,
+    revoked: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Observation {
+    pub route: Route,
+    pub snapshot_sha256: String,
+    pub revocations_sha256: String,
+    pub revocations_as_of: u64,
+    pub verification_time: u64,
+    pub checker_path: PathBuf,
+    pub checker_sha256: String,
+    pub native_requests: u64,
+    pub source_count: usize,
+    pub qrate_input_id: Option<String>,
+}
+
+/// Compare the actual archives obtained by one acquisition with the retained
+/// records before handing the installation to the offline check.
+pub fn verify_acquired_assets(
+    acquisition: &Acquisition<'_>,
+    snapshot: &[u8],
+    revocations: &[u8],
+    assets: AcquiredAssets<'_>,
+) -> Result<(), Diagnostic> {
+    let (snapshot, _) = verify_records(acquisition, snapshot, revocations)?;
+    let files = [
+        (assets.upstream_package, snapshot.upstream_asset),
+        (assets.companion_payload, snapshot.companion_asset),
+        (assets.support_crate, snapshot.support_crate),
+    ];
+    let verified = files
+        .into_iter()
+        .map(|(path, identity)| {
+            let name = path
+                .file_name()
+                .ok_or_else(|| failure("acquired archive needs a file name"))?;
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            CheckedFile::capture(install_directory(parent)?.join(name), &identity, false)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for file in verified {
+        file.verify()?;
+    }
+    Ok(())
+}
+
+/// Verify the retained records and installed bytes, and check a nonempty
+/// subject with the matching checker in its original package layout.
+/// The running image must be the qlirgo executable named in the snapshot.
+pub fn check_installed_pair(
+    acquisition: &Acquisition<'_>,
+    snapshot: &[u8],
+    revocations: &[u8],
+    installed: Installed<'_>,
+    subject: Subject<'_>,
+) -> Result<Observation, Diagnostic> {
+    let (snapshot, revocations) = verify_records(acquisition, snapshot, revocations)?;
+    if !running_target(acquisition.target) {
+        return Err(failure(
+            "qualification target differs from the running host",
+        ));
+    }
+    if std::env::vars_os().any(|(name, _)| {
+        let bytes = name.as_encoded_bytes();
+        bytes.starts_with(b"LD_") || bytes.starts_with(b"DYLD_")
+    }) {
+        return Err(failure("native loader overrides are present"));
+    }
+    let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+    let tool = orchestrator.to_value();
+    if tool["executable_sha256"].as_str() != Some(&snapshot.executables.qlirgo.sha256) {
+        return Err(failure("running qlirgo differs from the qualified image"));
+    }
+    let std = EffectiveStd::capture(&tool)?;
+    if std.value()["std"]["content_id"].as_str() != Some(&snapshot.std_content_id) {
+        return Err(failure(
+            "linked standard library differs from the qualified standard library",
+        ));
+    }
+
+    let (bound_checker, files) = verify_installed(&snapshot, installed)?;
+    let checker = &bound_checker.path;
+    let checker_text = checker
+        .to_str()
+        .ok_or_else(|| failure("qualified checker path is not UTF-8"))?;
+    let kernel = Kernel::new(checker, Edition::E2026);
+    for file in [&bound_checker].into_iter().chain(&files) {
+        file.verify()?;
+    }
+    let (checked, qrate_input_id) = match subject {
+        Subject::DoctorProbe => (
+            doctor::probe_native(|sources, configuration| {
+                crate::adapter::check_with_kernel(sources, configuration, &kernel)
+            })?,
+            None,
+        ),
+        Subject::Qrate(path) => {
+            let qrate = manifest::capture(Some(path))?;
+            let configuration = qrate.source_configuration();
+            let checked = crate::adapter::check_qrate_with_kernel(
+                qrate.sources(),
+                &configuration,
+                &qrate.configuration_paths(&configuration),
+                &kernel,
+            )
+            .map_err(|diagnostic| qrate.remap(diagnostic))?;
+            (checked, Some(qrate.input_id().to_owned()))
+        }
+    };
+    let native = checked
+        .native_summary()
+        .ok_or_else(|| failure("subject has no native decision report"))?;
+    let paths = native["checker_paths"].as_array();
+    let requests = native["requests_checked"].as_u64().unwrap_or_default();
+    if checked.source_count() == 0
+        || requests == 0
+        || native["complete"].as_bool() != Some(true)
+        || !paths.is_some_and(|paths| paths.len() == 1 && paths[0].as_str() == Some(checker_text))
+    {
+        return Err(failure(
+            "subject was not checked with the qualified checker",
+        ));
+    }
+    for file in [&bound_checker].into_iter().chain(&files) {
+        file.verify()?;
+    }
+    orchestrator.verify()?;
+    Ok(Observation {
+        route: acquisition.route,
+        snapshot_sha256: acquisition.snapshot_sha256.into(),
+        revocations_sha256: acquisition.revocations_sha256.into(),
+        revocations_as_of: revocations.issued_at,
+        verification_time: acquisition.verification_time,
+        checker_path: checker.clone(),
+        checker_sha256: snapshot.executables.kernel.sha256,
+        native_requests: requests,
+        source_count: checked.source_count(),
+        qrate_input_id,
+    })
+}
+
+fn running_target(target: &str) -> bool {
+    use std::env::consts::{ARCH, OS};
+
+    matches!(
+        (OS, ARCH, target),
+        ("macos", "aarch64", "aarch64-apple-darwin") | ("macos", "x86_64", "x86_64-apple-darwin")
+    ) || (cfg!(target_env = "gnu")
+        && (OS, ARCH, target) == ("linux", "x86_64", "x86_64-unknown-linux-gnu"))
+}
+
+fn verify_records(
+    acquisition: &Acquisition<'_>,
+    snapshot: &[u8],
+    revocations: &[u8],
+) -> Result<(Snapshot, Revocations), Diagnostic> {
+    let snapshot: Snapshot = pinned(snapshot, acquisition.snapshot_sha256, "qualification")?;
+    let revocations: Revocations =
+        pinned(revocations, acquisition.revocations_sha256, "revocation")?;
+    if snapshot.schema != 1 || revocations.schema != 1 {
+        return Err(failure("unsupported qualification or revocation schema"));
+    }
+    if acquisition.target.is_empty()
+        || acquisition.os_abi.is_empty()
+        || snapshot.route != acquisition.route
+        || revocations.route != acquisition.route
+        || snapshot.target != acquisition.target
+        || revocations.target != acquisition.target
+        || snapshot.os_abi != acquisition.os_abi
+    {
+        return Err(failure(
+            "snapshot or revocations are for a different route, target or ABI",
+        ));
+    }
+    if !acquisition
+        .verification_time
+        .checked_sub(acquisition.acquired_at)
+        .is_some_and(|elapsed| {
+            acquisition.max_offline_seconds > 0 && elapsed <= acquisition.max_offline_seconds
+        })
+        || !valid_window(snapshot.issued_at, snapshot.expires_at, acquisition)
+        || !valid_window(revocations.issued_at, revocations.expires_at, acquisition)
+    {
+        return Err(failure(
+            "offline validity cannot be established at the supplied time",
+        ));
+    }
+    if snapshot.product_version != crate::VERSION
+        || snapshot.product_version != crate::QLEISLI_VERSION
+    {
+        return Err(failure(
+            "snapshot requires a different Qleisli and qlirgo product pair",
+        ));
+    }
+    if snapshot.profile != crate::PROFILE
+        || snapshot.edition != "2026"
+        || snapshot.qrate_schema != 2
+    {
+        return Err(failure(
+            "snapshot requires a different linked profile, edition or qrate schema",
+        ));
+    }
+
+    let lineage = match (snapshot.route, &snapshot.public_id, &snapshot.pair_id) {
+        (Route::Candidate, None, None) => vec![&snapshot.candidate_id],
+        (Route::CratesIo | Route::Prebuilt, Some(public), Some(pair)) => {
+            vec![&snapshot.candidate_id, public, pair]
+        }
+        _ => {
+            return Err(failure(
+                "snapshot lineage does not match the acquisition route",
+            ));
+        }
+    };
+    let unique_ids = lineage.iter().collect::<BTreeSet<_>>();
+    if unique_ids.len() != lineage.len()
+        || lineage.iter().any(|id| !digest_text(id))
+        || !digest_text(&snapshot.std_content_id)
+        || !digest_text(&snapshot.compatibility_id)
+        || revocations.revoked.iter().any(|id| !digest_text(id))
+    {
+        return Err(failure(
+            "invalid qualification, revocation or standard library identity",
+        ));
+    }
+    if revocations.revoked.iter().any(|id| lineage.contains(&id)) {
+        return Err(failure(
+            "the selected qualification is revoked in the acquired snapshot",
+        ));
+    }
+    for identity in [
+        &snapshot.upstream_asset,
+        &snapshot.companion_asset,
+        &snapshot.support_crate,
+    ] {
+        if identity.bytes == 0 || !digest_text(&identity.sha256) {
+            return Err(failure("invalid acquired asset identity"));
+        }
+    }
+    Ok((snapshot, revocations))
+}
+
+fn pinned<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    expected: &str,
+    label: &str,
+) -> Result<T, Diagnostic> {
+    if bytes.len() > RECORD_LIMIT || !digest_text(expected) || hash(bytes) != expected {
+        return Err(failure(format!("missing or mismatched {label} record")));
+    }
+    serde_json::from_slice(bytes)
+        .map_err(|error| failure(format!("invalid {label} record: {error}")))
+}
+
+fn hash(bytes: &[u8]) -> String {
+    format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+fn digest_text(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
+fn valid_window(issued: u64, expires: u64, acquisition: &Acquisition<'_>) -> bool {
+    issued != 0 && issued <= acquisition.acquired_at && acquisition.verification_time < expires
+}
+
+struct CheckedFile {
+    path: PathBuf,
+    state: Metadata,
+}
+
+impl CheckedFile {
+    fn capture(
+        path: PathBuf,
+        expected: &FileIdentity,
+        executable: bool,
+    ) -> Result<Self, Diagnostic> {
+        let report = |message: &str| failure(format!("{}: {message}", path.display()));
+        if !(1..=FILE_LIMIT).contains(&expected.bytes) || !digest_text(&expected.sha256) {
+            return Err(report("invalid installed file identity"));
+        }
+        if !path
+            .parent()
+            .is_some_and(|parent| parent.canonicalize().is_ok_and(|current| current == parent))
+        {
+            return Err(report("parent directory is outside the qualified layout"));
+        }
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+        let file = File::from(
+            open(&path, flags, Mode::empty())
+                .map_err(|error| report(&format!("cannot open qualified component: {error}")))?,
+        );
+        let state = file
+            .metadata()
+            .map_err(|error| report(&format!("cannot inspect qualified component: {error}")))?;
+        if !state.is_file()
+            || state.len() != expected.bytes
+            || (executable && state.mode() & 0o111 == 0)
+        {
+            return Err(report(
+                "file type, size or executable mode differs from the qualification",
+            ));
+        }
+        if digest_file(file).map_err(|diagnostic| report(&diagnostic.message))? != expected.sha256 {
+            return Err(report("file SHA-256 differs from the qualification"));
+        }
+        let checked = Self { path, state };
+        checked.verify()?;
+        Ok(checked)
+    }
+
+    fn verify(&self) -> Result<(), Diagnostic> {
+        if !self.path.canonicalize().is_ok_and(|path| path == self.path)
+            || !symlink_metadata(&self.path).is_ok_and(|state| same_file_state(&state, &self.state))
+        {
+            return Err(failure(format!(
+                "{} changed or lies outside the qualified layout",
+                self.path.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn verify_installed(
+    snapshot: &Snapshot,
+    installed: Installed<'_>,
+) -> Result<(CheckedFile, Vec<CheckedFile>), Diagnostic> {
+    let upstream = install_directory(installed.upstream_prefix)?;
+    let companion = install_directory(installed.companion_bin)?;
+    let bin = upstream.join("bin");
+    let files = &snapshot.executables;
+    let checker = CheckedFile::capture(bin.join("qleisli-kernel"), &files.kernel, true)?;
+    let mut installed = Vec::new();
+    for (path, identity) in [
+        (bin.join("qleisli"), &files.qleisli),
+        (companion.join("qlirgo"), &files.qlirgo),
+        (companion.join("qlilint"), &files.qlilint),
+        (companion.join("qlifmt"), &files.qlifmt),
+        (companion.join("qlidoc"), &files.qlidoc),
+    ] {
+        installed.push(CheckedFile::capture(path, identity, true)?);
+    }
+    if let Some(library) = &snapshot.upstream_gmp {
+        if !matches!(library.name.as_str(), "libgmp.10.dylib" | "libgmp.so.10") {
+            return Err(failure("qualified runtime library must name bundled GMP"));
+        }
+        let path = upstream.join("lib").join(&library.name);
+        installed.push(CheckedFile::capture(path, &library.identity, false)?);
+    }
+    Ok((checker, installed))
+}
+
+fn install_directory(path: &Path) -> Result<PathBuf, Diagnostic> {
+    let directory = path.canonicalize().map_err(|error| {
+        failure(format!(
+            "cannot resolve install directory {}: {error}",
+            path.display()
+        ))
+    })?;
+    if !directory.is_dir() {
+        return Err(failure(format!(
+            "{} is not an install directory",
+            path.display()
+        )));
+    }
+    Ok(directory)
+}
+
+fn failure(message: impl Into<String>) -> Diagnostic {
+    let mut diagnostic = Diagnostic::error("pair_qualification", "tool", message);
+    diagnostic.suggestion = Some("Reacquire the matching tools and qualification records through the same distribution route.".into());
+    diagnostic
+}
+
+#[cfg(test)]
+mod tests;

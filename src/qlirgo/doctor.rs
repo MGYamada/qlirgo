@@ -20,16 +20,11 @@ pub(super) fn inspect() -> Result<Report, Diagnostic> {
             &mut diagnostics,
         );
     }
-    let probe = FrozenSources::from_files(Files::from([(
-        "probe.qli".into(),
-        project::STARTER.as_bytes().to_vec(),
-    )]))?;
-    let configuration = Files::from([("Qlirgo.toml".into(), project::manifest_bytes("doctor"))]);
     let native = if std::env::var_os("QLEISLI_KERNEL")
         .filter(|path| std::path::Path::new(path).is_file())
         .is_some()
     {
-        crate::adapter::check(&probe, &configuration).map(|_| None)
+        probe_native(crate::adapter::check).map(|_| None)
     } else {
         Err(Diagnostic::error(
             "tool_missing",
@@ -59,6 +54,17 @@ pub(super) fn inspect() -> Result<Report, Diagnostic> {
         report.envelope.diagnostics = diagnostics;
     }
     Ok(report)
+}
+
+pub(super) fn probe_native(
+    check: impl FnOnce(&FrozenSources, &Files) -> Result<crate::adapter::CheckedSources, Diagnostic>,
+) -> Result<crate::adapter::CheckedSources, Diagnostic> {
+    let probe = FrozenSources::from_files(Files::from([(
+        "probe.qli".into(),
+        project::STARTER.as_bytes().to_vec(),
+    )]))?;
+    let configuration = Files::from([("Qlirgo.toml".into(), project::manifest_bytes("doctor"))]);
+    check(&probe, &configuration)
 }
 
 fn record(

@@ -141,6 +141,16 @@ pub fn check_qrate(
     check_selected(sources, configuration, None, manifest_paths)
 }
 
+/// Check a managed qrate with an explicitly bound checker and original diagnostic paths.
+pub fn check_qrate_with_kernel(
+    sources: &FrozenSources,
+    configuration: &Files,
+    manifest_paths: &BTreeMap<String, String>,
+    kernel: &Kernel,
+) -> Result<CheckedSources, Diagnostic> {
+    check_selected(sources, configuration, Some(kernel), manifest_paths)
+}
+
 /// Use one caller-selected kernel for every concrete root and contract decision.
 pub fn check_with_kernel(
     sources: &FrozenSources,

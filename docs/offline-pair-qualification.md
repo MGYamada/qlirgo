@@ -1,0 +1,52 @@
+# Offline qualification of an installed pair
+
+The v0.3.2 qualification slice verifies an installed Qleisli and qlirgo pair
+against route-specific records. It is a Rust release-test entry point.
+Production route selection for `qlirgo doctor` and `qlirgo check` awaits review.
+
+The acquisition verifier supplies two independently authenticated SHA-256
+pins, one for the qualification snapshot and one for the required revocation
+record. It also supplies the reviewed route, target, OS and ABI baseline,
+acquisition time, maximum offline lifetime, and a time from the approved
+verification source. Store these inputs outside the qrate. A hash computed
+locally from untrusted record bytes confers no authority.
+
+The record draft uses JSON schema 1 and SHA-256 identities spelled
+`sha256:` followed by 64 lowercase hexadecimal digits. Both records name the
+same route and target. The qualification snapshot names the OS and ABI
+baseline, aligned product version, edition, qrate schema, linked profile,
+standard library content identity and reviewed compatibility record. The
+compatibility record covers the native protocol and R∞ wire range for the
+exact pair. The qualification snapshot also binds the upstream installer,
+companion payload and support crate by hash and length. It records the
+installed CLI, kernel and four companion executables, and the installed GMP
+when supplied as a shared library. Check all three acquired archive files
+against the snapshot before installation. Offline checks use the installed
+files and retained records.
+
+A candidate snapshot names its candidate qualification. The distinct
+`crates_io` and `prebuilt` snapshots each name their candidate, public and exact
+pair qualifications. The verifier checks both validity windows, the maximum
+offline lifetime and the acquired revocation list before inspecting local files.
+It refuses a revoked candidate, public qualification or pair. Report the
+revocation record's issuance time with the observation. Later revocations
+require a new authenticated acquisition.
+
+The caller supplies the upstream installation prefix and the companion binary
+directory selected by the route. The verifier checks the running qlirgo image,
+its linked std, both upstream executables under `bin`, and each companion
+executable. It checks a declared shared GMP under `lib`. It keeps the checker in
+the verified installation layout, where release-relative library paths resolve
+as qualified. It refuses loader overrides and changed files. These checks assume
+that the installer and operator control writes to the installation during use.
+The signed installer inventory and runtime library closure need independent
+qualification.
+
+The test entry point runs the fixed doctor probe or a nonempty qrate through the
+ordinary linked checker. It records the actual checker, native request count,
+qualification and revocation digests and, for a qrate, the captured input
+identity. The test suite uses synthetic records. One separate local rehearsal
+uses a genuine Lean checker in a temporary installation. Production signing
+roots, an acquisition verifier, time and revocation policy, and the final
+route selection interface require review before the official commands use this
+entry point.
