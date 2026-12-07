@@ -103,6 +103,30 @@ fn deployment_prepares_only_the_reported_html_bytes() {
 }
 
 #[test]
+fn html_generation_names_a_page_exceeding_deployment_limits() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir(&input).unwrap();
+    let mut module = String::new();
+    for index in 0..1000 {
+        module.push_str(&format!(
+            "/// Returns its input unchanged, number {index}.\npub unitary fn keep_{index}(q: Q<Bit>) -> Q<Bit> {{\n    q\n}}\n\n"
+        ));
+    }
+    fs::write(input.join("api.qli"), module).unwrap();
+    let output = root.join("html");
+    let mut args = command_args(&input, &output);
+    args.push("--output-format=html".into());
+    let generation = run(&args);
+    assert_eq!(generation.exit_code, 1, "{:?}", generation.envelope);
+    let diagnostic = &generation.envelope.diagnostics[0];
+    assert_eq!(diagnostic.id, "limit");
+    assert!(diagnostic.message.contains("modules/api.html"), "{diagnostic}");
+    assert!(diagnostic.message.contains("1048576"), "{diagnostic}");
+    assert!(!output.exists());
+}
+
+#[test]
 fn default_markdown_matches_v026_bytes() {
     let (_temp, root) = canonical_temp();
     let input = root.join("src");

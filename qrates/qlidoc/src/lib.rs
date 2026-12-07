@@ -404,7 +404,14 @@ fn run_with_verifier(
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Report {
     let special: Vec<_> = args.iter().filter(|arg| *arg != "--format=json").collect();
-    if special.first().is_some_and(|arg| *arg == "deploy") {
+    if special.first().is_some_and(|arg| *arg == "deploy")
+        && (!Path::new("deploy").exists()
+            || special[1..].iter().any(|arg| {
+                arg.to_str().is_some_and(|arg| {
+                    matches!(arg.split('=').next(), Some("--target" | "--report"))
+                })
+            }))
+    {
         return deploy::run(args, verify);
     }
     if special.len() == 1 && (special[0] == "--help" || special[0] == "--version") {
@@ -524,6 +531,11 @@ fn run_with_verifier(
         files: rendered,
         diagnostics,
     } = rendered;
+    if output_format == OutputFormat::Html {
+        if let Err(error) = deploy::validate_generated(&rendered) {
+            return bound_failure(error, result);
+        }
+    }
     let output = opts.output.unwrap_or_else(|| {
         let leaf = output_format.output_leaf(opts.include_private);
         let leaf = if std.is_some() {

@@ -1223,6 +1223,28 @@ fn nested_singleton_import_repair_preserves_other_members() {
 }
 
 #[test]
+fn removing_reported_imports_keeps_groups_well_formed() {
+    let identity = "pub unitary fn keep(q:Q<Bit>)->Q<Bit>{q}";
+    for group in ["{cnot,swap}", "{{cnot,swap}}"] {
+        let source = format!("use std::gate::{group}; {identity}");
+        let report = lint(&[("gate.qli", &source)], false);
+        let unused = warnings(&report);
+        assert_eq!(unused.len(), 2, "{:?}", report.envelope);
+        assert!(unused.iter().all(|item| item.id == "unused_import"
+            && item.suggestion.as_deref().unwrap().contains("entire use statement")));
+    }
+    assert_eq!(lint(&[("gate.qli", identity)], true).exit_code, 0);
+    let source = "use std::gate::{{cnot,swap},x}; pub unitary fn keep(q:Q<Bit>)->Q<Bit>{x(q)}";
+    let report = lint(&[("gate.qli", source)], false);
+    let unused = warnings(&report);
+    assert_eq!(unused.len(), 2, "{:?}", report.envelope);
+    assert!(unused.iter().all(|item| item.id == "unused_import"
+        && item.suggestion.as_deref().unwrap().contains("unused nested import group")));
+    let repaired = source.replace("{cnot,swap},", "");
+    assert_eq!(lint(&[("gate.qli", &repaired)], true).exit_code, 0);
+}
+
+#[test]
 fn qmatch_retains_imports_in_named_and_composed_arms() {
     let source = "#![no_implicit_prelude]
         use gates::{plain, first, second};
