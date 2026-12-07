@@ -24,6 +24,21 @@ when supplied as a shared library. Check all three acquired archive files
 against the snapshot before installation. Offline checks use the installed
 files and retained records.
 
+Keep the compatibility declaration with the two authenticated records. The
+snapshot's `compatibility_id` pins its exact bytes. Both acquisition and offline
+verification check this binding before accepting the package or invoking the
+checker. The declaration has format `qlirgo.pair-compatibility` and schema `1`.
+It names `qleisli_version`, `qlirgo_version`, `edition`, `qrate_schema`, `profile`,
+`std_content_id` and `support_crate_sha256`, which must match the snapshot.
+`native.request` is `QLR1` and `native.response` is `qleisli.native-result 4`
+for ordinary verification. `rinfty.format` is `rinfty-sparse-v1`.
+For 0.3.2, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
+`rinfty.write` is `wide_gmp`. The 0.3.1 rehearsal reads and writes `word_u64`.
+Both declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
+`max_exponent` of 1000000 in `rinfty`.
+Each declaration describes a reviewed profile. The separate wide fixture and
+package tests establish the behavior of the exact runtime on each host.
+
 A candidate snapshot names its candidate qualification. The distinct
 `crates_io` and `prebuilt` snapshots each name their candidate, public and exact
 pair qualifications. The verifier checks both validity windows, the maximum
@@ -44,9 +59,9 @@ qualification.
 
 The test entry point runs the fixed doctor probe or a nonempty qrate through the
 ordinary linked checker. It records the actual checker, native request count,
-qualification and revocation digests and, for a qrate, the captured input
-identity. The test suite uses synthetic records. One separate local rehearsal
-uses a genuine Lean checker in a temporary installation. Production signing
-roots, an acquisition verifier, time and revocation policy, and the final
-route selection interface require review before the official commands use this
-entry point.
+qualification, revocation and compatibility digests, the declared R∞ write
+profile and, for a qrate, the captured input identity. The test suite uses
+synthetic records. One separate local rehearsal uses a genuine Lean checker in
+a temporary installation. Production signing roots, an acquisition verifier,
+time and revocation policy, and the final route selection interface require
+review before the official commands use this entry point.

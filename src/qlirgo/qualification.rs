@@ -17,6 +17,9 @@ use crate::report::{Diagnostic, ToolIdentity};
 
 use super::{doctor, environment::EffectiveStd, manifest};
 
+mod compatibility;
+pub use compatibility::RinfProfile;
+
 const RECORD_LIMIT: usize = 1 << 20;
 const FILE_LIMIT: u64 = 256 << 20;
 
@@ -54,6 +57,15 @@ pub struct AcquiredAssets<'a> {
     pub upstream_package: &'a Path,
     pub companion_payload: &'a Path,
     pub support_crate: &'a Path,
+}
+
+/// Records retained from one route. The authenticated snapshot pins the
+/// exact compatibility declaration used during acquisition and offline use.
+#[derive(Clone, Copy)]
+pub struct PairRecords<'a> {
+    pub snapshot: &'a [u8],
+    pub revocations: &'a [u8],
+    pub compatibility: &'a [u8],
 }
 
 /// Both subjects require actual native decisions from the selected installation.
@@ -128,6 +140,8 @@ pub struct Observation {
     pub route: Route,
     pub snapshot_sha256: String,
     pub revocations_sha256: String,
+    pub compatibility_sha256: String,
+    pub declared_rinfty_write_profile: RinfProfile,
     pub revocations_as_of: u64,
     pub verification_time: u64,
     pub checker_path: PathBuf,
@@ -141,11 +155,10 @@ pub struct Observation {
 /// records before handing the installation to the offline check.
 pub fn verify_acquired_assets(
     acquisition: &Acquisition<'_>,
-    snapshot: &[u8],
-    revocations: &[u8],
+    records: PairRecords<'_>,
     assets: AcquiredAssets<'_>,
 ) -> Result<(), Diagnostic> {
-    let (snapshot, _) = verify_records(acquisition, snapshot, revocations)?;
+    let VerifiedRecords { snapshot, .. } = verify_records(acquisition, records)?;
     let files = [
         (assets.upstream_package, snapshot.upstream_asset),
         (assets.companion_payload, snapshot.companion_asset),
@@ -175,12 +188,15 @@ pub fn verify_acquired_assets(
 /// The running image must be the qlirgo executable named in the snapshot.
 pub fn check_installed_pair(
     acquisition: &Acquisition<'_>,
-    snapshot: &[u8],
-    revocations: &[u8],
+    records: PairRecords<'_>,
     installed: Installed<'_>,
     subject: Subject<'_>,
 ) -> Result<Observation, Diagnostic> {
-    let (snapshot, revocations) = verify_records(acquisition, snapshot, revocations)?;
+    let VerifiedRecords {
+        snapshot,
+        revocations_as_of,
+        declared_rinfty_write_profile,
+    } = verify_records(acquisition, records)?;
     if !running_target(acquisition.target) {
         return Err(failure(
             "qualification target differs from the running host",
@@ -255,7 +271,9 @@ pub fn check_installed_pair(
         route: acquisition.route,
         snapshot_sha256: acquisition.snapshot_sha256.into(),
         revocations_sha256: acquisition.revocations_sha256.into(),
-        revocations_as_of: revocations.issued_at,
+        compatibility_sha256: snapshot.compatibility_id,
+        declared_rinfty_write_profile,
+        revocations_as_of,
         verification_time: acquisition.verification_time,
         checker_path: checker.clone(),
         checker_sha256: snapshot.executables.kernel.sha256,
@@ -275,14 +293,27 @@ fn running_target(target: &str) -> bool {
         && (OS, ARCH, target) == ("linux", "x86_64", "x86_64-unknown-linux-gnu"))
 }
 
+#[derive(Debug)]
+struct VerifiedRecords {
+    snapshot: Snapshot,
+    revocations_as_of: u64,
+    declared_rinfty_write_profile: RinfProfile,
+}
+
 fn verify_records(
     acquisition: &Acquisition<'_>,
-    snapshot: &[u8],
-    revocations: &[u8],
-) -> Result<(Snapshot, Revocations), Diagnostic> {
-    let snapshot: Snapshot = pinned(snapshot, acquisition.snapshot_sha256, "qualification")?;
-    let revocations: Revocations =
-        pinned(revocations, acquisition.revocations_sha256, "revocation")?;
+    records: PairRecords<'_>,
+) -> Result<VerifiedRecords, Diagnostic> {
+    let snapshot: Snapshot = pinned(
+        records.snapshot,
+        acquisition.snapshot_sha256,
+        "qualification",
+    )?;
+    let revocations: Revocations = pinned(
+        records.revocations,
+        acquisition.revocations_sha256,
+        "revocation",
+    )?;
     if snapshot.schema != 1 || revocations.schema != 1 {
         return Err(failure("unsupported qualification or revocation schema"));
     }
@@ -363,7 +394,12 @@ fn verify_records(
             return Err(failure("invalid acquired asset identity"));
         }
     }
-    Ok((snapshot, revocations))
+    let declared_rinfty_write_profile = compatibility::verify(&snapshot, records.compatibility)?;
+    Ok(VerifiedRecords {
+        snapshot,
+        revocations_as_of: revocations.issued_at,
+        declared_rinfty_write_profile,
+    })
 }
 
 fn pinned<T: serde::de::DeserializeOwned>(

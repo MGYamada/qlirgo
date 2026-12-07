@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify the exact linked protocol and R∞ compatibility declaration during
+  candidate acquisition and offline pair qualification (#81, #176).
 - Add a release-test entry point for route-specific offline pair and
   revocation checks, followed by ordinary native checking of the doctor
   probe and a nonempty qrate (#81, #176).
