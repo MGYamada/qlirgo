@@ -6,15 +6,20 @@ Production route selection for `qlirgo doctor` and `qlirgo check` awaits review.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
-record. It also supplies the reviewed route, target, OS and ABI baseline,
-acquisition time, maximum offline lifetime, and a time from the approved
-verification source. Store these inputs outside the qrate. A hash computed
+record. It also supplies the reviewed route, upstream and companion targets,
+OS and ABI baseline, acquisition time, maximum offline lifetime, and a time
+from the approved verification source. Store these inputs outside the qrate. A hash computed
 locally from untrusted record bytes confers no authority.
 
 The record draft uses JSON schema 1 and SHA-256 identities spelled
 `sha256:` followed by 64 lowercase hexadecimal digits. Both records name the
-same route and target. The qualification snapshot names the OS and ABI
-baseline, aligned product version, edition, qrate schema, linked profile,
+same route, Qleisli package target (`target`) and qlirgo build target
+(`companion_target`). The Linux x86_64 prebuilt bundle pairs musl qlirgo tools
+with the GNU Qleisli package. A Linux x86_64 registry build may use the GNU
+companion target when qualified. On macOS, both targets must name the same
+architecture. Offline verification compares the running qlirgo target with
+the companion target before checking installed files. The snapshot names the
+OS and ABI baseline, aligned product version, edition, qrate schema, linked profile,
 standard library content identity and reviewed compatibility record. The
 compatibility record covers the native protocol and R∞ wire range for the
 exact pair. The qualification snapshot also binds the upstream installer,
@@ -60,8 +65,9 @@ qualification.
 The test entry point runs the fixed doctor probe or a nonempty qrate through the
 ordinary linked checker. It records the actual checker, native request count,
 qualification, revocation and compatibility digests, the declared R∞ write
-profile and, for a qrate, the captured input identity. The test suite uses
-synthetic records. One separate local rehearsal uses a genuine Lean checker in
-a temporary installation. Production signing roots, an acquisition verifier,
+profile, both targets and, for a qrate, the captured input identity. The test
+suite uses synthetic records. Binary distribution CI also runs the rehearsal
+for each distribution build target with a genuine Lean checker in a
+temporary installation. Production signing roots, an acquisition verifier,
 time and revocation policy, and the final route selection interface require
 review before the official commands use this entry point.

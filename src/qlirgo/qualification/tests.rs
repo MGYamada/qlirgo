@@ -6,15 +6,13 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 const ABI: &str = "test-baseline";
 const CHILD_ROOT: &str = "QLIRGO_QUALIFICATION_PROBE_TEST_ROOT";
 
-fn target() -> &'static str {
-    [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-unknown-linux-gnu",
-    ]
-    .into_iter()
-    .find(|target| running_target(target))
-    .unwrap_or("test-target")
+fn targets(route: Route) -> (&'static str, &'static str) {
+    match running_companion_target() {
+        Some(target @ (MACOS_ARM | MACOS_INTEL)) => (target, target),
+        Some(LINUX_MUSL) => (LINUX_GNU, LINUX_MUSL),
+        _ if route == Route::Prebuilt => (LINUX_GNU, LINUX_MUSL),
+        _ => (LINUX_GNU, LINUX_GNU),
+    }
 }
 
 fn id(bytes: &[u8]) -> Value {
@@ -24,10 +22,12 @@ fn id(bytes: &[u8]) -> Value {
 fn records(route: Route) -> (Value, Value) {
     let file = id(b"component");
     let product = crate::VERSION;
+    let (upstream, companion) = targets(route);
     let mut snapshot = json!({
         "schema":1,
         "route":route,
-        "target":target(),
+        "target":upstream,
+        "companion_target":companion,
         "os_abi":ABI,
         "issued_at":100,
         "expires_at":200,
@@ -56,7 +56,8 @@ fn records(route: Route) -> (Value, Value) {
     let revocations = json!({
         "schema":1,
         "route":route,
-        "target":target(),
+        "target":upstream,
+        "companion_target":companion,
         "issued_at":102,
         "expires_at":195,
         "revoked":[hash(b"other candidate")]
@@ -65,9 +66,11 @@ fn records(route: Route) -> (Value, Value) {
 }
 
 fn acquisition<'a>(route: Route, snapshot: &'a str, revocations: &'a str) -> Acquisition<'a> {
+    let (target, companion_target) = targets(route);
     Acquisition {
         route,
-        target: target(),
+        target,
+        companion_target,
         os_abi: ABI,
         snapshot_sha256: snapshot,
         revocations_sha256: revocations,
@@ -75,6 +78,47 @@ fn acquisition<'a>(route: Route, snapshot: &'a str, revocations: &'a str) -> Acq
         verification_time: 111,
         max_offline_seconds: 60,
     }
+}
+
+#[test]
+fn the_linux_prebuilt_route_pairs_a_gnu_checker_with_musl_tools() {
+    let route = Route::Prebuilt;
+    let (mut snapshot, mut revocations) = records(route);
+    for record in [&mut snapshot, &mut revocations] {
+        record["target"] = json!(LINUX_GNU);
+        record["companion_target"] = json!(LINUX_MUSL);
+    }
+    let verify = |snapshot: &Value, revocations: &Value, companion_target| {
+        let fixture = FixtureRecords::new(snapshot, revocations);
+        let anchor = Acquisition {
+            target: LINUX_GNU,
+            companion_target,
+            ..fixture.acquisition(route)
+        };
+        verify_records(&anchor, fixture.records())
+    };
+    verify(&snapshot, &revocations, LINUX_MUSL).unwrap();
+    assert!(
+        verify(&snapshot, &revocations, LINUX_GNU)
+            .unwrap_err()
+            .message
+            .contains("different route, target or ABI")
+    );
+    revocations["companion_target"] = json!(LINUX_GNU);
+    assert!(verify(&snapshot, &revocations, LINUX_MUSL).is_err());
+    snapshot["companion_target"] = json!(LINUX_GNU);
+    assert!(
+        verify(&snapshot, &revocations, LINUX_GNU)
+            .unwrap_err()
+            .message
+            .contains("incompatible for the acquisition route")
+    );
+    assert!(compatible_targets(Route::CratesIo, LINUX_GNU, LINUX_GNU));
+    assert!(!compatible_targets(
+        Route::Candidate,
+        MACOS_INTEL,
+        MACOS_ARM
+    ));
 }
 
 fn encode(value: &Value) -> Vec<u8> {
@@ -414,7 +458,12 @@ fn file_id(path: &Path) -> Value {
 fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
     if let Some(root) = std::env::var_os(CHILD_ROOT) {
         let root = PathBuf::from(root);
-        let (mut snapshot, revocations) = records(Route::Candidate);
+        let route = if running_companion_target() == Some(LINUX_GNU) {
+            Route::CratesIo
+        } else {
+            Route::Prebuilt
+        };
+        let (mut snapshot, revocations) = records(route);
         snapshot["executables"]["kernel"] = file_id(&root.join("bin/qleisli-kernel"));
         snapshot["executables"]["qlirgo"] = file_id(&root.join("qlirgo"));
         let tool = ToolIdentity::capture("qlirgo", crate::VERSION)
@@ -423,7 +472,7 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
         let std = EffectiveStd::capture(&tool).unwrap();
         snapshot["std_content_id"] = std.value()["std"]["content_id"].clone();
         let fixture = FixtureRecords::new(&snapshot, &revocations);
-        let anchor = fixture.acquisition(Route::Candidate);
+        let anchor = fixture.acquisition(route);
         let qrate = root.join("first-qrate");
         for directory in ["src", "tests", "docs"] {
             fs::create_dir_all(qrate.join(directory)).unwrap();
@@ -441,6 +490,9 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
         ] {
             let observation =
                 check_installed_pair(&anchor, fixture.records(), layout(&root), subject).unwrap();
+            assert_eq!(observation.route, route);
+            assert_eq!(observation.upstream_target, anchor.target);
+            assert_eq!(observation.companion_target, anchor.companion_target);
             assert_eq!(observation.checker_path, root.join("bin/qleisli-kernel"));
             assert!(observation.native_requests > 0);
             assert_eq!(observation.source_count, 1);
@@ -454,6 +506,29 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
                 declaration(&snapshot)["rinfty"]["write"]
             );
         }
+        let other_target = match running_companion_target() {
+            Some(MACOS_ARM) => MACOS_INTEL,
+            _ => MACOS_ARM,
+        };
+        let mut revocations = revocations;
+        for record in [&mut snapshot, &mut revocations] {
+            record["target"] = json!(other_target);
+            record["companion_target"] = json!(other_target);
+        }
+        let fixture = FixtureRecords::new(&snapshot, &revocations);
+        let anchor = Acquisition {
+            target: other_target,
+            companion_target: other_target,
+            ..fixture.acquisition(route)
+        };
+        let error = check_installed_pair(
+            &anchor,
+            fixture.records(),
+            layout(&root),
+            Subject::DoctorProbe,
+        )
+        .unwrap_err();
+        assert!(error.message.contains("running qlirgo target"));
         return;
     }
 

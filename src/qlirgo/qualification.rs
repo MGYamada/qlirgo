@@ -22,6 +22,10 @@ pub use compatibility::RinfProfile;
 
 const RECORD_LIMIT: usize = 1 << 20;
 const FILE_LIMIT: u64 = 256 << 20;
+const LINUX_GNU: &str = "x86_64-unknown-linux-gnu";
+const LINUX_MUSL: &str = "x86_64-unknown-linux-musl";
+const MACOS_ARM: &str = "aarch64-apple-darwin";
+const MACOS_INTEL: &str = "x86_64-apple-darwin";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,7 +40,10 @@ pub enum Route {
 /// Times are Unix seconds. The caller supplies the approved time source.
 pub struct Acquisition<'a> {
     pub route: Route,
+    /// Target of the upstream Qleisli package and checker.
     pub target: &'a str,
+    /// Target of the installed qlirgo bundle or registry build.
+    pub companion_target: &'a str,
     pub os_abi: &'a str,
     pub snapshot_sha256: &'a str,
     pub revocations_sha256: &'a str,
@@ -80,6 +87,7 @@ struct Snapshot {
     schema: u32,
     route: Route,
     target: String,
+    companion_target: String,
     os_abi: String,
     issued_at: u64,
     expires_at: u64,
@@ -130,6 +138,7 @@ struct Revocations {
     schema: u32,
     route: Route,
     target: String,
+    companion_target: String,
     issued_at: u64,
     expires_at: u64,
     revoked: Vec<String>,
@@ -138,6 +147,8 @@ struct Revocations {
 #[derive(Debug, Serialize)]
 pub struct Observation {
     pub route: Route,
+    pub upstream_target: String,
+    pub companion_target: String,
     pub snapshot_sha256: String,
     pub revocations_sha256: String,
     pub compatibility_sha256: String,
@@ -197,9 +208,9 @@ pub fn check_installed_pair(
         revocations_as_of,
         declared_rinfty_write_profile,
     } = verify_records(acquisition, records)?;
-    if !running_target(acquisition.target) {
+    if running_companion_target() != Some(acquisition.companion_target) {
         return Err(failure(
-            "qualification target differs from the running host",
+            "qualified companion target differs from the running qlirgo target",
         ));
     }
     if std::env::vars_os().any(|(name, _)| {
@@ -269,6 +280,8 @@ pub fn check_installed_pair(
     orchestrator.verify()?;
     Ok(Observation {
         route: acquisition.route,
+        upstream_target: snapshot.target,
+        companion_target: snapshot.companion_target,
         snapshot_sha256: acquisition.snapshot_sha256.into(),
         revocations_sha256: acquisition.revocations_sha256.into(),
         compatibility_sha256: snapshot.compatibility_id,
@@ -283,14 +296,24 @@ pub fn check_installed_pair(
     })
 }
 
-fn running_target(target: &str) -> bool {
+fn running_companion_target() -> Option<&'static str> {
     use std::env::consts::{ARCH, OS};
 
-    matches!(
-        (OS, ARCH, target),
-        ("macos", "aarch64", "aarch64-apple-darwin") | ("macos", "x86_64", "x86_64-apple-darwin")
-    ) || (cfg!(target_env = "gnu")
-        && (OS, ARCH, target) == ("linux", "x86_64", "x86_64-unknown-linux-gnu"))
+    match (OS, ARCH) {
+        ("macos", "aarch64") => Some(MACOS_ARM),
+        ("macos", "x86_64") => Some(MACOS_INTEL),
+        ("linux", "x86_64") if cfg!(target_env = "gnu") => Some(LINUX_GNU),
+        ("linux", "x86_64") if cfg!(target_env = "musl") => Some(LINUX_MUSL),
+        _ => None,
+    }
+}
+
+fn compatible_targets(route: Route, upstream: &str, companion: &str) -> bool {
+    match (upstream, companion) {
+        (MACOS_ARM, MACOS_ARM) | (MACOS_INTEL, MACOS_INTEL) | (LINUX_GNU, LINUX_MUSL) => true,
+        (LINUX_GNU, LINUX_GNU) => route != Route::Prebuilt,
+        _ => false,
+    }
 }
 
 #[derive(Debug)]
@@ -317,16 +340,26 @@ fn verify_records(
     if snapshot.schema != 1 || revocations.schema != 1 {
         return Err(failure("unsupported qualification or revocation schema"));
     }
-    if acquisition.target.is_empty()
-        || acquisition.os_abi.is_empty()
+    if acquisition.os_abi.is_empty()
         || snapshot.route != acquisition.route
         || revocations.route != acquisition.route
         || snapshot.target != acquisition.target
         || revocations.target != acquisition.target
+        || snapshot.companion_target != acquisition.companion_target
+        || revocations.companion_target != acquisition.companion_target
         || snapshot.os_abi != acquisition.os_abi
     {
         return Err(failure(
             "snapshot or revocations are for a different route, target or ABI",
+        ));
+    }
+    if !compatible_targets(
+        acquisition.route,
+        acquisition.target,
+        acquisition.companion_target,
+    ) {
+        return Err(failure(
+            "upstream and companion targets are incompatible for the acquisition route",
         ));
     }
     if !acquisition

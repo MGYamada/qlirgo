@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind the upstream package target and the companion build target separately
+  in offline qualification and rehearse the paired native checker in each
+  binary distribution lane (#81, #176).
 - Verify the exact linked protocol and R∞ compatibility declaration during
   candidate acquisition and offline pair qualification (#81, #176).
 - Add a release-test entry point for route-specific offline pair and
