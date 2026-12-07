@@ -46,6 +46,145 @@ fn binary_text(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn deploy_source_paths_and_published_artifact_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = qrate();
+    let path = root.path();
+    fs::create_dir(path.join("deploy")).unwrap();
+    fs::write(
+        path.join("deploy/main.qli"),
+        "pub classical fn zero() -> Bit { 0 }",
+    )
+    .unwrap();
+    let qlidoc = env!("CARGO_BIN_EXE_qlidoc");
+    let run = |tool: &str, args: &[&str]| {
+        json_response(
+            Command::new("sh")
+                .current_dir(path)
+                .args(["-c", "umask 022 && exec \"$@\"", "artifact-mode", tool])
+                .args(args)
+                .arg("--format=json")
+                .output()
+                .unwrap(),
+        )
+    };
+    let (output, generation) = run(qlidoc, &["deploy", "--output-format=html", "--output=site"]);
+    assert!(output.status.success(), "{generation}");
+    assert_eq!(generation["result"]["source_count"], 1);
+    fs::write(path.join("generation.json"), &output.stdout).unwrap();
+    let args = [
+        "deploy",
+        "site",
+        "--target=github-pages",
+        "--report=generation.json",
+        "--output=pages",
+    ];
+    let (output, report) = run(qlidoc, &args);
+    assert!(output.status.success(), "{report}");
+    for name in ["site", "pages", "pages/assets"] {
+        assert_eq!(
+            fs::metadata(path.join(name)).unwrap().permissions().mode() & 0o777,
+            0o755,
+            "{name}"
+        );
+    }
+    fs::set_permissions(path.join("pages"), fs::Permissions::from_mode(0o700)).unwrap();
+    let (output, repeat) = run(qlidoc, &args);
+    assert!(output.status.success(), "{repeat}");
+    assert_eq!(
+        fs::metadata(path.join("pages"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+
+    if std::env::var_os("QLEISLI_KERNEL").is_some() {
+        fs::write(
+            path.join("src/lib.qli"),
+            "pub unitary fn keep(q: Q<Bit>) -> Q<Bit> { q }",
+        )
+        .unwrap();
+        let (output, build) = run(env!("CARGO_BIN_EXE_qlirgo"), &["build"]);
+        assert!(output.status.success(), "{build}");
+        let artifact = path.join(build["result"]["artifact_path"].as_str().unwrap());
+        assert_eq!(
+            fs::metadata(artifact).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+    }
+}
+
+#[test]
+fn qrate_check_identifies_the_actual_invalid_manifest() {
+    let root = qrate();
+    let path = root.path();
+    fs::write(
+        path.join("src/lib.qli"),
+        "pub classical fn zero() -> Bit { 0 }",
+    )
+    .unwrap();
+    fs::write(
+        path.join("src/Qargo.toml"),
+        "schema-version=2\n[qrate]\nedition=\"2031\"\n",
+    )
+    .unwrap();
+    let (output, report) = document_test(path, &["check"], false);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("src/Qargo.toml"),
+        "{report}"
+    );
+
+    fs::remove_file(path.join("src/Qargo.toml")).unwrap();
+    fs::remove_file(path.join("Qlirgo.toml")).unwrap();
+    for name in ["Qargo.toml", "Custom.toml"] {
+        fs::write(
+            path.join(name),
+            format!("{MANIFEST}\n[unknown]\nfield = 1\n"),
+        )
+        .unwrap();
+        let arg = format!("--manifest-path={name}");
+        let (output, report) = document_test(path, &["check", &arg], false);
+        assert_eq!(output.status.code(), Some(1), "{report}");
+        assert!(
+            report["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(name),
+            "{report}"
+        );
+        fs::remove_file(path.join(name)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_qlirgo_can_select_tools_beside_its_real_executable() {
+    use std::os::unix::fs::symlink;
+
+    let root = qrate();
+    let link = root.path().join("qlirgo-link");
+    symlink(env!("CARGO_BIN_EXE_qlirgo"), &link).unwrap();
+    let (output, report) = json_response(
+        Command::new(link)
+            .current_dir(root.path())
+            .env("PATH", "/usr/bin:/bin")
+            .args(["fmt", "--check", "--format=json"])
+            .output()
+            .unwrap(),
+    );
+    assert!(output.status.success(), "{report}");
+    assert_eq!(report["command"], "fmt", "{report}");
+}
+
 #[test]
 fn renders_standalone_markdown_without_sources_or_checker() {
     let root = tempfile::tempdir().unwrap();
@@ -482,7 +621,7 @@ fn executable_example_locates_the_original_invalid_source_manifest() {
         example(
             "good",
             "\"bits\":\"0\"",
-            "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+            "use nested::helper::helper; pub classical fn run_example() -> Bit { helper(0) }",
         ),
     )
     .unwrap();
@@ -680,4 +819,191 @@ fn executes_named_documentation_entries_and_compares_real_distributions() {
         .as_f64()
         .unwrap();
     assert!((observed - 0.5).abs() < 1e-9);
+}
+
+#[cfg(unix)]
+#[test]
+fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    let precision = example(
+        "precision",
+        "\"probabilities\":{\"0\":0.50000001,\"1\":0.49999999}",
+        "pub observe fn run_example() -> Bit { measure_z(h(init0())) }",
+    );
+    let cancelled = example(
+        "cancelled",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { let q = phase[3, 3](h(init0())); measure_z(h(phase[5, 3](q))) }",
+    );
+    let mut rare_source = String::from(
+        "observe fn rare_bit() -> Bit { measure_z(h(phase[1, 3](h(init0())))) }
+         pub observe fn run_example() -> Bit {
+             let carry0 = rare_bit();",
+    );
+    for index in 1..12 {
+        rare_source.push_str(&format!(
+            "let carry{index} = if carry{} {{ rare_bit() }} else {{ 0 }};",
+            index - 1
+        ));
+    }
+    rare_source.push_str("carry11 }");
+    let rare = example("rare", "\"bits\":\"0\"", &rare_source);
+    fs::write(
+        path.join("README.md"),
+        format!("{precision}{cancelled}{rare}"),
+    )
+    .unwrap();
+    let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    let rows = report["result"]["examples"].as_array().unwrap();
+    assert_eq!(rows[0]["comparison"], "mismatched", "{report}");
+    assert_ne!(
+        rows[0]["observed"]["0"],
+        rows[0]["expected"]["probabilities"]["0"]
+    );
+    let message = report["diagnostics"][0]["message"].as_str().unwrap();
+    for fragment in [
+        "Outcome \"0\" differs by",
+        "Outcome \"1\" differs by",
+        "tolerance 1e-9",
+    ] {
+        assert!(message.contains(fragment), "{message}");
+    }
+    assert_eq!(rows[1]["comparison"], "matched", "{report}");
+    assert!(rows[1]["observed"]["1"].as_f64().unwrap() > 0.0, "{report}");
+    assert_eq!(rows[2]["comparison"], "uncertain", "{report}");
+    let probability = rows[2]["observed"]["1"].as_f64().unwrap();
+    assert!(probability > 0.0 && probability < 1e-9, "{report}");
+    assert_eq!(
+        report["diagnostics"][1]["id"], "doc_test_uncertain",
+        "{report}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn doctest_verifies_static_adjoint_with_phase_sensitive_readout() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    let cases = [
+        ("sdg", "use std::gate::sdg;", "sdg"),
+        ("adjoint", "use std::gate::s;", "adjoint(s)"),
+        ("phase", "", "phase[3, 2]"),
+        ("opposite", "", "phase[1, 2]"),
+    ];
+    let mut examples = String::new();
+    for (id, imports, gate) in cases {
+        let source = format!(
+            "{imports} pub observe fn run_example() -> Bit {{
+                let q = phase[1, 2](h(init0()));
+                measure_z(h({gate}(q)))
+            }}"
+        );
+        let bit = if id == "opposite" { 1 } else { 0 };
+        examples.push_str(&example(id, &format!("\"bits\":\"{bit}\""), &source));
+    }
+    fs::write(path.join("README.md"), examples).unwrap();
+    let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
+    assert!(output.status.success(), "{report}");
+    let rows = report["result"]["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), cases.len(), "{report}");
+    for row in rows {
+        assert_eq!(row["verification"], "passed", "{row}");
+        assert_eq!(row["execution"], "passed", "{row}");
+        assert_eq!(row["comparison"], "matched", "{row}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn managed_doctests_use_only_example_dependencies_and_report_actual_limits() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    let small = "pub classical fn value() -> Bit { 0 }\n//";
+    let table = path.join("src/table.qli");
+    let independent = example(
+        "independent",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+    );
+    let dependent = example(
+        "dependent",
+        "\"bits\":\"0\"",
+        "use gate::through; pub classical fn run_example() -> Bit { through() }",
+    );
+    fs::write(
+        path.join("src/gate.qli"),
+        "pub classical fn through() -> Bit { table::value() }",
+    )
+    .unwrap();
+    let mut all_imports = String::new();
+    for i in 0..65 {
+        let body = format!("pub classical fn item_{i}() -> Bit {{ 0 }}\n//");
+        let source = format!(
+            "{body}{}",
+            "x".repeat(60_000usize.saturating_sub(body.len()))
+        );
+        fs::write(path.join(format!("src/extra_{i}.qli")), source).unwrap();
+        all_imports.push_str(&format!("use extra_{i}::item_{i}; "));
+    }
+    for size in [65_536, 65_537] {
+        fs::write(&table, format!("{small}{}", "x".repeat(size - small.len()))).unwrap();
+        fs::write(
+            path.join("handbook/Guide.md"),
+            format!("{independent}{dependent}"),
+        )
+        .unwrap();
+        let (output, report) = document_test(path, &["doc", "--test"], true);
+        let rows = report["result"]["examples"].as_array().unwrap();
+        assert_eq!(rows[0]["comparison"], "matched", "{report}");
+        if size == 65_536 {
+            assert!(output.status.success(), "{report}");
+            assert_eq!(rows[1]["comparison"], "matched");
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            let diagnostic = &report["diagnostics"][0];
+            assert_eq!(diagnostic["id"], "doc_test_limit", "{report}");
+            let message = diagnostic["message"].as_str().unwrap();
+            for fragment in ["src/table.qli", "65537", "65536"] {
+                assert!(message.contains(fragment), "{message}");
+            }
+        }
+    }
+    let aggregate = example(
+        "aggregate",
+        "\"bits\":\"0\"",
+        &format!("{all_imports} pub classical fn run_example() -> Bit {{ 0 }}"),
+    );
+    fs::write(path.join("handbook/Guide.md"), aggregate).unwrap();
+    let (output, report) = document_test(path, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "doc_test_limit", "{report}");
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(
+        message.contains("1048576") && message.contains("src/extra_"),
+        "{message}"
+    );
+    for i in 0..65 {
+        let body = format!("pub classical fn item_{i}() -> Bit {{ 0 }}");
+        fs::write(path.join(format!("src/extra_{i}.qli")), body).unwrap();
+    }
+    let (output, report) = document_test(path, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    let message = report["diagnostics"][0]["message"].as_str().unwrap();
+    assert_eq!(report["diagnostics"][0]["id"], "doc_test_limit", "{report}");
+    assert!(
+        message.contains("58 local and example modules") && message.contains("maximum of 57"),
+        "{message}"
+    );
 }

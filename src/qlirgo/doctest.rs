@@ -3,11 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use qleisli::contract::{DEFAULT_EXACT_WORK, exact::Budget};
 use qleisli::edition::Edition;
 use qleisli::frontend::compile::ParsedProgram;
-use qleisli::frontend::project::{SourcePolicy, read_source_file};
+use qleisli::frontend::lexer::{TokenKind, lex};
+use qleisli::frontend::parser::parse_module;
+use qleisli::frontend::project::{SourcePolicy, bundled_std, read_source_file};
 use qleisli::interchange::native::Kernel;
-use qleisli::sim::{SimulationLimits, run_closed};
+use qleisli::sim::{SimulationLimits, run_closed, terminal_exact_zeros};
 use serde::Serialize;
 use serde_json::json;
 
@@ -43,6 +46,9 @@ impl Expectation {
 
 const COMMAND: &str = "doc-test";
 const EXAMPLE_MANIFEST: &[u8] = b"schema-version = 2\n[qrate]\nname = \"documentation-example\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[source]\nroot = \"src\"\n[tests]\nroot = \"tests\"\n[docs]\nroot = \"docs\"\n";
+// Named-entry budgets imposed by the pinned Qleisli loader.
+const MAX_MODULE_BYTES: usize = 65_536;
+const MAX_COMBINED_BYTES: usize = 1_048_576;
 const SIMULATION: SimulationLimits = SimulationLimits {
     max_qubits: 16,
     max_components: MAX_OUTCOMES,
@@ -73,21 +79,7 @@ impl Suite {
                 let configuration = qrate.source_configuration();
                 let docs = &qrate.manifest().docs.root;
                 let source_root = &qrate.manifest().source.root;
-                // Configuration capture prefers the canonical spelling and can
-                // stage either original name under it.
-                let manifest_paths = configuration
-                    .keys()
-                    .filter_map(|label| {
-                        crate::support::manifest::NAMES
-                            .iter()
-                            .map(|name| {
-                                let path = Path::new(label).with_file_name(name);
-                                format!("{source_root}/{}", path.display())
-                            })
-                            .find(|path| qrate.files().contains_key(path))
-                            .map(|path| (label.clone(), path))
-                    })
-                    .collect();
+                let manifest_paths = qrate.configuration_paths(&configuration);
                 Ok(Self {
                     documents: qrate
                         .documentation_markdown()
@@ -284,38 +276,157 @@ fn preparation_error(
     let message = failure
         .message()
         .replace(stage_root.to_string_lossy().as_ref(), "<private>");
+    let code = match failure.code() {
+        "invalid_ir" | "kernel" => "doc_test_native",
+        "limit" => "doc_test_limit",
+        _ => "doc_test_compile",
+    };
     at_example(
         example,
-        "doc_test_compile",
+        code,
         format!("{source}{}: {message}", failure.code()),
     )
 }
 
 fn combined(suite: &Suite, example: &Example) -> Result<FrozenSources, Diagnostic> {
-    if suite.local.len() + example.files.len() > MAX_INPUT_MODULES {
-        return Err(at_example(
-            example,
-            "doc_test_limit",
-            "Too many modules for the named-entry profile.",
-        ));
-    }
-    let mut inputs = suite.local.clone();
-    let mut names: BTreeSet<_> = inputs
+    let names: BTreeSet<_> = suite
+        .local
         .keys()
         .map(|name| name.to_ascii_lowercase())
         .collect();
-    for (label, bytes) in &example.files {
-        if !names.insert(label.to_ascii_lowercase()) {
+    for label in example.files.keys() {
+        if names.contains(&label.to_ascii_lowercase()) {
             return Err(at_example(
                 example,
                 "doc_test_input",
                 format!("Example module {label:?} conflicts with a captured module."),
             ));
         }
+    }
+    let bundled =
+        bundled_std().map_err(|error| at_example(example, "doc_test_compile", error.message))?;
+    let module_limit = MAX_INPUT_MODULES - bundled.modules().len();
+    let mut pending: BTreeSet<_> = example.files.keys().collect();
+    let mut seen = BTreeSet::new();
+    let mut manifests = BTreeSet::new();
+    let mut bytes_used: usize = bundled.modules().map(|(_, source)| source.len()).sum();
+    let mut inputs = Files::new();
+    while let Some(label) = pending.pop_first() {
+        if !seen.insert(label) {
+            continue;
+        }
+        if seen.len() > module_limit {
+            return Err(at_example(
+                example,
+                "doc_test_limit",
+                format!(
+                    "The example requires at least {} local and example modules, exceeding the named-entry maximum of {module_limit} after reserving {} for bundled std. Split the example or reduce its imported modules.",
+                    seen.len(),
+                    bundled.modules().len()
+                ),
+            ));
+        }
+        let (bytes, path) = match suite.local.get(label) {
+            Some(bytes) => (
+                bytes,
+                format!("{}/{label}", suite.source_root.as_deref().unwrap_or("")),
+            ),
+            None => (&example.files[label], label.to_string()),
+        };
+        if bytes.len() > MAX_MODULE_BYTES {
+            return Err(at_example(
+                example,
+                "doc_test_limit",
+                format!(
+                    "Required module {path:?} is {} bytes and exceeds the {MAX_MODULE_BYTES}-byte named-entry file limit. Split the module or reduce the example's imports.",
+                    bytes.len()
+                ),
+            ));
+        }
+        if let Some((manifest, bytes)) = nearest_manifest(Path::new(label), &suite.configuration) {
+            if manifests.insert(manifest) {
+                bytes_used += bytes.len();
+            }
+        }
+        bytes_used += bytes.len();
+        if bytes_used > MAX_COMBINED_BYTES {
+            return Err(at_example(
+                example,
+                "doc_test_limit",
+                format!(
+                    "Named-entry input totals at least {bytes_used} bytes through {path:?}, including selected manifests and bundled std, and exceeds the {MAX_COMBINED_BYTES}-byte limit. Split the example or reduce its imported modules."
+                ),
+            ));
+        }
+        if let Ok(source) = std::str::from_utf8(bytes) {
+            for dependency in referenced_modules(source) {
+                let label = format!("{}.qli", dependency.replace("::", "/"));
+                if let Some((path, _)) = suite.local.get_key_value(&label) {
+                    pending.insert(path);
+                }
+            }
+        }
         inputs.insert(label.clone(), bytes.clone());
     }
     FrozenSources::from_files(inputs)
         .map_err(|failure| at_example(example, "doc_test_input", failure.message))
+}
+
+/// Discover candidate module paths in the selected source. The linked loader
+/// resolves every actual import and qualified use after capture.
+fn referenced_modules(source: &str) -> BTreeSet<String> {
+    let Ok(syntax) = parse_module(source) else {
+        return BTreeSet::new();
+    };
+    let mut modules: BTreeSet<_> = syntax
+        .uses
+        .iter()
+        .filter_map(|import| {
+            let (_, prefix) = import.path.split_last()?;
+            Some(
+                prefix
+                    .iter()
+                    .map(|part| part.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("::"),
+            )
+        })
+        .collect();
+    let Ok(tokens) = lex(source) else {
+        return modules;
+    };
+    let mut remaining = tokens.iter().peekable();
+    while let Some(token) = remaining.next() {
+        if matches!(token.kind, TokenKind::Use) {
+            // Import groups have already been expanded by the linked parser.
+            remaining
+                .by_ref()
+                .find(|token| matches!(token.kind, TokenKind::Semicolon));
+        } else if let TokenKind::Ident(name) = &token.kind {
+            let mut prefix = String::new();
+            let mut tail = name;
+            while remaining
+                .next_if(|token| matches!(token.kind, TokenKind::DoubleColon))
+                .is_some()
+            {
+                let Some(TokenKind::Ident(next)) =
+                    remaining.peek().copied().map(|token| &token.kind)
+                else {
+                    break;
+                };
+                if !prefix.is_empty() {
+                    prefix.push_str("::");
+                }
+                prefix.push_str(tail);
+                tail = next;
+                remaining.next();
+            }
+            if !prefix.is_empty() {
+                modules.insert(prefix);
+            }
+        }
+    }
+    modules
 }
 
 fn run_example(
@@ -328,20 +439,65 @@ fn run_example(
         row.verification = "failed";
     })?;
     row.verification = "passed";
-    let observed = simulate(verified.program()).map_err(|error| {
+    let observed = simulate(&verified).map_err(|error| {
         row.execution = "failed";
         at_example(example, "doc_test_execution", error)
     })?;
     row.execution = "passed";
-    let result = if example.expected.matches(&observed) {
-        row.comparison = "matched";
-        Ok(())
-    } else {
-        row.comparison = "mismatched";
-        Err(mismatch(example, &observed))
+    let comparison = compare(example, &verified, &observed);
+    row.comparison = match &comparison {
+        Ok(()) => "matched",
+        Err(error) if error.id == "doc_test_uncertain" => "uncertain",
+        Err(_) => "mismatched",
     };
     row.observed = Some(observed);
-    result
+    comparison
+}
+
+fn compare(
+    example: &Example,
+    program: &qleisli::AcceptedProgram,
+    observed: &BTreeMap<String, f64>,
+) -> Result<(), Diagnostic> {
+    if example.expected.matches(observed) {
+        return Ok(());
+    }
+    if let Expectation::Bits { bits } = &example.expected {
+        if observed
+            .get(bits)
+            .is_some_and(|p| (p - 1.0).abs() <= TOLERANCE)
+        {
+            let others = observed.iter().filter(|(word, _)| *word != bits);
+            if others
+                .clone()
+                .map(|(_, probability)| probability)
+                .sum::<f64>()
+                <= TOLERANCE
+            {
+                match terminal_exact_zeros(program) {
+                    Ok(zeros)
+                        if others.clone().all(|(word, _)| {
+                            zeros.contains(&word.bytes().map(|bit| bit == b'1').collect::<Vec<_>>())
+                        }) =>
+                    {
+                        return Ok(());
+                    }
+                    Ok(_) => {}
+                    Err(reason) => {
+                        return Err(at_example(
+                            example,
+                            "doc_test_uncertain",
+                            format!(
+                                "Cannot classify the small outcomes beside the expected bits {bits:?}: {reason}. Observed {}.",
+                                distribution(observed)
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Err(mismatch(example, observed))
 }
 
 fn distribution(outcomes: &BTreeMap<String, f64>) -> String {
@@ -372,6 +528,18 @@ fn mismatch(example: &Example, observed: &BTreeMap<String, f64>) -> Diagnostic {
         ),
     };
     let mut message = format!("Expected {expected}. Observed {}.", distribution(observed));
+    if let Expectation::Distribution { probabilities } = &example.expected {
+        for (bits, expected) in probabilities {
+            if let Some(actual) = observed.get(bits) {
+                let delta = (actual - expected).abs();
+                if delta > TOLERANCE {
+                    message.push_str(&format!(
+                        " Outcome {bits:?} differs by {delta:.8e} (tolerance {TOLERANCE:e})."
+                    ));
+                }
+            }
+        }
+    }
     if let Some((expected, actual)) = width
         .zip(observed.keys().next().map(String::len))
         .filter(|(expected, actual)| expected != actual)
@@ -395,7 +563,7 @@ fn compile(
     example: &Example,
     checker: &SelectedExecutable,
     row: &mut Observation<'_>,
-) -> Result<qleisli::frontend::compile::SelectedRuntimeProgram, Diagnostic> {
+) -> Result<qleisli::AcceptedProgram, Diagnostic> {
     let sources = combined(suite, example)?;
     row.source_id = Some(sources.source_id().into());
     let stage = sources
@@ -455,42 +623,103 @@ fn compile(
             "The entry must be a public function without parameters in the example.",
         ));
     }
-    let selected = parsed
-        .instantiate_runtime_with_types(
-            &example.entry,
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-        )
-        .map_err(|error| preparation_error(suite, example, &sources, &error, stage.root()))?;
     let checker_path = checker.launch_path()?;
+    let prepare_error = |error| {
+        let mut diagnostic = preparation_error(suite, example, &sources, &error, stage.root());
+        diagnostic.message = diagnostic
+            .message
+            .replace(checker_path.to_string_lossy().as_ref(), "<checker>");
+        diagnostic
+    };
     let kernel = Kernel::new(checker_path, Edition::E2026);
-    let result = selected
-        .compile_runtime_with_kernel(&kernel)
-        .map_err(|error| {
-            let code = match error.code {
-                "invalid_ir" | "kernel" => "doc_test_native",
-                _ => "doc_test_compile",
-            };
-            let source = error
-                .primary
-                .and_then(|primary| {
-                    let label =
-                        portable_relative(primary.path.strip_prefix(stage.root()).ok()?).ok()?;
-                    let name = suite
-                        .source_root
-                        .as_deref()
-                        .filter(|_| suite.local.contains_key(&label))
-                        .map_or_else(|| label.clone(), |root| format!("{root}/{label}"));
-                    Some(format!("{name}:{}:{}: ", primary.line, primary.column))
-                })
-                .unwrap_or_default();
+    let typed = parsed
+        .requires_typed_runtime_transport(&example.entry)
+        .map_err(prepare_error)?;
+    let raw_source = if typed {
+        None
+    } else {
+        match parsed
+            .instantiate_with_types(
+                &example.entry,
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            )
+            .and_then(|instance| instance.elaborate())
+        {
+            Ok(source) => Some(source),
+            // Select typed preparation when the legacy source projection cannot
+            // represent the body. A native verification refusal remains final.
+            Err(error) if error.code() == "unsupported" => None,
+            Err(error) => return Err(prepare_error(error)),
+        }
+    };
+    let result = if let Some(source) = raw_source {
+        let mut budget = Budget::new(DEFAULT_EXACT_WORK);
+        let source = if source.has_function_contracts() {
+            source
+                .check_function_contracts(&kernel, &mut budget)
+                .map_err(prepare_error)?
+        } else {
+            source
+        };
+        let proposal = if source.has_operation_meanings() {
+            source
+                .check_operation_meanings(&kernel, &mut budget)
+                .and_then(|source| source.lower_raw(&kernel, &mut budget))
+        } else {
+            source.lower_raw_with_kernel(&kernel, &mut budget)
+        }
+        .map_err(prepare_error)?;
+        let program = kernel.accept(proposal.proposal()).map_err(|error| {
             let message = error
-                .message
+                .to_string()
                 .replace(checker_path.to_string_lossy().as_ref(), "<checker>")
                 .replace(stage_path.as_ref(), "<private>");
-            at_example(example, code, format!("{source}{}: {message}", error.code))
-        });
+            at_example(example, "doc_test_native", message)
+        })?;
+        proposal
+            .validate_source_steps(&program)
+            .map_err(prepare_error)?;
+        Ok(program)
+    } else {
+        let selected = parsed
+            .instantiate_runtime_with_types(
+                &example.entry,
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            )
+            .map_err(prepare_error)?;
+        selected
+            .compile_runtime_with_kernel(&kernel)
+            .map(|selected| selected.program().clone())
+            .map_err(|error| {
+                let code = match error.code {
+                    "invalid_ir" | "kernel" => "doc_test_native",
+                    _ => "doc_test_compile",
+                };
+                let source = error
+                    .primary
+                    .and_then(|primary| {
+                        let label =
+                            portable_relative(primary.path.strip_prefix(stage.root()).ok()?)
+                                .ok()?;
+                        let name = suite
+                            .source_root
+                            .as_deref()
+                            .filter(|_| suite.local.contains_key(&label))
+                            .map_or_else(|| label.clone(), |root| format!("{root}/{label}"));
+                        Some(format!("{name}:{}:{}: ", primary.line, primary.column))
+                    })
+                    .unwrap_or_default();
+                let message = error
+                    .message
+                    .replace(checker_path.to_string_lossy().as_ref(), "<checker>")
+                    .replace(stage_path.as_ref(), "<private>");
+                at_example(example, code, format!("{source}{}: {message}", error.code))
+            })
+    };
     checker.verify()?;
     result
 }
