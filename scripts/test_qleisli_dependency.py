@@ -2,8 +2,10 @@
 """Host-only checks of explicit metadata association; no Cargo/native execution."""
 
 import copy
+import hashlib
 import json
 from pathlib import Path
+import tarfile
 import tempfile
 import shutil
 import tomllib
@@ -11,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from qleisli_dependency import (complete_qleisli_vendor, dependency_root, main, package_files,
-                                same_packaged_source, verify_lean_sources)
+                                same_packaged_source, support_registry_receipt, verify_lean_sources)
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -267,6 +269,83 @@ class DependencyAssociationTests(unittest.TestCase):
              patch("builtins.print") as printed:
             main()
             printed.assert_called_once_with(self.source)
+
+
+class SupportRegistryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        self.manifest = root / "Cargo.toml"
+        self.manifest.write_text('[package]\nname="qlirgo"\nversion="0.3.2"\n[dependencies]\n'
+                                 'qleisli={package="qleisli-tooling",version="=0.3.2"}\n')
+        self.manifest.with_name("Cargo.toml.orig").write_bytes(self.manifest.read_bytes())
+        self.lock = self.manifest.with_name("Cargo.lock")
+        self.home = root / "cargo-home"
+        self.source = self.home / "registry/src/index.crates.io-fixture/qleisli-tooling-0.3.2"
+        self.source.mkdir(parents=True)
+        (self.source / "Cargo.toml").write_text('[package]\nname="qleisli-tooling"\nversion="0.3.2"\n')
+        (self.source / "NOTICE").write_text("Synthetic support archive")
+        self.archive = self.home / "registry/cache/index.crates.io-fixture/qleisli-tooling-0.3.2.crate"
+        self.archive.parent.mkdir(parents=True)
+        with tarfile.open(self.archive, "w:gz") as archive:
+            archive.add(self.source, arcname=self.source.name)
+        self.checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        registry = "registry+https://github.com/rust-lang/crates.io-index"
+        self.lock.write_text('version=4\n[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
+                             f'source="{registry}"\nchecksum="{self.checksum}"\n')
+        self.metadata = {
+            "version": 1,
+            "packages": [
+                {"id": "qlirgo", "name": "qlirgo", "version": "0.3.2", "manifest_path": str(self.manifest)},
+                {"id": "support", "name": "qleisli-tooling", "version": "0.3.2", "source": registry,
+                 "manifest_path": str(self.source / "Cargo.toml"),
+                 "targets": [{"name": "qleisli_tooling", "kind": ["lib"]}]},
+            ],
+            "resolve": {"root": "qlirgo", "nodes": [{"id": "qlirgo", "deps": [{"name": "qleisli", "pkg": "support"}]}]},
+        }
+
+    def receipt(self):
+        return support_registry_receipt(self.metadata, self.manifest, self.home, self.checksum)
+
+    def test_support_registry_binds_the_alias_lock_archive_and_extracted_bytes(self):
+        result = self.receipt()
+        self.assertEqual(result["archive_sha256"], self.checksum)
+        self.assertEqual(result["files"], package_files(self.source))
+        (self.source / "NOTICE").write_text("Same path, different content")
+        with self.assertRaisesRegex(RuntimeError, "Resolved support source differs"):
+            self.receipt()
+
+    def test_support_registry_cli_reports_the_qualified_dependency_inputs(self):
+        metadata = self.manifest.with_name("metadata.json")
+        metadata.write_text(json.dumps(self.metadata))
+        args = ["qleisli_dependency.py", "--metadata", str(metadata), "--manifest-path", str(self.manifest),
+                "--cargo-home", str(self.home), "--support-sha256", self.checksum]
+        with patch("sys.argv", args), patch("builtins.print") as printed:
+            main()
+        self.assertEqual(json.loads(printed.call_args.args[0]), self.receipt())
+
+    def test_support_registry_rejects_an_unapproved_cache_checksum(self):
+        self.archive.write_bytes(b"unrelated cached archive")
+        with self.assertRaisesRegex(RuntimeError, "Cached support crate checksum differs"):
+            self.receipt()
+        self.lock.write_text(self.lock.read_text().replace(self.checksum, "f" * 64))
+        with self.assertRaisesRegex(RuntimeError, "Support lock checksum differs"):
+            self.receipt()
+
+    def test_support_registry_refuses_overrides_and_mixed_dependencies(self):
+        original = self.manifest.read_text()
+        self.manifest.write_text(original + '\n[patch.crates-io]\nqleisli-tooling={path="../source"}\n')
+        with self.assertRaisesRegex(RuntimeError, "forbids Cargo overrides"):
+            self.receipt()
+        self.manifest.write_text(original)
+        self.metadata["packages"].append({**self.metadata["packages"][1], "id": "old", "name": "qleisli"})
+        with self.assertRaisesRegex(RuntimeError, "Mixed or unbound"):
+            self.receipt()
+        self.metadata["packages"].pop()
+        (self.home / "config.toml").write_text("[source.crates-io]\nreplace-with='vendor'\n")
+        with self.assertRaisesRegex(RuntimeError, "clean Cargo home"):
+            self.receipt()
 
 
 if __name__ == "__main__":
