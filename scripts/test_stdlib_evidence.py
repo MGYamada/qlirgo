@@ -38,9 +38,10 @@ class EvidenceTests(unittest.TestCase):
         legacy = {"distribution": [{"bits": [False], "probability": 1}]}
         current = {**legacy, "coefficient_paradigm": "R_infty"}
         self.assertEqual(distribution(current, "0.3.1"), {"0": 1})
+        self.assertEqual(distribution(current, "0.3.2"), {"0": 1})
         for payload, version in [(current, "0.3.0"), (legacy, "0.3.1"),
                                  ({**current, "coefficient_paradigm": "other"}, "0.3.1"),
-                                 ({**current, "extra": None}, "0.3.1"), (current, "0.3.2")]:
+                                 ({**current, "extra": None}, "0.3.2"), (current, "0.3.3")]:
             with self.subTest(payload=payload, version=version):
                 with self.assertRaisesRegex(RuntimeError, "distribution schema"):
                     distribution(payload, version)

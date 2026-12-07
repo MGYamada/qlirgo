@@ -27,7 +27,7 @@ def require(condition, message):
 
 def verify_lean_sources(source, version):
     """Validate the native package and the proof workspace pins for the release pair."""
-    lean = {"0.3.0": "leanprover/lean4:v4.30.0", "0.3.1": LEAN_031}[version]
+    lean = {"0.3.0": "leanprover/lean4:v4.30.0", "0.3.1": LEAN_031, "0.3.2": LEAN_031}[version]
     native = source / "lean-kernel"
     native_config = tomllib.loads((native / "lakefile.toml").read_text(encoding="utf-8"))
     native_lock = json.loads((native / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_object)

@@ -6,15 +6,20 @@ Production route selection for `qlirgo doctor` and `qlirgo check` awaits review.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
-record. It also supplies the reviewed route, target, OS and ABI baseline,
-acquisition time, maximum offline lifetime, and a time from the approved
-verification source. Store these inputs outside the qrate. A hash computed
+record. It also supplies the reviewed route, upstream and companion targets,
+OS and ABI baseline, acquisition time, maximum offline lifetime, and a time
+from the approved verification source. Store these inputs outside the qrate. A hash computed
 locally from untrusted record bytes confers no authority.
 
 The record draft uses JSON schema 1 and SHA-256 identities spelled
 `sha256:` followed by 64 lowercase hexadecimal digits. Both records name the
-same route and target. The qualification snapshot names the OS and ABI
-baseline, aligned product version, edition, qrate schema, linked profile,
+same route, Qleisli package target (`target`) and qlirgo build target
+(`companion_target`). The Linux x86_64 prebuilt bundle pairs musl qlirgo tools
+with the GNU Qleisli package. A Linux x86_64 registry build may use the GNU
+companion target when qualified. On macOS, both targets must name the same
+architecture. Offline verification compares the running qlirgo target with
+the companion target before checking installed files. The snapshot names the
+OS and ABI baseline, aligned product version, edition, qrate schema, linked profile,
 standard library content identity and reviewed compatibility record. The
 compatibility record covers the native protocol and R∞ wire range for the
 exact pair. The qualification snapshot also binds the upstream installer,
@@ -23,6 +28,21 @@ installed CLI, kernel and four companion executables, and the installed GMP
 when supplied as a shared library. Check all three acquired archive files
 against the snapshot before installation. Offline checks use the installed
 files and retained records.
+
+Keep the compatibility declaration with the two authenticated records. The
+snapshot's `compatibility_id` pins its exact bytes. Both acquisition and offline
+verification check this binding before accepting the package or invoking the
+checker. The declaration has format `qlirgo.pair-compatibility` and schema `1`.
+It names `qleisli_version`, `qlirgo_version`, `edition`, `qrate_schema`, `profile`,
+`std_content_id` and `support_crate_sha256`, which must match the snapshot.
+`native.request` is `QLR1` and `native.response` is `qleisli.native-result 4`
+for ordinary verification. `rinfty.format` is `rinfty-sparse-v1`.
+For 0.3.2, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
+`rinfty.write` is `wide_gmp`. The 0.3.1 rehearsal reads and writes `word_u64`.
+Both declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
+`max_exponent` of 1000000 in `rinfty`.
+Each declaration describes a reviewed profile. The separate wide fixture and
+package tests establish the behavior of the exact runtime on each host.
 
 A candidate snapshot names its candidate qualification. The distinct
 `crates_io` and `prebuilt` snapshots each name their candidate, public and exact
@@ -44,9 +64,11 @@ qualification.
 
 The test entry point runs the fixed doctor probe or a nonempty qrate through the
 ordinary linked checker. It records the actual checker, native request count,
-qualification and revocation digests and, for a qrate, the captured input
-identity. The test suite uses synthetic records. One separate local rehearsal
-uses a genuine Lean checker in a temporary installation. Production signing
-roots, an acquisition verifier, time and revocation policy, and the final
-route selection interface require review before the official commands use this
-entry point.
+qualification, revocation and compatibility digests, the declared R∞ write
+profile, both targets and, for a qrate, the captured input identity. The test
+suite uses synthetic records. The ordinary CI matrix runs the candidate
+rehearsal with a genuine Lean checker in a temporary installation. Binary
+distribution CI runs a separate prebuilt-route rehearsal for each build
+target. Production signing roots, an acquisition verifier,
+time and revocation policy, and the final route selection interface require
+review before the official commands use this entry point.

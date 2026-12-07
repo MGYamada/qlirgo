@@ -480,11 +480,23 @@ fn passing_lint_summaries_include_the_warning_count() {
 }
 
 #[cfg(unix)]
-#[test]
-fn doctor_advice_names_installation_without_command_specific_overrides() {
+fn isolated_doctor() -> (tempfile::TempDir, std::path::PathBuf) {
     let home = tempfile::tempdir().unwrap();
     let isolated = home.path().join("qlirgo");
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &isolated).unwrap();
+    // Keep the writable executable descriptor out of the parallel test process.
+    let copy = Command::new("/bin/cp")
+        .arg(env!("CARGO_BIN_EXE_qlirgo"))
+        .arg(&isolated)
+        .status()
+        .unwrap();
+    assert!(copy.success(), "{copy}");
+    (home, isolated)
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_advice_names_installation_without_command_specific_overrides() {
+    let (home, isolated) = isolated_doctor();
     let output = Command::new(&isolated)
         .current_dir(home.path())
         .env_remove("PATH")
@@ -547,9 +559,7 @@ fn doctor_checks_the_installed_bundle_and_reports_an_unset_checker() {
 fn doctor_distinguishes_incompatible_version_json_from_a_failed_probe() {
     use std::os::unix::fs::PermissionsExt;
 
-    let home = tempfile::tempdir().unwrap();
-    let isolated = home.path().join("qlirgo");
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &isolated).unwrap();
+    let (home, isolated) = isolated_doctor();
     let formatter = home.path().join("qlifmt");
     let run = |body: &str| {
         fs::write(&formatter, format!("#!/bin/sh\n{body}\n")).unwrap();

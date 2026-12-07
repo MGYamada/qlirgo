@@ -76,6 +76,8 @@ jobs:
           release_source_dir="$RUNNER_TEMP/qlirgo-source"
           release_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           cargo +1.99.1 test --frozen --workspace --all-targets --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml"
+          cargo +1.99.1 test --frozen --lib --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml" \
+            qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_prebuilt_pair -- --exact --ignored
           cargo +1.99.1 build --release --frozen --bins --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml"
           python3 "$release_source_dir/scripts/test_install.py"
           python3 "$release_source_dir/scripts/test_distribution.py"
