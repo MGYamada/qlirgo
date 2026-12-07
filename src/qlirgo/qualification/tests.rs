@@ -456,13 +456,24 @@ fn file_id(path: &Path) -> Value {
 #[test]
 #[ignore = "native candidate rehearsal requires QLEISLI_KERNEL"]
 fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
+    rehearse_qualified_pair(
+        Route::Candidate,
+        "qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_qualified_checker",
+    );
+}
+
+#[test]
+#[ignore = "native prebuilt rehearsal requires QLEISLI_KERNEL and a distribution target"]
+fn doctor_and_nonempty_qrate_use_the_prebuilt_pair() {
+    rehearse_qualified_pair(
+        Route::Prebuilt,
+        "qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_prebuilt_pair",
+    );
+}
+
+fn rehearse_qualified_pair(route: Route, test_name: &str) {
     if let Some(root) = std::env::var_os(CHILD_ROOT) {
         let root = PathBuf::from(root);
-        let route = if running_companion_target() == Some(LINUX_GNU) {
-            Route::CratesIo
-        } else {
-            Route::Prebuilt
-        };
         let (mut snapshot, revocations) = records(route);
         snapshot["executables"]["kernel"] = file_id(&root.join("bin/qleisli-kernel"));
         snapshot["executables"]["qlirgo"] = file_id(&root.join("qlirgo"));
@@ -549,11 +560,7 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
         .env("QLEISLI_KERNEL", root.join("missing-checker"))
         .env(CHILD_ROOT, &root)
         .current_dir(&root)
-        .args([
-            "--exact",
-            "qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_qualified_checker",
-            "--ignored",
-        ])
+        .args(["--exact", test_name, "--ignored"])
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");

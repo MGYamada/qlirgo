@@ -66,8 +66,9 @@ The test entry point runs the fixed doctor probe or a nonempty qrate through the
 ordinary linked checker. It records the actual checker, native request count,
 qualification, revocation and compatibility digests, the declared R∞ write
 profile, both targets and, for a qrate, the captured input identity. The test
-suite uses synthetic records. Binary distribution CI also runs the rehearsal
-for each distribution build target with a genuine Lean checker in a
-temporary installation. Production signing roots, an acquisition verifier,
+suite uses synthetic records. The ordinary CI matrix runs the candidate
+rehearsal with a genuine Lean checker in a temporary installation. Binary
+distribution CI runs a separate prebuilt-route rehearsal for each build
+target. Production signing roots, an acquisition verifier,
 time and revocation policy, and the final route selection interface require
 review before the official commands use this entry point.
