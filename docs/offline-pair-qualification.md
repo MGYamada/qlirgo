@@ -1,8 +1,8 @@
 # Offline qualification of an installed pair
 
 The v0.3.2 qualification slice verifies an installed Qleisli and qlirgo pair
-against route-specific records. It is a Rust release-test entry point. The
-regular `qlirgo doctor` and `qlirgo check` do not select an official route yet.
+against route-specific records. It is a Rust release-test entry point.
+Production route selection for `qlirgo doctor` and `qlirgo check` awaits review.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation

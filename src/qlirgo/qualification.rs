@@ -154,13 +154,13 @@ pub fn verify_acquired_assets(
     let verified = files
         .into_iter()
         .map(|(path, identity)| {
-            let parent = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .ok_or_else(|| failure("acquired archive must name its download directory"))?;
             let name = path
                 .file_name()
                 .ok_or_else(|| failure("acquired archive needs a file name"))?;
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
             CheckedFile::capture(install_directory(parent)?.join(name), &identity, false)
         })
         .collect::<Result<Vec<_>, _>>()?;
