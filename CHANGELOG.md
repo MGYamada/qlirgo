@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a release-test entry point for route-specific offline pair and
+  revocation checks, followed by ordinary native checking of the doctor
+  probe and a nonempty qrate (#81, #176).
 - Add opt-in advisories for Bit selection expressed as guarded conjunctions
   and nested applications of the same standard X or Z gate.
 - Limit managed doctests to their source dependencies, preserve native

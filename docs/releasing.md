@@ -1,5 +1,11 @@
 # Release checklist
 
+## qlirgo 0.3.2 pair qualification
+
+Follow the [offline pair qualification draft](offline-pair-qualification.md)
+for independently acquired route records and the installed native probe.
+The production selection and acquisition interfaces require separate review.
+
 ## qlirgo 0.3.1 preparation
 
 Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the

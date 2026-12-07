@@ -12,6 +12,9 @@ mod environment;
 mod manifest;
 mod operations;
 mod project;
+#[cfg(unix)]
+#[doc(hidden)]
+pub mod qualification;
 mod request;
 mod subject;
 mod version;
