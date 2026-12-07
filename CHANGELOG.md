@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare a registry release check for the locked qleisli-tooling archive and
+  its actual resolved source in the normalized qlirgo 0.3.2 package.
 - Add opt-in advisories for Bit selection expressed as guarded conjunctions
   and nested applications of the same standard X or Z gate.
 - Limit managed doctests to their source dependencies, preserve native
