@@ -152,18 +152,24 @@ class DependencyAssociationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Mathlib-free"):
             dependency_root(self.metadata, self.manifest)
 
-    def test_v031_requires_fixed_lean_and_mathlib_in_both_proof_workspaces(self):
+    def test_aligned_releases_require_fixed_lean_and_mathlib_in_both_proof_workspaces(self):
         lean = "leanprover/lean4:v4.35.0\n"
-        verify_lean_sources(self.source, "0.3.1")
+        native = self.source / "lean-kernel/lakefile.toml"
+        native_config = native.read_text()
         qptl_toolchain = self.source / "qptl/lean-toolchain"
-        qptl_toolchain.write_text("leanprover/lean4:v4.30.0\n")
-        with self.assertRaisesRegex(RuntimeError, "qptl must pin"):
-            verify_lean_sources(self.source, "0.3.1")
-        qptl_toolchain.write_text(lean)
-        mathlib = {**self.mathlib, "rev": "a" * 40}
-        (self.source / "lean/lake-manifest.json").write_text(json.dumps({"packages": [mathlib]}))
-        with self.assertRaisesRegex(RuntimeError, "lean must declare and lock Mathlib"):
-            verify_lean_sources(self.source, "0.3.1")
+        lock = self.source / "lean/lake-manifest.json"
+        for version in ("0.3.1", "0.3.2"):
+            with self.subTest(version=version):
+                native.write_text(native_config.replace("0.3.1", version))
+                verify_lean_sources(self.source, version)
+                qptl_toolchain.write_text("leanprover/lean4:v4.30.0\n")
+                with self.assertRaisesRegex(RuntimeError, "qptl must pin"):
+                    verify_lean_sources(self.source, version)
+                qptl_toolchain.write_text(lean)
+                lock.write_text(json.dumps({"packages": [{**self.mathlib, "rev": "a" * 40}]}))
+                with self.assertRaisesRegex(RuntimeError, "lean must declare and lock Mathlib"):
+                    verify_lean_sources(self.source, version)
+                lock.write_text(json.dumps({"packages": [self.mathlib]}))
 
     def paired_source(self):
         reference = self.root / "explicit-registry-source"
