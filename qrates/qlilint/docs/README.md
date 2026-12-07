@@ -11,6 +11,9 @@ Use an explicit `--lint-config` to enable other rules, including
 `bit_xor_shared_operand` for two xor pairs with a shared Bit,
 `static_factor_common_nat` for checked natural arithmetic, and
 `split_join_round_trip` for a structural quantum ownership round trip.
+`bit_conditional_select` finds a Bit choice expressed with guarded
+conjunctions. `repeated_standard_involution` finds two nested calls to the
+same standard X or Z gate.
 Lint diagnostics join to catalog entries by diagnostic ID. See
 [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 

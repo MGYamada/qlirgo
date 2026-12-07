@@ -1030,13 +1030,40 @@ pub const SCALED_STATIC_COMPARISON: Rule = Rule {
     suggestion: "Compare the unscaled naturals if the multiplication and its overflow checks are unnecessary.",
 };
 
+pub const BIT_CONDITIONAL_SELECT: Rule = Rule {
+    id: "bit_conditional_select",
+    example: "fn sample(select: Bit, a: Bit, b: Bit) -> Bit { (select and a) xor (not select and b) }",
+    corrected_example: Some(
+        "fn sample(select: Bit, a: Bit, b: Bit) -> Bit { if select { a } else { b } }",
+    ),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two Bit conjunctions under xor use opposite tests to select between distinct local Bits.",
+    rationale: "Exactly one conjunction contributes its payload. A conditional can show the two choices directly.",
+    suggestion: "Use an if expression to select the two local Bits if this makes the intent clearer.",
+};
+
+pub const REPEATED_STANDARD_INVOLUTION: Rule = Rule {
+    id: "repeated_standard_involution",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(q)) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { q }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two nested calls apply the same bundled X or Z gate.",
+    rationale: "Two successive applications of the same bundled involution give the identity, including its exact phase.",
+    suggestion: "Use the innermost input once if the two applications are unnecessary. Preserve its evaluation and ownership.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 82] = [
+pub const RULES: [Rule; 84] = [
     ABSOLUTE_PATHS,
     ADJOINT_OF_STANDARD_INVOLUTION,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
     BIT_COMPLEMENTED_CONJUNCTIONS,
+    BIT_CONDITIONAL_SELECT,
     BIT_DUPLICATE_CONJUNCTION,
     BIT_FACTOR_COMMON_OPERAND,
     BIT_IDENTITY,
@@ -1086,6 +1113,7 @@ pub const RULES: [Rule; 82] = [
     REDUNDANT_STATIC_COMPARISON,
     REDUNDANT_UNIT_STATEMENT,
     REFLEXIVE_STATIC_REQUIREMENT,
+    REPEATED_STANDARD_INVOLUTION,
     SCALED_STATIC_COMPARISON,
     SHADOWED_BY_LITERAL_BINDING,
     SINGLE_ARM_MATCH,

@@ -173,22 +173,33 @@ impl<'a> Visitor<'a> {
             else {
                 continue;
             };
-            for (common, negated) in [(a, b), (b, a)] {
-                let (Some(common), Some(opposite)) = (
-                    self.local_bit_name(common),
+            for (value, negated) in [(a, b), (b, a)] {
+                let (Some(when_false), Some(guard)) = (
+                    self.local_bit_name(value),
                     negated.negated().and_then(|bit| self.local_bit_name(bit)),
                 ) else {
                     continue;
                 };
-                if common != opposite && pair.contains(&common) && pair.contains(&opposite) {
+                if when_false == guard || !pair.contains(&guard) {
+                    continue;
+                }
+                let when_true = pair.into_iter().find(|&name| name != guard)?;
+                if when_false == when_true {
                     return Some(Finding::new(
                         &rules::BIT_COMPLEMENTED_CONJUNCTIONS,
                         span,
                         format!(
-                            "The opposite tests of `{opposite}` leave the shared Bit `{common}`."
+                            "The opposite tests of `{guard}` leave the shared Bit `{when_true}`."
                         ),
                     ));
                 }
+                return Some(Finding::new(
+                    &rules::BIT_CONDITIONAL_SELECT,
+                    span,
+                    format!(
+                        "The result is `{when_true}` when `{guard}` is one and `{when_false}` otherwise."
+                    ),
+                ));
             }
         }
         None
@@ -469,17 +480,17 @@ impl<'a> Visitor<'a> {
         )
     }
 
-    fn standard_involution(&self, name: &str) -> bool {
+    fn standard_involution(&self, name: &str) -> Option<&'static str> {
         ["x", "z"]
             .into_iter()
-            .any(|gate| self.standard_function(name, "std::gate", gate))
+            .find(|gate| self.standard_function(name, "std::gate", gate))
     }
 
     pub(super) fn involution_operand(&self, operand: &StaticOp) -> Option<Finding> {
         let StaticOpKind::Name(name) = &operand.kind else {
             return None;
         };
-        self.standard_involution(&name.text).then(|| {
+        self.standard_involution(&name.text).map(|_| {
             Finding::new(
                 &rules::ADJOINT_OF_STANDARD_INVOLUTION,
                 operand.span,
@@ -495,7 +506,7 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> Option<Finding> {
         let count = u32::try_from(count).ok().filter(|count| *count > 1)?;
-        self.standard_involution(name).then(|| {
+        self.standard_involution(name).map(|_| {
             let parity = if count % 2 == 0 {
                 "An even number of applications gives the identity."
             } else {
@@ -505,6 +516,37 @@ impl<'a> Visitor<'a> {
                 &rules::POWER_OF_STANDARD_INVOLUTION,
                 span,
                 format!("This power applies the standard gate `{name}` {count} times. {parity}"),
+            )
+        })
+    }
+
+    pub(super) fn repeated_standard_involution(
+        &self,
+        span: Span,
+        callee: &str,
+        static_args: &[StaticOp],
+        args: &[Expr],
+    ) -> Option<Finding> {
+        let ([], [inner]) = (static_args, args) else {
+            return None;
+        };
+        let ExprKind::Call {
+            callee: inner_callee,
+            static_args: inner_static,
+            args: inner_args,
+        } = &inner.kind
+        else {
+            return None;
+        };
+        let gate = self.standard_involution(callee)?;
+        (inner_static.is_empty()
+            && inner_args.len() == 1
+            && self.standard_involution(&inner_callee.text) == Some(gate))
+        .then(|| {
+            Finding::new(
+                &rules::REPEATED_STANDARD_INVOLUTION,
+                span,
+                format!("These nested applications of standard `{gate}` give the identity."),
             )
         })
     }

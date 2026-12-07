@@ -742,6 +742,8 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             "redundant_standard_identity": "allow",
             "reflexive_static_requirement": "allow",
             "scaled_static_comparison": "allow",
+            "bit_conditional_select": "allow",
+            "repeated_standard_involution": "allow",
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]

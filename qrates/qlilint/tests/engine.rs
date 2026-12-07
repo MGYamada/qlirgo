@@ -1331,6 +1331,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "bit_annihilator",
             "bit_complement",
             "bit_complemented_conjunctions",
+            "bit_conditional_select",
             "bit_duplicate_conjunction",
             "bit_factor_common_operand",
             "bit_identity",
@@ -1380,6 +1381,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_static_comparison",
             "redundant_unit_statement",
             "reflexive_static_requirement",
+            "repeated_standard_involution",
             "scaled_static_comparison",
             "shadowed_by_literal_binding",
             "single_arm_match",
@@ -2075,6 +2077,55 @@ fn unscaled[const n: Nat, const m: Nat](b: Bit) -> Bit {
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.id == "power_of_standard_involution" && diagnostic.message.contains("even")
     }));
+}
+
+#[test]
+fn conditional_select_and_repeated_involution_are_opt_in_and_respect_scope() {
+    let bits = r#"
+fn select(s: Bit, a: Bit, b: Bit) -> Bit { (a and s) xor (not s and b) }
+classical fn reversed(s: Bit, a: Bit, b: Bit) -> Bit { (b and not s) xor (s and a) }
+fn same_payload(s: Bit, a: Bit) -> Bit { (s and a) xor (not s and a) }
+fn distinct_guards(s: Bit, t: Bit, a: Bit, b: Bit) -> Bit { (s and a) xor (not t and b) }
+fn flip(a: Bit) -> Bit { not a }
+fn call_in_payload(s: Bit, a: Bit, b: Bit) -> Bit { (s and flip(a)) xor (not s and b) }
+"#;
+    let gates = r#"
+#![no_implicit_prelude]
+use facade::z;
+unitary fn same_x(q: Q<Bit>) -> Q<Bit> { std::gate::x(std::gate::x(q)) }
+unitary fn same_z(q: Q<Bit>) -> Q<Bit> { z(std::gate::z(q)) }
+unitary fn mixed(q: Q<Bit>) -> Q<Bit> { z(std::gate::x(q)) }
+unitary fn phase(q: Q<Bit>) -> Q<Bit> { std::gate::t(std::gate::t(q)) }
+unitary fn x(q: Q<Bit>) -> Q<Bit> { std::gate::z(q) }
+unitary fn shadowed(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(q)) }
+"#;
+    let files = [
+        ("bits.qli", bits),
+        ("facade.qli", "pub use std::gate::z;"),
+        ("gates.qli", gates),
+    ];
+    let ids = ["bit_conditional_select", "repeated_standard_involution"];
+    assert!(warnings(&lint(&files, false)).iter().all(|item| !ids.contains(&item.id.as_str())));
+    let settings = ids.map(|id| serde_json::json!({"kind":"rule","id":id,"level":"deny"}));
+    let policy = serde_json::json!({"version":1,"settings":settings});
+    let report = lint_with_policy(&files, &policy.to_string());
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope.diagnostics);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let actual = report.envelope.diagnostics.iter().map(|item| {
+        assert_eq!(item.severity, "error");
+        let location = item.primary.as_ref().unwrap();
+        let (_, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
+        (item.id.as_str(), location.path.as_str(), &source[location.start..location.end])
+    }).collect::<Vec<_>>();
+    assert_eq!(actual, [
+        (ids[0], "bits.qli", "(a and s) xor (not s and b)"),
+        (ids[0], "bits.qli", "(b and not s) xor (s and a)"),
+        (ids[1], "gates.qli", "std::gate::x(std::gate::x(q))"),
+        (ids[1], "gates.qli", "z(std::gate::z(q))"),
+    ]);
 }
 
 #[test]

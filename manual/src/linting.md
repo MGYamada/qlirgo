@@ -113,8 +113,8 @@ installed catalog in a script.
 
 ## Try the expanded catalog
 
-The 0.3.0 release added 22 opt-in rules to catalog 12. The v0.3.1 catalog
-includes six more, for a total of 82 rules. Run `qlilint --list-rules
+The 0.3.0 release added 22 opt-in rules to catalog 12. The current catalog
+contains 84 rules. Run `qlilint --list-rules
 --format=json` to inspect the installed catalog. Try this Bit expression in
 `src/masks.qli`.
 
@@ -141,6 +141,9 @@ The warning points to the outer xor. The two occurrences of `a` cancel
 and the result is `b xor c`. For other starting points, try
 `static_factor_common_nat` for static arithmetic, `unused_classical_local`
 for bindings, or `split_join_round_trip` for quantum ownership structure.
+Enable `bit_conditional_select` to find guarded Bit choices that can be
+written as `if` expressions. Enable `repeated_standard_involution` to find
+nested calls that apply the same standard X or Z gate twice to one owner.
 The [full list](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#catalog-12-additions)
 describes each rule's scope and which arithmetic checks or effects a
 rewrite needs to preserve.
