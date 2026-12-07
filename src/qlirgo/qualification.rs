@@ -268,12 +268,11 @@ pub fn check_installed_pair(
 fn running_target(target: &str) -> bool {
     use std::env::consts::{ARCH, OS};
 
-    match (OS, ARCH, target) {
-        ("macos", "aarch64", "aarch64-apple-darwin")
-        | ("macos", "x86_64", "x86_64-apple-darwin") => true,
-        ("linux", "x86_64", "x86_64-unknown-linux-gnu") => cfg!(target_env = "gnu"),
-        _ => false,
-    }
+    matches!(
+        (OS, ARCH, target),
+        ("macos", "aarch64", "aarch64-apple-darwin") | ("macos", "x86_64", "x86_64-apple-darwin")
+    ) || (cfg!(target_env = "gnu")
+        && (OS, ARCH, target) == ("linux", "x86_64", "x86_64-unknown-linux-gnu"))
 }
 
 fn verify_records(
