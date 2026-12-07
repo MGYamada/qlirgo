@@ -38,12 +38,23 @@ fn result(report: &Report) -> &Value {
 #[test]
 fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
     let qrate = qrate();
-    for (rule, expression) in [
-        ("static_repeated_addend", "n + n"),
-        ("static_factor_common_nat", "n * 2 + 3 * n"),
+    let static_signature = "static fn dimension[const n: Nat]() -> Nat";
+    for (rule, signature, expression) in [
+        ("static_repeated_addend", static_signature, "n + n"),
+        ("static_factor_common_nat", static_signature, "n * 2 + 3 * n"),
+        (
+            "bit_conditional_select",
+            "fn select(s: Bit, a: Bit, b: Bit) -> Bit",
+            "(s and a) xor (not s and b)",
+        ),
+        (
+            "repeated_standard_involution",
+            "unitary fn identity(q: Q<Bit>) -> Q<Bit>",
+            "x(std::gate::x(q))",
+        ),
     ] {
-        let source = format!("static fn dimension[const n: Nat]() -> Nat {{ {expression} }}");
-        fs::write(qrate.path().join("src/sizes.qli"), &source).unwrap();
+        let source = format!("{signature} {{ {expression} }}");
+        fs::write(qrate.path().join("src/example.qli"), &source).unwrap();
         let tool = concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"));
         let default = run(qrate.path(), "lint", &[tool, "--deny-warnings"]);
         assert_eq!(default.exit_code, 0, "{:?}", default.envelope);

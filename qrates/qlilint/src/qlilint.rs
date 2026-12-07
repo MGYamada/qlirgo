@@ -2191,6 +2191,13 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
+                let finding = self.repeated_standard_involution(
+                    expression.span,
+                    &callee.text,
+                    static_args,
+                    args,
+                );
+                self.findings.extend(finding);
                 if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
                     self.findings.push(Finding::new(
                         &rules::REDUNDANT_STANDARD_IDENTITY,

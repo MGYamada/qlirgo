@@ -496,7 +496,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 79
+The human rule catalog shows each rule's default level. Catalog 12 has 81
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -643,6 +643,15 @@ bundled declaration, or an unshadowed name from the implicit prelude.
 | `redundant_standard_identity` | complexity | A direct call to the bundled identity passes one quantum input through unchanged. Point to the whole call. |
 | `reflexive_static_requirement` | idiom | A `requires` predicate compares the same visible static Nat using `==`, `<=`, or `>=`. Point to the predicate. |
 | `scaled_static_comparison` | complexity | An `if static` compares two visible static Nat names each multiplied by the same literal greater than one. The ordering agrees with the unscaled names when both products are defined. Preserve any needed overflow checks. |
+
+#### Bit selection and consecutive gate applications
+
+Both rules default to `allow` in catalog 12 and point to the whole expression.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `bit_conditional_select` | complexity | In a runtime or basis expression, two conjunctions under xor select between distinct bare local Bits using `s` and `not s` as guards. The guards and both values are distinct bindings. A conditional expresses the same result. When both values are the same Bit, `bit_complemented_conjunctions` applies. |
+| `repeated_standard_involution` | complexity | Two directly nested calls resolve to the same bundled X or Z. Their composition preserves the exact phase and the input owner. Any rewrite preserves evaluation of the innermost argument. User-defined functions and different gates are outside the rule. |
 
 ## Formatting and documentation
 

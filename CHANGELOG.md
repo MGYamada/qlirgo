@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in advisories for Bit selection expressed as guarded conjunctions
+  and nested applications of the same standard X or Z gate.
+
 ## qlirgo 0.3.1 — 2026-12-07
 
 - Link the published Qleisli 0.3.1 crate and its matching native checker. Replay the standard-library documentation evidence with Lean and Mathlib 4.35.0.
