@@ -422,6 +422,14 @@ fn referenced_modules(source: &str) -> BTreeSet<String> {
                 remaining.next();
             }
             if !prefix.is_empty() {
+                // A bare path may qualify an enum variant as module::Type::Variant.
+                if !remaining.peek().is_some_and(|token| {
+                    matches!(token.kind, TokenKind::LParen | TokenKind::LBracket)
+                }) {
+                    if let Some((owner, _)) = prefix.rsplit_once("::") {
+                        modules.insert(owner.to_owned());
+                    }
+                }
                 modules.insert(prefix);
             }
         }

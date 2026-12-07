@@ -1007,3 +1007,26 @@ fn managed_doctests_use_only_example_dependencies_and_report_actual_limits() {
         "{message}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    fs::write(path.join("src/options.qli"), "pub enum Choice { Off, On }").unwrap();
+    let case = example(
+        "qualified",
+        "\"bits\":\"1\"",
+        "pub observe fn run_example() -> Bit {
+            let choice = options::Choice::On;
+            match choice { options::Choice::Off => 0, options::Choice::On => 1 }
+        }",
+    );
+    fs::write(path.join("handbook/Guide.md"), case).unwrap();
+    let (output, report) = document_test(path, &["doc", "--test"], true);
+    assert!(output.status.success(), "{report}");
+    assert_eq!(report["result"]["examples"][0]["observed"]["1"], 1.0);
+}
