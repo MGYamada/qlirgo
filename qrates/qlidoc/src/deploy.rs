@@ -1,5 +1,6 @@
 //! Prepare a captured HTML site for the explicit GitHub Pages workflow.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,10 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::support::report::{Diagnostic, Report, ToolIdentity, path_argument};
-use super::support::snapshot::{digest_files, read_regular};
+use super::support::snapshot::{
+    DIRECTORY_DEPTH, FILE_BYTES, Files, SCANNED_ENTRY_COUNT, TOTAL_BYTES, digest_files,
+    read_regular,
+};
 use super::{FORMAT, OutputFormat, VERSION, display_path, publish, reject_input_overlap};
 
 const TARGET: &str = "github-pages";
@@ -50,7 +54,7 @@ impl Request {
             }
         }
         if !target {
-            return Err("Select --target=github-pages to prepare a deployment.".into());
+            return Err("Select --target=github-pages to prepare a deployment. Use ./deploy to select a source path named deploy.".into());
         }
         Ok(Self {
             site: site.ok_or("Select the generated HTML site directory.")?,
@@ -88,6 +92,60 @@ struct GeneratedFile {
 
 fn invalid_site(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("deploy_site", "tool", message)
+}
+
+/// Apply the deployment capture limits before a generated HTML site is published.
+pub(super) fn validate_generated(files: &Files) -> Result<(), Diagnostic> {
+    let mut bytes = 0;
+    let mut entries = BTreeSet::new();
+    for (label, file) in files {
+        let size = file.len();
+        if size as u64 > FILE_BYTES {
+            return Err(Diagnostic::error(
+                "limit",
+                "tool",
+                format!(
+                    "Generated page {label:?} is {size} bytes and exceeds the {FILE_BYTES}-byte deployment file limit."
+                ),
+            ));
+        }
+        bytes += size;
+        if bytes > TOTAL_BYTES {
+            return Err(Diagnostic::error(
+                "limit",
+                "tool",
+                format!(
+                    "Generated site totals {bytes} bytes through {label:?} and exceeds the {TOTAL_BYTES}-byte deployment limit."
+                ),
+            ));
+        }
+        let path = Path::new(label);
+        if path.components().count() > DIRECTORY_DEPTH + 1 {
+            return Err(Diagnostic::error(
+                "limit",
+                "tool",
+                format!(
+                    "Generated page {label:?} exceeds the {DIRECTORY_DEPTH}-directory deployment depth limit."
+                ),
+            ));
+        }
+        for entry in path
+            .ancestors()
+            .take_while(|path| !path.as_os_str().is_empty())
+        {
+            entries.insert(entry);
+        }
+        if entries.len() > SCANNED_ENTRY_COUNT {
+            return Err(Diagnostic::error(
+                "limit",
+                "tool",
+                format!(
+                    "Generated site exceeds the {SCANNED_ENTRY_COUNT}-entry deployment limit at {label:?}."
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn run(

@@ -134,7 +134,11 @@ impl CapturedQrate {
         }
         Ok(CheckedQrate {
             qrate: self,
-            checked: adapter::check(self.sources(), configuration)?,
+            checked: adapter::check_qrate(
+                self.sources(),
+                configuration,
+                &self.configuration_paths(configuration),
+            )?,
             effective_std: effective_std.clone(),
         })
     }

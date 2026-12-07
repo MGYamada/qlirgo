@@ -1,5 +1,6 @@
 //! Discover, validate, and freeze a local qrate's declared inputs.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -89,6 +90,24 @@ impl CapturedQrate {
                 .expect("captured manifest pairs validated"),
         );
         configuration
+    }
+
+    pub(super) fn configuration_paths(&self, configuration: &Files) -> BTreeMap<String, String> {
+        let root = &self.manifest.source.root;
+        configuration
+            .keys()
+            .map(|label| {
+                let actual = crate::support::manifest::NAMES
+                    .iter()
+                    .map(|name| {
+                        let path = Path::new(label).with_file_name(name);
+                        format!("{root}/{}", path.display())
+                    })
+                    .find(|path| self.files.contains_key(path))
+                    .unwrap_or_else(|| self.manifest_name.clone());
+                (label.clone(), actual)
+            })
+            .collect()
     }
 
     pub(super) fn proofs(&self) -> Option<&Files> {
@@ -551,11 +570,7 @@ pub(super) fn parse_manifest(
 ) -> Result<(Manifest, Vec<PathBuf>), Diagnostic> {
     let text = crate::support::manifest::text(name, bytes)?;
     let parsed: toml::Value = toml::from_str(text).map_err(|e| {
-        Diagnostic::error(
-            "invalid_manifest",
-            "qlirgo",
-            format!("Invalid Qlirgo.toml: {e}"),
-        )
+        Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
     })?;
     if parsed.get("dependencies").is_some() || parsed.get("dev-dependencies").is_some() {
         let mut diagnostic = Diagnostic::error(
@@ -624,11 +639,7 @@ pub(super) fn parse_manifest(
     }
     // Decode the original text to preserve TOML field types; Value converts datetimes to strings.
     let manifest: Manifest = toml::from_str(text).map_err(|e| {
-        Diagnostic::error(
-            "invalid_manifest",
-            "qlirgo",
-            format!("Invalid Qlirgo.toml: {e}"),
-        )
+        Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
     })?;
     let roots = validate_manifest_fields(&manifest)?;
     Ok((manifest, roots))

@@ -41,7 +41,7 @@ tree or executable. Standard discovery and installation are bundle conveniences.
 
 The neutral modules provide immutable input capture, executable and source
 identities, diagnostic transport, syntax utilities and validated publication.
-Each engine supplies its own product identity and policy. Qlinties owns lint
+Each engine supplies its own product identity and policy. qlilint owns lint
 rules, its catalog and the ordinary-checker adapter that qlirgo also uses.
 Qlifmt and qlidoc use syntax only. Changes to neutral sources are tested in all
 three independent workspaces. Their bytes enter each Rust project record.

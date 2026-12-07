@@ -1,5 +1,6 @@
 //! Normal native checking over captured source and explicit edition configuration.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use qleisli::frontend::ast::{FnKind, TypeDeclKind};
@@ -128,7 +129,16 @@ pub fn configuration_id(configuration: &Files) -> String {
 
 /// Select one native kernel for a nonempty input; no selection or native call for empty inputs.
 pub fn check(sources: &FrozenSources, configuration: &Files) -> Result<CheckedSources, Diagnostic> {
-    check_selected(sources, configuration, None)
+    check_selected(sources, configuration, None, &BTreeMap::new())
+}
+
+/// Check a managed qrate and identify the original names of staged manifests.
+pub fn check_qrate(
+    sources: &FrozenSources,
+    configuration: &Files,
+    manifest_paths: &BTreeMap<String, String>,
+) -> Result<CheckedSources, Diagnostic> {
+    check_selected(sources, configuration, None, manifest_paths)
 }
 
 /// Use one caller-selected kernel for every concrete root and contract decision.
@@ -137,21 +147,23 @@ pub fn check_with_kernel(
     configuration: &Files,
     kernel: &Kernel,
 ) -> Result<CheckedSources, Diagnostic> {
-    check_selected(sources, configuration, Some(kernel))
+    check_selected(sources, configuration, Some(kernel), &BTreeMap::new())
 }
 
 fn check_selected(
     sources: &FrozenSources,
     configuration: &Files,
     selected: Option<&Kernel>,
+    manifest_paths: &BTreeMap<String, String>,
 ) -> Result<CheckedSources, Diagnostic> {
     snapshot::validate_source_configuration(sources, configuration)?;
     let configuration_id = configuration_id(configuration);
     if sources.count() == 0 {
         if !configuration.is_empty() {
             let stage = sources.stage_with_configuration(configuration)?;
-            Project::load_with_policy(stage.root(), SourcePolicy::default())
-                .map_err(|diagnostic| compiler_diagnostic(diagnostic, stage.root()))?;
+            Project::load_with_policy(stage.root(), SourcePolicy::default()).map_err(
+                |diagnostic| compiler_diagnostic(diagnostic, stage.root(), manifest_paths),
+            )?;
         }
         return Ok(CheckedSources {
             project: None,
@@ -166,7 +178,7 @@ fn check_selected(
     // Capture one project and its edition before native selection.
     // Checking and metadata use these retained source and manifest bytes.
     let project = Project::load_with_policy(stage.root(), SourcePolicy::default())
-        .map_err(|diagnostic| compiler_diagnostic(diagnostic, stage.root()))?;
+        .map_err(|diagnostic| compiler_diagnostic(diagnostic, stage.root(), manifest_paths))?;
     let owned;
     let kernel = if let Some(kernel) = selected {
         kernel
@@ -182,7 +194,7 @@ fn check_selected(
     };
     let report = project
         .check_report_with_kernel(kernel)
-        .map_err(|diagnostic| compiler_diagnostic(diagnostic, stage.root()))?;
+        .map_err(|diagnostic| compiler_diagnostic(diagnostic, stage.root(), manifest_paths))?;
     let mut modules = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for module in project
@@ -289,13 +301,16 @@ fn kind_name(kind: FnKind) -> &'static str {
 fn compiler_diagnostic(
     source: qleisli::frontend::diagnostic::Diagnostic,
     root: &Path,
+    manifest_paths: &BTreeMap<String, String>,
 ) -> Diagnostic {
     let Some(stage) = root.to_str() else {
         return Diagnostic::error("input", "tool", "The source snapshot path is not UTF-8.");
     };
+    let mut manifest_path = None;
     let primary = source.primary.and_then(|location| {
         let path = if let Ok(relative) = location.path.strip_prefix(root) {
             if crate::support::manifest::is_manifest(relative) {
+                manifest_path = manifest_paths.get(&portable_relative(relative).ok()?);
                 return None;
             }
             portable_relative(relative).ok()?
@@ -312,6 +327,14 @@ fn compiler_diagnostic(
             column: location.column,
         }))
     });
+    let mut message = redact_stage_path(&source.message, stage);
+    if let Some(path) = manifest_path {
+        let name = Path::new(path).file_name().and_then(|name| name.to_str());
+        if let Some(name) = name {
+            message = message.replacen(crate::support::manifest::CANONICAL, name, 1);
+        }
+        message = format!("{path}: {message}");
+    }
     Diagnostic {
         id: source.code.into(),
         category: "compiler".into(),
@@ -319,7 +342,7 @@ fn compiler_diagnostic(
         primary,
         // Some load diagnostics carry their filesystem path in prose. Remove
         // the private snapshot prefix without altering coordinates or categories.
-        message: redact_stage_path(&source.message, stage),
+        message,
         suggestion: None,
     }
 }

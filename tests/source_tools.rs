@@ -47,6 +47,60 @@ fn result(report: &Report) -> &Value {
     report.envelope.result.as_ref().unwrap()
 }
 
+#[test]
+fn formatter_config_option_requires_a_value_at_both_entry_points() {
+    use std::process::Command;
+
+    let root = qrate();
+    for (tool, args) in [
+        (
+            env!("CARGO_BIN_EXE_qlifmt"),
+            &["--config-option", "--check", "src/module.qli"][..],
+        ),
+        (
+            env!("CARGO_BIN_EXE_qlirgo"),
+            &["fmt", "--config-option", "--check"][..],
+        ),
+    ] {
+        let output = Command::new(tool)
+            .current_dir(root.path())
+            .args(args)
+            .arg("--format=json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            response["diagnostics"][0]["id"], "invalid_arguments",
+            "{response}"
+        );
+        assert!(
+            response["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--config-option")
+        );
+    }
+    for (tool, base) in [
+        (env!("CARGO_BIN_EXE_qlifmt"), &["src/module.qli"][..]),
+        (env!("CARGO_BIN_EXE_qlirgo"), &["fmt"][..]),
+    ] {
+        for args in [
+            &["--config-option=tab_spaces=4"][..],
+            &["--config-option", "tab_spaces=4"][..],
+        ] {
+            let output = Command::new(tool)
+                .current_dir(root.path())
+                .args(base)
+                .args(args)
+                .arg("--format=json")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn formatting_many_sources_works_with_a_low_descriptor_limit() {

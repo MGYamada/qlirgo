@@ -84,6 +84,10 @@ outside the site. If the bytes changed, generate a fresh site and report. Use
 an empty output location or reuse an identical prepared artifact. Review any
 source listings or private declarations you enabled before sharing the site.
 
+The Pages upload needs read access to files and search access to directories
+in the prepared artifact. Publish it with a umask such as `022` so the files
+and directories are accessible to the upload process.
+
 In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
 Save the following as `.github/workflows/project-docs.yml` in the project
 repository. Run **Publish project docs** on the default branch when you want

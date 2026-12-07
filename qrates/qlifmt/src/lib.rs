@@ -132,7 +132,10 @@ fn option_value<'a>(
     remaining: &mut std::slice::Iter<'a, OsString>,
 ) -> Option<&'a str> {
     if argument == option {
-        remaining.next().and_then(|value| value.to_str())
+        remaining
+            .next()
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.starts_with('-'))
     } else {
         argument.strip_prefix(option)?.strip_prefix('=')
     }

@@ -17,7 +17,7 @@ RUSTDOCFLAGS='-D warnings' cargo doc --frozen --no-deps
 Each standalone library assembles its own engine from `qrates/<tool>/` and the
 shared Rust modules in `tool-support/`. Its lockfile contains one local package
 and the registry dependencies it uses. The other two tools can be absent during
-extraction, compilation, testing and execution. Qlinties owns the ordinary
+extraction, compilation, testing and execution. qlilint owns the ordinary
 checker adapter. Qlifmt and qlidoc use Qleisli syntax parsing. The public bundle
 embeds the same neutral modules once and wires each canonical entry point.
 

@@ -4,7 +4,7 @@ The comparison target for qlirgo 0.2.1 through 0.2.3 is Clippy 0.1.100 from Rust
 
 ## Lint inventory and status
 
-The [pinned inventory](qlinties-clippy-baseline.json) contains all 832 active Clippy lint IDs, their default levels, the ten groups reported by the driver, 98 configuration keys, and the upstream rename and removal lists. The capture compares the actual driver's `-W help` output with the complete lint registration table in the pinned Rust source. It records source and executable SHA-256 values and the raw help outputs for review. See the [Rust release](https://github.com/rust-lang/rust/releases/tag/1.100.1) and the [pinned Clippy registration table](https://raw.githubusercontent.com/rust-lang/rust/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/src/tools/clippy/clippy_lints/src/declared_lints.rs).
+The [pinned inventory](qlilint-clippy-baseline.json) contains all 832 active Clippy lint IDs, their default levels, the ten groups reported by the driver, 98 configuration keys, and the upstream rename and removal lists. The capture compares the actual driver's `-W help` output with the complete lint registration table in the pinned Rust source. It records source and executable SHA-256 values and the raw help outputs for review. See the [Rust release](https://github.com/rust-lang/rust/releases/tag/1.100.1) and the [pinned Clippy registration table](https://raw.githubusercontent.com/rust-lang/rust/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/src/tools/clippy/clippy_lints/src/declared_lints.rs).
 
 The candidate emits a machine-readable assessment with one row per pinned ID.
 Each row carries the Clippy level and groups, status, reason, local rule when

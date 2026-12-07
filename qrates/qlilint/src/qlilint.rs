@@ -391,11 +391,28 @@ fn lint_project(
             }
         }
         let imports = &module.ast.uses;
-        let singleton_leaves: BTreeSet<_> = imports
-            .chunk_by(|a, b| a.span == b.span)
-            .filter(|statement| statement.len() > 1 && !statement[0].public)
-            .flat_map(|statement| nested_singleton_leaves(&module.source, statement))
-            .collect();
+        let mut unused_statements = BTreeSet::new();
+        let mut unused_nested = BTreeSet::new();
+        for statement in imports.chunk_by(|a, b| a.span == b.span) {
+            if statement.len() == 1 || statement[0].public {
+                continue;
+            }
+            let removable: BTreeSet<_> = statement
+                .iter()
+                .filter_map(|leaf| leaf.path.last())
+                .filter(|name| {
+                    !visitor.names.contains(&name.text)
+                        && !reported_qualified_imports.contains(name.text.as_str())
+                        && level(&UNUSED_IMPORT, name.span).severity().is_some()
+                })
+                .map(|name| name.span.start)
+                .collect();
+            if removable.len() == statement.len() {
+                unused_statements.insert(statement[0].span.start);
+            } else if !removable.is_empty() {
+                unused_nested.extend(empty_nested_imports(&module.source, statement, &removable));
+            }
+        }
         for (index, import) in imports.iter().enumerate() {
             // A public reexport may be used externally even without a local call.
             if import.public {
@@ -429,9 +446,11 @@ fn lint_project(
                 };
                 let suggestion = if has_reported_call {
                     Some("Keep this import and use its short name in the reported qualified calls.")
-                } else if singleton_leaves.contains(&name.span.start) {
+                } else if unused_statements.contains(&import.span.start) {
+                    Some("Remove the entire use statement for this unused group.")
+                } else if unused_nested.contains(&name.span.start) {
                     Some(
-                        "Remove this member together with any enclosing groups it leaves empty and the separating comma, if present.",
+                        "Remove the unused nested import group, including any enclosing groups it leaves empty and the separating comma, if present.",
                     )
                 } else if shared_group {
                     Some("Remove only this member from the grouped import.")
@@ -482,8 +501,12 @@ fn lint_project(
     Ok(diagnostics)
 }
 
-/// Count the written children of each group before the flattened AST loses their nesting.
-fn nested_singleton_leaves(source: &str, statement: &[UseDecl]) -> Vec<usize> {
+/// Locate written groups whose leaves would all be removed by this lint run.
+fn empty_nested_imports(
+    source: &str,
+    statement: &[UseDecl],
+    removable: &BTreeSet<usize>,
+) -> Vec<usize> {
     let span = statement[0].span;
     let Ok(tokens) = lex(&source[span.start..span.end]) else {
         return Vec::new();
@@ -493,25 +516,29 @@ fn nested_singleton_leaves(source: &str, statement: &[UseDecl]) -> Vec<usize> {
         .filter_map(|leaf| leaf.path.last().map(|name| name.span.start))
         .peekable();
     let mut open_groups: Vec<usize> = Vec::new();
-    let mut child_counts: Vec<usize> = Vec::new();
+    let mut kept_leaves = Vec::new();
     let mut leaf_parents = Vec::new();
     for token in tokens {
         let position = span.start + token.span.start;
         match token.kind {
             TokenKind::LBrace => {
-                if let Some(&parent) = open_groups.last() {
-                    child_counts[parent] += 1;
-                }
-                open_groups.push(child_counts.len());
-                child_counts.push(0);
+                open_groups.push(kept_leaves.len());
+                kept_leaves.push(false);
             }
             TokenKind::RBrace => {
-                open_groups.pop();
+                if let Some(group) = open_groups.pop() {
+                    if let Some(&parent) = open_groups.last() {
+                        kept_leaves[parent] |= kept_leaves[group];
+                    }
+                }
             }
             _ if names.next_if_eq(&position).is_some() => {
                 if let Some(&parent) = open_groups.last() {
-                    child_counts[parent] += 1;
-                    leaf_parents.push((position, parent));
+                    if removable.contains(&position) {
+                        leaf_parents.push((position, parent));
+                    } else {
+                        kept_leaves[parent] = true;
+                    }
                 }
             }
             _ => {}
@@ -519,7 +546,7 @@ fn nested_singleton_leaves(source: &str, statement: &[UseDecl]) -> Vec<usize> {
     }
     leaf_parents
         .into_iter()
-        .filter_map(|(position, group)| (child_counts[group] == 1).then_some(position))
+        .filter_map(|(position, group)| (!kept_leaves[group]).then_some(position))
         .collect()
 }
 

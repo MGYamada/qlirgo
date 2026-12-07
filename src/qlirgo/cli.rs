@@ -124,7 +124,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             options.config = Some(path_argument("--config", arg, &mut remaining).map_err(usage)?);
         } else if arg == "--config-option" || arg.starts_with("--config-option=") {
             let value = if arg == "--config-option" {
-                remaining.next().and_then(|value| value.to_str())
+                remaining
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .filter(|value| !value.starts_with('-'))
             } else {
                 arg.strip_prefix("--config-option=")
             };

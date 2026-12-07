@@ -13,9 +13,9 @@ use crate::support::report::Diagnostic;
 pub type Files = BTreeMap<String, Vec<u8>>;
 pub const FILE_BYTES: u64 = 1 << 20;
 pub const TOTAL_BYTES: usize = 16 << 20;
-const SCANNED_ENTRY_COUNT: usize = 4096;
+pub(crate) const SCANNED_ENTRY_COUNT: usize = 4096;
 const CAPTURED_FILE_COUNT: usize = 4096;
-const DIRECTORY_DEPTH: usize = 64;
+pub(crate) const DIRECTORY_DEPTH: usize = 64;
 
 fn input_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("input", "qlirgo", message)
@@ -729,9 +729,8 @@ mod anchored {
                 let path = relative.join(name);
                 portable_relative(&path)?;
                 let expected = self.stat(name)?;
-                if entry.ino() != expected.st_ino {
-                    return Err(input_error("Input entry changed during enumeration."));
-                }
+                // A directory entry can identify the covered directory at a
+                // mount point. Compare descriptor-relative stat identities.
                 if inventory.insert(name.to_owned(), expected).is_some() {
                     return Err(input_error("Repeated input entry during enumeration."));
                 }
@@ -870,6 +869,16 @@ mod anchored {
         use super::*;
         use std::fs;
         use std::os::unix::fs::symlink;
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn macos_root_inventory_accepts_firmlinked_directories() {
+            let root = InputDirectory::open(Path::new("/")).unwrap();
+            let entries = root
+                .inventory(Path::new(""), SCANNED_ENTRY_COUNT, &mut |_| {})
+                .unwrap();
+            assert!(entries.contains_key(OsStr::new("Users")));
+        }
 
         #[test]
         fn qrate_budget_rejects_an_overflowing_entry_before_opening_it() {

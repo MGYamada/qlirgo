@@ -15,7 +15,7 @@ RUST_RELEASE = "1.100.1"
 RUST_COMMIT = "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf"
 CLIPPY_VERSION = "0.1.100"
 SOURCE_FILES = ("declared_lints.rs", "deprecated_lints.rs", "conf.rs")
-BASELINE = Path(__file__).resolve().parents[1] / "docs/qlinties-clippy-baseline.json"
+BASELINE = Path(__file__).resolve().parents[1] / "docs/qlilint-clippy-baseline.json"
 
 
 def text_output(binary, *arguments):

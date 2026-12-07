@@ -4,6 +4,13 @@
 
 - Add opt-in advisories for Bit selection expressed as guarded conjunctions
   and nested applications of the same standard X or Z gate.
+- Limit managed doctests to their source dependencies, preserve native
+  checking of static adjoints, and explain exact-zero and probability comparisons.
+- Apply deployment limits before publishing HTML documentation. Publish new
+  artifact directories with umask-derived permissions and keep existing
+  source paths named `deploy` usable.
+- Improve manifest diagnostics, sibling tool discovery through symlinks,
+  formatter option errors, and grouped unused-import suggestions.
 
 ## qlirgo 0.3.1 — 2026-12-07
 
