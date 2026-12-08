@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use qleisli::interchange::native::Kernel;
 use serde_json::{Value, json};
 
 use crate::qlidoc_engine::{HtmlInputs, OutputFormat, ReferenceInputs};
@@ -25,12 +26,26 @@ fn qrate_operation(
     operation: QrateOperation,
     manifest: Option<&Path>,
 ) -> Result<Report, Diagnostic> {
-    qrate_operation_with_verifier(operation, manifest, ToolIdentity::verify)
+    qrate_operation_with_verifier(operation, manifest, None, ToolIdentity::verify)
+}
+
+#[cfg(unix)]
+pub(super) fn check_with_kernel(
+    manifest: Option<&Path>,
+    kernel: &Kernel,
+) -> Result<Report, Diagnostic> {
+    qrate_operation_with_verifier(
+        QrateOperation::Check,
+        manifest,
+        Some(kernel),
+        ToolIdentity::verify,
+    )
 }
 
 fn qrate_operation_with_verifier(
     operation: QrateOperation,
     manifest: Option<&Path>,
+    kernel: Option<&Kernel>,
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
     let qrate = manifest::capture(manifest)?;
@@ -57,7 +72,7 @@ fn qrate_operation_with_verifier(
     let effective_std = EffectiveStd::capture(&tool)?;
     let configuration = qrate.source_configuration();
     let configuration_id = crate::adapter::configuration_id(&configuration);
-    let subject = match qrate.check(&effective_std, &configuration) {
+    let subject = match qrate.check(&effective_std, &configuration, kernel) {
         Ok(subject) => subject,
         Err(diagnostic) if diagnostic.category != "compiler" || qrate.sources().count() == 0 => {
             return Err(diagnostic);
@@ -278,15 +293,16 @@ mod tests {
                     fs::write(root.path().join("src/module.qli"), source).unwrap();
                 }
                 let mut rejected_identity = None;
-                let rejected = qrate_operation_with_verifier(operation, Some(&manifest), |host| {
-                    rejected_identity = Some(host.to_value());
-                    assert!(!root.path().join("target").exists());
-                    Err(Diagnostic::error(
-                        "tool_identity",
-                        "tool",
-                        "Injected host identity rejection.",
-                    ))
-                });
+                let rejected =
+                    qrate_operation_with_verifier(operation, Some(&manifest), None, |host| {
+                        rejected_identity = Some(host.to_value());
+                        assert!(!root.path().join("target").exists());
+                        Err(Diagnostic::error(
+                            "tool_identity",
+                            "tool",
+                            "Injected host identity rejection.",
+                        ))
+                    });
                 let diagnostic = match rejected {
                     Err(diagnostic) => diagnostic,
                     Ok(report) => {
@@ -302,12 +318,13 @@ mod tests {
                 assert!(!root.path().join("target").exists());
 
                 let mut accepted_identity = None;
-                let accepted = qrate_operation_with_verifier(operation, Some(&manifest), |host| {
-                    host.verify()?;
-                    accepted_identity = Some(host.to_value());
-                    Ok(())
-                })
-                .unwrap();
+                let accepted =
+                    qrate_operation_with_verifier(operation, Some(&manifest), None, |host| {
+                        host.verify()?;
+                        accepted_identity = Some(host.to_value());
+                        Ok(())
+                    })
+                    .unwrap();
                 assert_eq!(accepted.exit_code, 0);
                 let result = accepted.envelope.result.unwrap();
                 let identity = accepted_identity.unwrap();

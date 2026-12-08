@@ -1,5 +1,6 @@
 //! Immutable subjects and their bound checking/reporting context.
 
+use qleisli::interchange::native::Kernel;
 use serde_json::{Value, json};
 
 use crate::adapter::{self, CheckedSources};
@@ -124,6 +125,7 @@ impl CapturedQrate {
         &self,
         effective_std: &EffectiveStd,
         configuration: &Files,
+        kernel: Option<&Kernel>,
     ) -> Result<CheckedQrate<'_>, Diagnostic> {
         if configuration != &self.source_configuration() {
             return Err(Diagnostic::error(
@@ -132,13 +134,16 @@ impl CapturedQrate {
                 "Source configuration differs from the captured qrate inputs.",
             ));
         }
+        let paths = self.configuration_paths(configuration);
+        let checked = match kernel {
+            Some(kernel) => {
+                adapter::check_qrate_with_kernel(self.sources(), configuration, &paths, kernel)?
+            }
+            None => adapter::check_qrate(self.sources(), configuration, &paths)?,
+        };
         Ok(CheckedQrate {
             qrate: self,
-            checked: adapter::check_qrate(
-                self.sources(),
-                configuration,
-                &self.configuration_paths(configuration),
-            )?,
+            checked,
             effective_std: effective_std.clone(),
         })
     }
@@ -177,7 +182,10 @@ mod tests {
             .get_mut("Qlirgo.toml")
             .unwrap()
             .extend_from_slice(b"# different captured bytes\n");
-        let diagnostic = qrate.check(&environment, &configuration).err().unwrap();
+        let diagnostic = qrate
+            .check(&environment, &configuration, None)
+            .err()
+            .unwrap();
         assert_eq!(diagnostic.id, "snapshot_mismatch");
         assert_eq!(qrate.sources().count(), 0);
     }

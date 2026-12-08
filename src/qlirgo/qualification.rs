@@ -2,6 +2,7 @@
 //! authenticated the expected snapshot and revocation digests for one route.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs::{File, Metadata, symlink_metadata};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -10,12 +11,15 @@ use qleisli::edition::Edition;
 use qleisli::interchange::native::Kernel;
 use rustix::fs::{Mode, OFlags, open};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::executable::{digest_file, same_file_state};
-use crate::report::{Diagnostic, ToolIdentity};
+use crate::report::{Diagnostic, Report, ToolIdentity};
+use crate::tools;
 
-use super::{doctor, environment::EffectiveStd, manifest};
+use super::request::{QrateOperation, Request};
+use super::{FORMAT, doctor, environment::EffectiveStd, manifest, operations, run_request};
 
 mod compatibility;
 pub use compatibility::RinfProfile;
@@ -203,50 +207,10 @@ pub fn check_installed_pair(
     installed: Installed<'_>,
     subject: Subject<'_>,
 ) -> Result<Observation, Diagnostic> {
-    let VerifiedRecords {
-        snapshot,
-        revocations_as_of,
-        declared_rinfty_write_profile,
-    } = verify_records(acquisition, records)?;
-    if running_companion_target() != Some(acquisition.companion_target) {
-        return Err(failure(
-            "qualified companion target differs from the running qlirgo target",
-        ));
-    }
-    if std::env::vars_os().any(|(name, _)| {
-        let bytes = name.as_encoded_bytes();
-        bytes.starts_with(b"LD_") || bytes.starts_with(b"DYLD_")
-    }) {
-        return Err(failure("native loader overrides are present"));
-    }
-    let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
-    let tool = orchestrator.to_value();
-    if tool["executable_sha256"].as_str() != Some(&snapshot.executables.qlirgo.sha256) {
-        return Err(failure("running qlirgo differs from the qualified image"));
-    }
-    let std = EffectiveStd::capture(&tool)?;
-    if std.value()["std"]["content_id"].as_str() != Some(&snapshot.std_content_id) {
-        return Err(failure(
-            "linked standard library differs from the qualified standard library",
-        ));
-    }
-
-    let (bound_checker, files) = verify_installed(&snapshot, installed)?;
-    let checker = &bound_checker.path;
-    let checker_text = checker
-        .to_str()
-        .ok_or_else(|| failure("qualified checker path is not UTF-8"))?;
-    let kernel = Kernel::new(checker, Edition::E2026);
-    for file in [&bound_checker].into_iter().chain(&files) {
-        file.verify()?;
-    }
+    let pair = BoundPair::capture(acquisition, records, installed)?;
+    let kernel = pair.kernel();
     let (checked, qrate_input_id) = match subject {
-        Subject::DoctorProbe => (
-            doctor::probe_native(|sources, configuration| {
-                crate::adapter::check_with_kernel(sources, configuration, &kernel)
-            })?,
-            None,
-        ),
+        Subject::DoctorProbe => (probe(&kernel)?, None),
         Subject::Qrate(path) => {
             let qrate = manifest::capture(Some(path))?;
             let configuration = qrate.source_configuration();
@@ -260,40 +224,225 @@ pub fn check_installed_pair(
             (checked, Some(qrate.input_id().to_owned()))
         }
     };
-    let native = checked
-        .native_summary()
-        .ok_or_else(|| failure("subject has no native decision report"))?;
-    let paths = native["checker_paths"].as_array();
-    let requests = native["requests_checked"].as_u64().unwrap_or_default();
-    if checked.source_count() == 0
-        || requests == 0
-        || native["complete"].as_bool() != Some(true)
-        || !paths.is_some_and(|paths| paths.len() == 1 && paths[0].as_str() == Some(checker_text))
-    {
-        return Err(failure(
-            "subject was not checked with the qualified checker",
-        ));
-    }
-    for file in [&bound_checker].into_iter().chain(&files) {
-        file.verify()?;
-    }
-    orchestrator.verify()?;
+    let requests = pair.native_requests(checked.native_summary())?;
+    pair.verify()?;
     Ok(Observation {
         route: acquisition.route,
-        upstream_target: snapshot.target,
-        companion_target: snapshot.companion_target,
+        upstream_target: pair.records.snapshot.target,
+        companion_target: pair.records.snapshot.companion_target,
         snapshot_sha256: acquisition.snapshot_sha256.into(),
         revocations_sha256: acquisition.revocations_sha256.into(),
-        compatibility_sha256: snapshot.compatibility_id,
-        declared_rinfty_write_profile,
-        revocations_as_of,
+        compatibility_sha256: pair.records.snapshot.compatibility_id,
+        declared_rinfty_write_profile: pair.records.declared_rinfty_write_profile,
+        revocations_as_of: pair.records.revocations_as_of,
         verification_time: acquisition.verification_time,
-        checker_path: checker.clone(),
-        checker_sha256: snapshot.executables.kernel.sha256,
+        checker_path: pair.checker.path,
+        checker_sha256: pair.checker.sha256,
         native_requests: requests,
         source_count: checked.source_count(),
         qrate_input_id,
     })
+}
+
+/// Execute `doctor` or `check` with the installed pair selected by an
+/// independent acquisition verifier. The caller supplies the authenticated
+/// pins and time, and selects the installation directories outside the qrate.
+pub fn run_qualified(
+    args: &[OsString],
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    installed: Installed<'_>,
+) -> Report {
+    run_request(args, |request| {
+        let capture = || BoundPair::capture(acquisition, records, installed);
+        let result = match request {
+            Request::Doctor => capture().and_then(|pair| pair.doctor(acquisition)),
+            Request::Qrate {
+                operation: QrateOperation::Check,
+                manifest,
+            } => capture().and_then(|pair| pair.check(manifest.as_deref(), acquisition)),
+            _ => Err(failure("qualified execution supports doctor and check")),
+        };
+        result.map_err(|mut diagnostic| {
+            if diagnostic.id == "pair_qualification" {
+                diagnostic.suggestion = Some(match acquisition.route {
+                    Route::Candidate => {
+                        "Reacquire the pinned candidate tools and their qualification records."
+                    }
+                    Route::CratesIo => {
+                        "Reinstall Qleisli from its matching release package and the exact qlirgo release from crates.io, then reacquire the registry qualification records."
+                    }
+                    Route::Prebuilt => {
+                        "Reinstall the matching Qleisli package and verified prebuilt qlirgo bundle, then reacquire the bundle qualification records."
+                    }
+                }.into());
+            }
+            diagnostic
+        })
+    })
+}
+
+fn probe(kernel: &Kernel) -> Result<crate::adapter::CheckedSources, Diagnostic> {
+    doctor::probe_native(|sources, configuration| {
+        crate::adapter::check_with_kernel(sources, configuration, kernel)
+    })
+}
+
+struct BoundPair {
+    records: VerifiedRecords,
+    orchestrator: ToolIdentity,
+    checker: CheckedFile,
+    files: Vec<CheckedFile>,
+}
+
+impl BoundPair {
+    fn capture(
+        acquisition: &Acquisition<'_>,
+        records: PairRecords<'_>,
+        installed: Installed<'_>,
+    ) -> Result<Self, Diagnostic> {
+        let records = verify_records(acquisition, records)?;
+        if running_companion_target() != Some(acquisition.companion_target) {
+            return Err(failure(
+                "qualified companion target differs from the running qlirgo target",
+            ));
+        }
+        if std::env::vars_os().any(|(name, _)| {
+            let bytes = name.as_encoded_bytes();
+            bytes.starts_with(b"LD_") || bytes.starts_with(b"DYLD_")
+        }) {
+            return Err(failure("native loader overrides are present"));
+        }
+        let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+        let tool = orchestrator.to_value();
+        if tool["executable_sha256"].as_str() != Some(&records.snapshot.executables.qlirgo.sha256) {
+            return Err(failure("running qlirgo differs from the qualified image"));
+        }
+        let std = EffectiveStd::capture(&tool)?;
+        if std.value()["std"]["content_id"].as_str() != Some(&records.snapshot.std_content_id) {
+            return Err(failure(
+                "linked standard library differs from the qualified standard library",
+            ));
+        }
+        let (checker, files) = verify_installed(&records.snapshot, installed)?;
+        let pair = Self {
+            records,
+            orchestrator,
+            checker,
+            files,
+        };
+        pair.verify()?;
+        Ok(pair)
+    }
+
+    fn kernel(&self) -> Kernel {
+        Kernel::new(&self.checker.path, Edition::E2026)
+    }
+
+    fn verify(&self) -> Result<(), Diagnostic> {
+        for file in [&self.checker].into_iter().chain(&self.files) {
+            file.verify()?;
+        }
+        self.orchestrator.verify()
+    }
+
+    fn native_requests(&self, native: Option<&Value>) -> Result<u64, Diagnostic> {
+        let checked = native.ok_or_else(|| failure("subject has no native decision report"))?;
+        let checker = self
+            .checker
+            .path
+            .to_str()
+            .ok_or_else(|| failure("qualified checker path is not UTF-8"))?;
+        let requests = checked["requests_checked"].as_u64().unwrap_or_default();
+        if requests == 0
+            || checked["complete"].as_bool() != Some(true)
+            || checked["checker_paths"] != json!([checker])
+        {
+            return Err(failure(
+                "subject was not checked with the qualified checker",
+            ));
+        }
+        Ok(requests)
+    }
+
+    fn doctor(&self, acquisition: &Acquisition<'_>) -> Result<Report, Diagnostic> {
+        let mut checks = Vec::new();
+        for name in ["qlilint", "qlifmt", "qlidoc"] {
+            let file = self
+                .files
+                .iter()
+                .find(|file| file.path.file_name() == Some(name.as_ref()))
+                .ok_or_else(|| failure(format!("qualified installation did not bind {name}")))?;
+            let tool = tools::inspect_qualified_version(
+                name,
+                &file.path,
+                &file.sha256,
+                &self.orchestrator,
+            )
+            .map_err(|error| failure(format!("{}: {}", file.path.display(), error.message)))?;
+            checks.push(json!({"name": name, "status": "ready", "tool": tool}));
+        }
+        self.verify()?;
+        let checked = probe(&self.kernel())?;
+        let requests = self.native_requests(checked.native_summary())?;
+        self.verify()?;
+        checks.push(json!({"name": "native_checker", "status": "ready", "tool": null}));
+        Ok(Report::ok(
+            FORMAT,
+            "doctor",
+            json!({
+                "tool": self.orchestrator.to_value(), "checks": checks,
+                "qualification": self.report(acquisition, Some(requests)),
+            }),
+        ))
+    }
+
+    fn check(
+        &self,
+        manifest: Option<&Path>,
+        acquisition: &Acquisition<'_>,
+    ) -> Result<Report, Diagnostic> {
+        let mut report = operations::check_with_kernel(manifest, &self.kernel())?;
+        if report.exit_code == 0 {
+            let result = report
+                .envelope
+                .result
+                .as_mut()
+                .ok_or_else(|| failure("qualified check returned no result"))?;
+            let requests = if result["source_count"].as_u64() == Some(0)
+                && result["native_decisions"].is_null()
+            {
+                None
+            } else {
+                Some(self.native_requests(result.get("native_decisions"))?)
+            };
+            result["qualification"] = self.report(acquisition, requests);
+        }
+        self.verify()?;
+        Ok(report)
+    }
+
+    fn report(&self, acquisition: &Acquisition<'_>, requests: Option<u64>) -> Value {
+        let components = [&self.checker]
+            .into_iter()
+            .chain(&self.files)
+            .map(|file| {
+                json!({
+                    "path": file.path, "sha256": file.sha256,
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({
+            "route": acquisition.route, "upstream_target": acquisition.target,
+            "companion_target": acquisition.companion_target,
+            "snapshot_sha256": acquisition.snapshot_sha256, "revocations_sha256": acquisition.revocations_sha256,
+            "compatibility_sha256": self.records.snapshot.compatibility_id,
+            "declared_rinfty_write_profile": self.records.declared_rinfty_write_profile,
+            "revocations_as_of": self.records.revocations_as_of, "verification_time": acquisition.verification_time,
+            "checker_path": self.checker.path, "checker_sha256": self.checker.sha256,
+            "native_requests": requests, "components": components,
+        })
+    }
 }
 
 fn running_companion_target() -> Option<&'static str> {
@@ -467,6 +616,7 @@ fn valid_window(issued: u64, expires: u64, acquisition: &Acquisition<'_>) -> boo
 struct CheckedFile {
     path: PathBuf,
     state: Metadata,
+    sha256: String,
 }
 
 impl CheckedFile {
@@ -504,7 +654,11 @@ impl CheckedFile {
         if digest_file(file).map_err(|diagnostic| report(&diagnostic.message))? != expected.sha256 {
             return Err(report("file SHA-256 differs from the qualification"));
         }
-        let checked = Self { path, state };
+        let checked = Self {
+            path,
+            state,
+            sha256: expected.sha256.clone(),
+        };
         checked.verify()?;
         Ok(checked)
     }

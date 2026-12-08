@@ -99,7 +99,32 @@ pub(crate) fn inspect_version(
     orchestrator: &ToolIdentity,
 ) -> Result<Value, Diagnostic> {
     let path = selection::find_tool(name, None)?;
-    let tool = SelectedExecutable::capture(&path)?;
+    inspect_version_at(name, &path, None, orchestrator)
+}
+
+#[cfg(unix)]
+pub(crate) fn inspect_qualified_version(
+    name: &str,
+    path: &Path,
+    sha256: &str,
+    orchestrator: &ToolIdentity,
+) -> Result<Value, Diagnostic> {
+    inspect_version_at(name, path, Some(sha256), orchestrator)
+}
+
+fn inspect_version_at(
+    name: &str,
+    path: &Path,
+    sha256: Option<&str>,
+    orchestrator: &ToolIdentity,
+) -> Result<Value, Diagnostic> {
+    let tool = SelectedExecutable::capture(path)?;
+    if sha256.is_some_and(|expected| tool.digest() != expected) {
+        return Err(crate::executable::identity_error(format!(
+            "{} differs from the qualified executable",
+            path.display()
+        )));
+    }
     let mut command = tool.command()?;
     command.args(["--version", "--format=json"]);
     let output = process::bounded_output(&mut command, 16 * 1024)?;

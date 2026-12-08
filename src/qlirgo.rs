@@ -27,8 +27,15 @@ fn error(id: &str, category: &str, message: impl Into<String>) -> Diagnostic {
 
 /// Run a qlirgo command using arguments without the executable name.
 pub fn run(args: &[OsString]) -> Report {
+    run_request(args, operations::execute)
+}
+
+fn run_request(
+    args: &[OsString],
+    execute: impl FnOnce(&request::Request) -> Result<Report, Diagnostic>,
+) -> Report {
     let mut report = match cli::parse(args) {
-        Ok(request) => operations::execute(&request)
+        Ok(request) => execute(&request)
             .unwrap_or_else(|diagnostic| Report::fail(FORMAT, request.name(), diagnostic, 1)),
         Err(diagnostic) => Report::fail(FORMAT, "usage", diagnostic, 2),
     };
