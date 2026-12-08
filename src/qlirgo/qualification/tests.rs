@@ -5,6 +5,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 const ABI: &str = "test-baseline";
 const CHILD_ROOT: &str = "QLIRGO_QUALIFICATION_PROBE_TEST_ROOT";
+const PAIRED_PREFIX: &str = "QLIRGO_QUALIFICATION_TEST_PAIRED_PREFIX";
+const WRONG_CHECKER: &str = "QLIRGO_QUALIFICATION_TEST_WRONG_CHECKER";
 
 fn targets(route: Route) -> (&'static str, &'static str) {
     match running_companion_target() {
@@ -77,6 +79,34 @@ fn acquisition<'a>(route: Route, snapshot: &'a str, revocations: &'a str) -> Acq
         acquired_at: 110,
         verification_time: 111,
         max_offline_seconds: 60,
+    }
+}
+
+#[test]
+fn qualified_commands_report_repair_for_the_selected_route() {
+    for (route, repair) in [
+        (Route::Candidate, "pinned candidate"),
+        (Route::CratesIo, "from crates.io"),
+        (Route::Prebuilt, "verified prebuilt qlirgo bundle"),
+    ] {
+        let (snapshot, revocations) = records(route);
+        let fixture = FixtureRecords::new(&snapshot, &revocations);
+        let mut retained = fixture.records();
+        retained.snapshot = b"";
+        for operation in ["doctor", "check"] {
+            let report = run_qualified(
+                &[OsString::from(operation)],
+                &fixture.acquisition(route),
+                retained,
+                layout(Path::new("/absent")),
+            );
+            assert_eq!(report.exit_code, 1);
+            assert!(report.envelope.result.is_none());
+            let diagnostic = &report.envelope.diagnostics[0];
+            assert_eq!(diagnostic.id, "pair_qualification");
+            assert!(diagnostic.message.contains("qualification record"));
+            assert!(diagnostic.suggestion.as_deref().unwrap().contains(repair));
+        }
     }
 }
 
@@ -454,7 +484,7 @@ fn file_id(path: &Path) -> Value {
 }
 
 #[test]
-#[ignore = "native candidate rehearsal requires the built companions and QLEISLI_KERNEL"]
+#[ignore = "native candidate rehearsal requires built companions and a Qleisli installation or checker"]
 fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
     rehearse_qualified_pair(
         Route::Candidate,
@@ -463,7 +493,7 @@ fn doctor_and_nonempty_qrate_use_the_qualified_checker() {
 }
 
 #[test]
-#[ignore = "native prebuilt rehearsal requires the built companions, QLEISLI_KERNEL and a distribution target"]
+#[ignore = "native prebuilt rehearsal requires built companions, a Qleisli installation or checker, and a distribution target"]
 fn doctor_and_nonempty_qrate_use_the_prebuilt_pair() {
     rehearse_qualified_pair(
         Route::Prebuilt,
@@ -475,6 +505,7 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
     if let Some(root) = std::env::var_os(CHILD_ROOT) {
         let root = PathBuf::from(root);
         let (mut snapshot, revocations) = records(route);
+        snapshot["executables"]["qleisli"] = file_id(&root.join("bin/qleisli"));
         snapshot["executables"]["kernel"] = file_id(&root.join("bin/qleisli-kernel"));
         for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
             snapshot["executables"][name] = file_id(&root.join(name));
@@ -581,6 +612,11 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
         let selected = root.join("bin/qleisli-kernel");
         let fallback = root.join("qleisli-kernel");
         fs::rename(&selected, &fallback).unwrap();
+        let repair = match route {
+            Route::Candidate => "pinned candidate",
+            Route::CratesIo => "from crates.io",
+            Route::Prebuilt => "verified prebuilt qlirgo bundle",
+        };
         let assert_refused = |expected| {
             for command in [&doctor[..], &check[..]] {
                 let refused = run_qualified(command, &anchor, fixture.records(), layout(&root));
@@ -593,12 +629,17 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
                     "{}",
                     diagnostic.message
                 );
-                assert!(diagnostic.suggestion.is_some());
+                assert!(diagnostic.suggestion.as_deref().unwrap().contains(repair));
                 assert!(refused.envelope.result.is_none());
             }
         };
         assert_refused("cannot open qualified component");
-        fs::copy(root.join("qlidoc"), &selected).unwrap();
+        let substitute = if root.join("wrong-release-kernel").is_file() {
+            root.join("wrong-release-kernel")
+        } else {
+            root.join("qlidoc")
+        };
+        fs::copy(substitute, &selected).unwrap();
         assert_refused("differs from the qualification");
         fs::copy(&fallback, &selected).unwrap();
         let mut amended = fs::read(&selected).unwrap();
@@ -636,11 +677,20 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
     fixture_layout(&root);
-    fs::copy(
-        PathBuf::from(std::env::var_os("QLEISLI_KERNEL").expect("test kernel")),
-        root.join("bin/qleisli-kernel"),
-    )
-    .unwrap();
+    if let Some(prefix) = std::env::var_os(PAIRED_PREFIX).map(PathBuf::from) {
+        for name in ["bin/qleisli", "bin/qleisli-kernel"] {
+            fs::copy(prefix.join(name), root.join(name)).unwrap();
+        }
+    } else {
+        fs::copy(
+            PathBuf::from(std::env::var_os("QLEISLI_KERNEL").expect("test kernel")),
+            root.join("bin/qleisli-kernel"),
+        )
+        .unwrap();
+    }
+    if let Some(checker) = std::env::var_os(WRONG_CHECKER) {
+        fs::copy(checker, root.join("wrong-release-kernel")).unwrap();
+    }
     let test_binary = std::env::current_exe().unwrap();
     let built_bin = test_binary.parent().unwrap().parent().unwrap();
     for name in ["qlilint", "qlifmt", "qlidoc"] {

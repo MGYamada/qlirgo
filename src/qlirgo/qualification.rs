@@ -253,14 +253,32 @@ pub fn run_qualified(
     records: PairRecords<'_>,
     installed: Installed<'_>,
 ) -> Report {
-    run_request(args, |request| match request {
-        Request::Doctor => BoundPair::capture(acquisition, records, installed)?.doctor(acquisition),
-        Request::Qrate {
-            operation: QrateOperation::Check,
-            manifest,
-        } => BoundPair::capture(acquisition, records, installed)?
-            .check(manifest.as_deref(), acquisition),
-        _ => Err(failure("qualified execution supports doctor and check")),
+    run_request(args, |request| {
+        let capture = || BoundPair::capture(acquisition, records, installed);
+        let result = match request {
+            Request::Doctor => capture().and_then(|pair| pair.doctor(acquisition)),
+            Request::Qrate {
+                operation: QrateOperation::Check,
+                manifest,
+            } => capture().and_then(|pair| pair.check(manifest.as_deref(), acquisition)),
+            _ => Err(failure("qualified execution supports doctor and check")),
+        };
+        result.map_err(|mut diagnostic| {
+            if diagnostic.id == "pair_qualification" {
+                diagnostic.suggestion = Some(match acquisition.route {
+                    Route::Candidate => {
+                        "Reacquire the pinned candidate tools and their qualification records."
+                    }
+                    Route::CratesIo => {
+                        "Reinstall Qleisli from its matching release package and the exact qlirgo release from crates.io, then reacquire the registry qualification records."
+                    }
+                    Route::Prebuilt => {
+                        "Reinstall the matching Qleisli package and verified prebuilt qlirgo bundle, then reacquire the bundle qualification records."
+                    }
+                }.into());
+            }
+            diagnostic
+        })
     })
 }
 

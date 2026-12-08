@@ -78,7 +78,17 @@ reacquisition through the same route.
 The native rehearsals use the built companion binaries, a genuine Lean checker
 and synthetic qualification records in a temporary installation. The ordinary
 CI matrix rehearses the candidate route. Binary distribution CI rehearses the
-prebuilt route for each build target. Production signing roots, acquisition
+prebuilt route for each build target. To rehearse an extracted development
+package, set `QLIRGO_QUALIFICATION_TEST_PAIRED_PREFIX` to its installation
+prefix containing both upstream executables in `bin`. Set
+`QLIRGO_QUALIFICATION_TEST_WRONG_CHECKER` to a checker from another version
+to use an actual previous-version binary in the substitution case. These
+test inputs are read by the ignored native tests. They exercise the ordinary
+commands in a fresh temporary installation with the developer's checker
+selection removed. Run the test executable with networking disabled when
+recording an offline rehearsal.
+
+Production signing roots, acquisition
 authentication, time and revocation policy, and the final route selection
 interface still require review before the official executable can enable
 these commands.
