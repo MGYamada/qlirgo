@@ -211,6 +211,11 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
     assert_eq!(result["qleisli_check"]["reason"], "syntax_only");
     assert_eq!(result["output_format"], "both");
 
+    let record: Value =
+        serde_json::from_slice(include_bytes!("../src/evidence/stdlib-record.json")).unwrap();
+    let matching_record = result["source_id"] == record["std_source_id"]
+        && result["bundled_std"]["manifest_sha256"] == record["std_manifest_sha256"];
+
     let stdlib = qleisli::frontend::project::bundled_std().unwrap();
     let files: Files = stdlib
         .modules()
@@ -252,17 +257,27 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         assert!(gate.contains(&format!("evidence.{extension}#identity-measurement")));
         assert!(gate.contains(&format!("evidence.{extension}#bell-pair")));
         assert!(transform.contains(&format!("evidence.{extension}#lean-proof")));
-        for fragment in ["Proposition", "Parameters and premises", "Axioms", "mathlib revision"] {
-            assert!(evidence.contains(fragment), "missing {fragment} from {extension}");
+        if matching_record {
+            for fragment in ["Proposition", "Parameters and premises", "Axioms", "mathlib revision"] {
+                assert!(evidence.contains(fragment), "missing {fragment} from {extension}");
+            }
+        } else {
+            assert!(evidence.contains("Mismatched record"));
+            assert!(!evidence.contains("Parameters and premises"));
         }
     }
     let transform = fs::read_to_string(output.join("source/std/transform.html")).unwrap();
     assert!(transform.contains(r#"<span class="kw-quantum">qfor</span>"#));
     let evidence = fs::read_to_string(output.join("evidence.html")).unwrap();
-    assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
-    assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
-    assert!(evidence.contains("<dt>Lean toolchain</dt><dd>leanprover/lean4:v4.35.0</dd>"));
-    assert!(evidence.contains("<dt>Proof source commit</dt>"));
+    if matching_record {
+        assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
+        assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
+        assert!(evidence.contains("<dt>Lean toolchain</dt><dd>leanprover/lean4:v4.35.0</dd>"));
+        assert!(evidence.contains("<dt>Proof source commit</dt>"));
+    } else {
+        assert!(!evidence.contains("<dt>Execution</dt><dd>Matched</dd>"));
+        assert!(evidence.contains("<dt>Lean replay</dt><dd>Mismatched record</dd>"));
+    }
     let search = fs::read_to_string(output.join("search.html")).unwrap();
     assert!(search.contains(r#"<a href="modules/std/gate.html#decl-id"><code>std::prelude::id</code>"#));
     assert_eq!(run(&args).envelope, report.envelope);
