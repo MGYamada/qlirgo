@@ -121,6 +121,20 @@ def compare(expected, observed, tolerance):
             "Observed distribution differs from the expected support or probabilities")
 
 
+def run_verified_example(args, root, environment):
+    options = (root, "--qrate", "--format=json", f"--source-bytes={EXAMPLE_LIMIT}",
+               f"--project-bytes={EXAMPLE_LIMIT}")
+    checked = envelope(run([args.qleisli, "check", *options], root, environment),
+                       "qleisli", 1, "check")
+    native = checked["native_decisions"]
+    require(checked["checker_paths"] == [str(args.checker)]
+            and native["complete"] is True
+            and type(native["requests_checked"]) is int and native["requests_checked"] > 0,
+            "Qleisli did not check the example with the selected checker")
+    return envelope(run([args.qleisli, "run", *options], root, environment),
+                    "qleisli", 1, "run")
+
+
 def observe(args, environment, std, tool, example, tolerance):
     source = example["source"].encode()
     require(0 < len(source) <= EXAMPLE_LIMIT, "Example exceeds its source budget")
@@ -147,10 +161,7 @@ def observe(args, environment, std, tool, example, tolerance):
                 and check["input_id"] == input_id(
                     "qlirgo.qrate.v1", {"Qlirgo.toml": MANIFEST, "src/main.qli": source}),
                 "Ordinary check is not bound to the staged example and selected checker")
-        result = envelope(run([args.qleisli, "run", root, "--qrate",
-                               "--lean-kernel=" + str(args.checker), "--format=json",
-                               "--source-bytes=" + str(EXAMPLE_LIMIT), "--project-bytes=" + str(EXAMPLE_LIMIT)],
-                              root, environment), "qleisli", 1, "run")
+        result = run_verified_example(args, root, environment)
         observed = distribution(result, std["qleisli_version"])
         compare(example["expected"], observed, tolerance)
         require(file.read_bytes() == source and manifest.read_bytes() == MANIFEST,
