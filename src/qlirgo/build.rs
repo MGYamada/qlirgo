@@ -131,7 +131,7 @@ mod tests {
         let tool = crate::report::tool_info("qlirgo", crate::VERSION).unwrap();
         let effective_std = super::super::environment::EffectiveStd::capture(&tool).unwrap();
         let checked = captured
-            .check(&effective_std, &captured.source_configuration())
+            .check(&effective_std, &captured.source_configuration(), None)
             .unwrap();
         let old = home.path().join("old");
         let failed = publish(&checked, &tool, || {
@@ -160,7 +160,7 @@ mod tests {
         let tool = crate::report::tool_info("qlirgo", crate::VERSION).unwrap();
         let effective_std = super::super::environment::EffectiveStd::capture(&tool).unwrap();
         let checked = frozen
-            .check(&effective_std, &frozen.source_configuration())
+            .check(&effective_std, &frozen.source_configuration(), None)
             .unwrap();
         assert_eq!(checked.checked().qleisli_check()["status"], "passed");
         let artifact = publish(&checked, &tool, || Ok(())).unwrap();
@@ -211,7 +211,7 @@ mod tests {
         let tool = crate::report::tool_info("qlirgo", crate::VERSION).unwrap();
         let environment = super::super::environment::EffectiveStd::capture(&tool).unwrap();
         let subject = captured
-            .check(&environment, &captured.source_configuration())
+            .check(&environment, &captured.source_configuration(), None)
             .unwrap();
         assert!(subject.checked().native_summary().is_none());
         let artifact = publish(&subject, &tool, || Ok(())).unwrap();

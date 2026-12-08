@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Test the stdlib verifier's result and execution boundaries."""
 
+import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from verify_stdlib_evidence import compare, distribution, envelope, run
+from verify_stdlib_evidence import compare, distribution, envelope, run, run_verified_example
 
 
 class EvidenceTests(unittest.TestCase):
@@ -61,6 +64,35 @@ class EvidenceTests(unittest.TestCase):
             run([sys.executable, "-c", "import time; time.sleep(5)"], Path.cwd(), os.environ, timeout=0.1)
         with self.assertRaisesRegex(RuntimeError, "Output exceeds"):
             run([sys.executable, "-c", "print('x' * 1200000)"], Path.cwd(), os.environ)
+
+    def test_packaged_execution_uses_the_observed_sibling_checker(self):
+        args = SimpleNamespace(qleisli=Path("/package/bin/qleisli"),
+                               checker=Path("/package/bin/qleisli-kernel"))
+        root = Path("/example")
+        environment = {"QLEISLI_KERNEL": str(args.checker)}
+
+        def report(command, result):
+            return (json.dumps(dict(format="qleisli.result", version=1, command=command,
+                                    outcome="ok", diagnostics=[], result=result)) + "\n").encode()
+
+        paths = [str(args.checker)]
+        native = dict(complete=True, requests_checked=2)
+        checked = dict(checker_paths=paths, native_decisions=native)
+        observed = {"distribution": [{"bits": [True], "probability": 1}]}
+        with patch("verify_stdlib_evidence.run", side_effect=[
+            report("check", checked), report("run", observed),
+        ]) as invoke:
+            self.assertEqual(run_verified_example(args, root, environment), observed)
+            for call, command in zip(invoke.call_args_list, ("check", "run")):
+                argv, cwd, env = call.args
+                self.assertEqual(argv[:2], [args.qleisli, command])
+                self.assertFalse(any(str(argument).startswith("--lean-kernel") for argument in argv))
+                self.assertEqual((cwd, env), (root, environment))
+        changed = {**checked, "checker_paths": ["/other/checker"]}
+        with patch("verify_stdlib_evidence.run", return_value=report("check", changed)) as invoke:
+            with self.assertRaisesRegex(RuntimeError, "selected checker"):
+                run_verified_example(args, root, environment)
+            self.assertEqual(invoke.call_count, 1)
 
 
 if __name__ == "__main__":

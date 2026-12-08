@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::Files;
 
-pub(super) use evidence::embedded_identity;
 use model::Document;
 
 pub(super) const DISCLAIMER: &str = "Source documentation only; no type, ownership or contract verification is implied. Examples are not executed.";
@@ -60,6 +59,24 @@ pub(super) struct StdIdentity {
     pub manifest_sha256: String,
 }
 
+pub(super) struct StdReference<'a> {
+    pub(super) identity: &'a StdIdentity,
+    evidence: evidence::Inputs<'static>,
+}
+
+impl<'a> StdReference<'a> {
+    pub(super) fn bundled(identity: &'a StdIdentity) -> Self {
+        Self {
+            identity,
+            evidence: evidence::BUNDLED,
+        }
+    }
+
+    pub(super) fn evidence_id(&self) -> String {
+        self.evidence.identity()
+    }
+}
+
 pub(crate) struct Rendered {
     pub(crate) files: Files,
     pub(crate) diagnostics: Vec<Diagnostic>,
@@ -69,13 +86,14 @@ pub(super) fn render(
     files: &Files,
     include_private: bool,
     output_format: OutputFormat,
-    std: Option<&StdIdentity>,
+    std: Option<&StdReference<'_>>,
     reference: &super::ReferenceInputs<'_>,
 ) -> Result<Rendered, Diagnostic> {
     let document = Document::parse(files, include_private)?;
     let evidence = std
-        .map(|identity| evidence::Evidence::load(&document, identity, files))
+        .map(|stdlib| evidence::Evidence::load(&document, stdlib.identity, files, stdlib.evidence))
         .transpose()?;
+    let std = std.map(|stdlib| stdlib.identity);
     let mut output = Files::new();
     if output_format != OutputFormat::Html {
         markdown::render(&mut output, &document, std, evidence.as_ref());

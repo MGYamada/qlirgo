@@ -62,6 +62,27 @@ fn qrate_files(name: &str) -> Files {
 }
 
 #[test]
+fn only_the_documentation_executable_embeds_stdlib_evidence() {
+    let qlirgo = fs::read(env!("CARGO_BIN_EXE_qlirgo")).unwrap();
+    let qlidoc = fs::read(env!("CARGO_BIN_EXE_qlidoc")).unwrap();
+    let plan = include_bytes!("../qrates/qlidoc/src/evidence/stdlib-plan.json").as_slice();
+    let record = include_bytes!("../qrates/qlidoc/src/evidence/stdlib-record.json").as_slice();
+    for (name, bytes) in [("plan", plan), ("record", record)] {
+        if serde_json::from_slice::<Value>(bytes).unwrap().is_null() {
+            continue;
+        }
+        assert!(
+            !qlirgo.windows(bytes.len()).any(|window| window == bytes),
+            "qlirgo embeds the stdlib evidence {name} that can name its own digest"
+        );
+        assert!(
+            qlidoc.windows(bytes.len()).any(|window| window == bytes),
+            "qlidoc does not embed its stdlib evidence {name}"
+        );
+    }
+}
+
+#[test]
 fn all_four_executables_bind_version_to_the_actual_engine() {
     let linked_std = qleisli::frontend::project::bundled_std().unwrap();
     for (name, binary) in TOOLS {
