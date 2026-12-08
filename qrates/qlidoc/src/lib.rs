@@ -130,7 +130,7 @@ impl ReferenceInputs<'_> {
         source_id: &str,
         include_private: bool,
         format: OutputFormat,
-        std: Option<&render::StdIdentity>,
+        std: Option<&render::StdReference<'_>>,
     ) -> String {
         let mut roles = Files::from([
             ("qli".into(), source_id.as_bytes().to_vec()),
@@ -173,12 +173,9 @@ impl ReferenceInputs<'_> {
         if let Some(std) = std {
             roles.insert(
                 "bundled_std".into(),
-                serde_json::to_vec(std).expect("serializable std identity"),
+                serde_json::to_vec(std.identity).expect("serializable std identity"),
             );
-            roles.insert(
-                "stdlib_evidence".into(),
-                render::embedded_identity().into_bytes(),
-            );
+            roles.insert("stdlib_evidence".into(), std.evidence_id().into_bytes());
         }
         digest_files("qlidoc.documentation.v1", &roles)
     }
@@ -484,12 +481,13 @@ fn run_with_verifier(
             .as_ref()
             .map(|roots| [roots[0].as_str(), roots[1].as_str()]),
     };
+    let std_reference = std.as_ref().map(render::StdReference::bundled);
     let documentation_id = (output_format != OutputFormat::Markdown).then(|| {
         reference.identity_with_std(
             sources.source_id(),
             opts.include_private,
             output_format,
-            std.as_ref(),
+            std_reference.as_ref(),
         )
     });
     let identity = match ToolIdentity::capture("qlidoc", VERSION) {
@@ -521,7 +519,7 @@ fn run_with_verifier(
         sources.files(),
         opts.include_private,
         output_format,
-        std.as_ref(),
+        std_reference.as_ref(),
         &reference,
     ) {
         Ok(files) => files,

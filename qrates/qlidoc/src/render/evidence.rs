@@ -12,9 +12,29 @@ use crate::support::snapshot::{Files, digest_files};
 use super::model::Document;
 use super::{StdIdentity, html, markdown, relative_link};
 
-const PLAN: &[u8] = include_bytes!("../evidence/stdlib-plan.json");
-const RECORD: &[u8] = include_bytes!("../evidence/stdlib-record.json");
+pub(super) const BUNDLED: Inputs<'static> = Inputs {
+    plan: include_bytes!("../evidence/stdlib-plan.json"),
+    record: include_bytes!("../evidence/stdlib-record.json"),
+};
 pub(super) const PROOF_ANCHOR: &str = "lean-proof";
+
+#[derive(Clone, Copy)]
+pub(super) struct Inputs<'a> {
+    plan: &'a [u8],
+    record: &'a [u8],
+}
+
+impl Inputs<'_> {
+    pub(super) fn identity(self) -> String {
+        digest_files(
+            "qlidoc.stdlib-evidence.v1",
+            &Files::from([
+                ("plan.json".into(), self.plan.to_vec()),
+                ("record.json".into(), self.record.to_vec()),
+            ]),
+        )
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,23 +181,14 @@ fn valid_digest(value: &str) -> bool {
     })
 }
 
-pub(crate) fn embedded_identity() -> String {
-    digest_files(
-        "qlidoc.stdlib-evidence.v1",
-        &Files::from([
-            ("plan.json".into(), PLAN.to_vec()),
-            ("record.json".into(), RECORD.to_vec()),
-        ]),
-    )
-}
-
 impl Evidence {
     pub(super) fn load(
         document: &Document<'_>,
         std: &StdIdentity,
         sources: &Files,
+        inputs: Inputs<'_>,
     ) -> Result<Self, Diagnostic> {
-        let plan: Plan = serde_json::from_slice(PLAN)
+        let plan: Plan = serde_json::from_slice(inputs.plan)
             .map_err(|_| super::super::output_error("Invalid embedded stdlib evidence plan."))?;
         let target_exists = |api: &str, anchor: &str| {
             document.resolve(api).is_some_and(|(module, item)| {
@@ -202,9 +213,10 @@ impl Evidence {
         }
         let state = record_state(
             &plan,
+            inputs.plan,
             std,
             &digest_files("qleisli.source.v1", sources),
-            RECORD,
+            inputs.record,
         );
         Ok(Self { plan, state })
     }
@@ -469,13 +481,19 @@ impl Evidence {
     }
 }
 
-fn record_state(plan: &Plan, std: &StdIdentity, source_id: &str, bytes: &[u8]) -> RecordState {
+fn record_state(
+    plan: &Plan,
+    plan_bytes: &[u8],
+    std: &StdIdentity,
+    source_id: &str,
+    bytes: &[u8],
+) -> RecordState {
     match serde_json::from_slice::<Option<Record>>(bytes) {
         Ok(None) => RecordState::Missing,
         Ok(Some(record))
             if record.format == "qlidoc.stdlib-evidence"
                 && record.version == 1
-                && record.plan_sha256 == digest(PLAN)
+                && record.plan_sha256 == digest(plan_bytes)
                 && record.qleisli_commit == plan.qleisli_commit
                 && record.std_source_id == source_id
                 && record.std_manifest_sha256 == std.manifest_sha256
@@ -542,23 +560,30 @@ mod tests {
     fn unavailable_records_do_not_report_success() {
         let (sources, std) = super::super::super::capture_stdlib().unwrap();
         let current_id = digest_files("qleisli.source.v1", sources.files());
-        let plan = serde_json::from_slice(PLAN).unwrap();
+        let plan = serde_json::from_slice(BUNDLED.plan).unwrap();
 
         assert!(matches!(
-            record_state(&plan, &std, &current_id, b"null"),
+            record_state(&plan, BUNDLED.plan, &std, &current_id, b"null"),
             RecordState::Missing
         ));
         assert!(matches!(
-            record_state(&plan, &std, "different-stdlib", RECORD),
+            record_state(
+                &plan,
+                BUNDLED.plan,
+                &std,
+                "different-stdlib",
+                BUNDLED.record
+            ),
             RecordState::Mismatched
         ));
 
-        let mut stale: serde_json::Value = serde_json::from_slice(RECORD).unwrap();
+        let mut stale: serde_json::Value = serde_json::from_slice(BUNDLED.record).unwrap();
         stale["proof"]["mathlib_revision"] = "different-mathlib".into();
         stale["examples"]["bell-pair"]["observed"] = serde_json::json!({"00": 0.6, "11": 0.4});
         let evidence = Evidence {
             state: record_state(
                 &plan,
+                BUNDLED.plan,
                 &std,
                 &current_id,
                 &serde_json::to_vec(&stale).unwrap(),
@@ -581,12 +606,13 @@ mod tests {
     fn a_different_proof_commit_does_not_invalidate_the_runtime_records() {
         let (sources, std) = super::super::super::capture_stdlib().unwrap();
         let current_id = digest_files("qleisli.source.v1", sources.files());
-        let plan = serde_json::from_slice(PLAN).unwrap();
-        let mut record: serde_json::Value = serde_json::from_slice(RECORD).unwrap();
+        let plan = serde_json::from_slice(BUNDLED.plan).unwrap();
+        let mut record: serde_json::Value = serde_json::from_slice(BUNDLED.record).unwrap();
         record["proof"]["qleisli_commit"] = "unrelated-proof-checkout".into();
         let evidence = Evidence {
             state: record_state(
                 &plan,
+                BUNDLED.plan,
                 &std,
                 &current_id,
                 &serde_json::to_vec(&record).unwrap(),
