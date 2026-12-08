@@ -32,7 +32,31 @@ Future external dependency references must identify a trusted source and authent
 
 Namespace authentication establishes publisher identity, not that the publisher is trusted or its program correct. The qrate or its configured trust policy must explicitly admit the source/publisher. Content hashes bind bytes, not authenticity or mathematical validity. Failure to resolve or validate the admitted source must fail explicitly; it must not redirect to another registry or similarly named package. Diagnostic suggestions must not invent a registry dependency or silently add one.
 
-When a Git revision supplies the fixed content identity of an external qrate, that identity is the commit ID. A tag or branch name can be moved and is not an identity. A commit ID binds content only as strongly as its hash function resists collisions. New external qrates should use Git's SHA-256 object format, selected at creation with `git init --object-format=sha256`. SHA-1 is not recommended for them: practical collision attacks on SHA-1 exist, and Git's detection of known attack patterns does not make a SHA-1 commit ID collision-resistant. The object format is fixed when a repository is created, and Git does not fetch or push between repositories of different formats. This recommendation addresses qrate authors and changes no current command or schema contract. Qlirgo reads no Git state. A future dependency specification must state which object formats it admits.
+A version label identifies a release for users. Each external qrate release
+must bind that label to one fixed content identity within the authenticated
+publisher's qrate namespace.
+
+When Git defines the release identity, the repository must use Git's SHA-256
+object format. The binding records the repository, the full SHA-256 commit
+ID, and the qrate's path within the repository. A tag can name the release.
+It can be moved, so the release binding pins the commit it resolves to.
+Choose the object format on creation with `git init --object-format=sha256`.
+Git currently refuses direct fetches and pushes between SHA-1 and SHA-256
+repositories.
+
+For a release managed by qlirgo outside Git, the publisher declares the
+version label and an authenticated release record binds it to the digest of
+the exact distribution snapshot. Use SHA-256 or an algorithm of at least
+equivalent strength explicitly admitted by the release specification. A
+SHA-1 repository may supply the distributed bytes. Its commit ID can record
+source provenance. The distribution digest fixes the release content.
+
+New Git-hosted external qrates should use the SHA-256 object format.
+This mode also binds tracked files in the release commit outside qlirgo's
+declared inputs. SHA-1 remains discouraged for new external qrates because
+it has known practical collision attacks despite Git's detection of known
+attack patterns. These are requirements for future release and dependency
+specifications. Current commands and manifest schemas retain their contracts.
 
 When dependencies are supported, a separately specified lockfile should record exact resolved source/publisher identities, package content identities, dependency edges, and the selected checker/stdlib/profile binding. Normal checking and building should consume those pinned resolutions; changes to resolution should be an explicit operation. A lockfile provides reproducibility and provenance, never proof. Automatic semver solving is not a prerequisite for that first dependency model.
 
