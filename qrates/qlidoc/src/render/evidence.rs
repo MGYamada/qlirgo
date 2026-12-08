@@ -556,14 +556,25 @@ fn markdown_facts<'a>(page: &mut String, facts: impl IntoIterator<Item = (&'a st
 mod tests {
     use super::*;
 
+    fn recorded_std() -> (StdIdentity, String) {
+        let record: Record = serde_json::from_slice(BUNDLED.record).unwrap();
+        (
+            StdIdentity {
+                version: "0.3.1",
+                edition: "2026",
+                manifest_sha256: record.std_manifest_sha256,
+            },
+            record.std_source_id,
+        )
+    }
+
     #[test]
     fn unavailable_records_do_not_report_success() {
-        let (sources, std) = super::super::super::capture_stdlib().unwrap();
-        let current_id = digest_files("qleisli.source.v1", sources.files());
+        let (std, recorded_id) = recorded_std();
         let plan = serde_json::from_slice(BUNDLED.plan).unwrap();
 
         assert!(matches!(
-            record_state(&plan, BUNDLED.plan, &std, &current_id, b"null"),
+            record_state(&plan, BUNDLED.plan, &std, &recorded_id, b"null"),
             RecordState::Missing
         ));
         assert!(matches!(
@@ -572,6 +583,20 @@ mod tests {
                 BUNDLED.plan,
                 &std,
                 "different-stdlib",
+                BUNDLED.record
+            ),
+            RecordState::Mismatched
+        ));
+        let other_manifest = StdIdentity {
+            manifest_sha256: digest(b"different bundled std manifest"),
+            ..std.clone()
+        };
+        assert!(matches!(
+            record_state(
+                &plan,
+                BUNDLED.plan,
+                &other_manifest,
+                &recorded_id,
                 BUNDLED.record
             ),
             RecordState::Mismatched
@@ -585,7 +610,7 @@ mod tests {
                 &plan,
                 BUNDLED.plan,
                 &std,
-                &current_id,
+                &recorded_id,
                 &serde_json::to_vec(&stale).unwrap(),
             ),
             plan,
@@ -604,8 +629,7 @@ mod tests {
 
     #[test]
     fn a_different_proof_commit_does_not_invalidate_the_runtime_records() {
-        let (sources, std) = super::super::super::capture_stdlib().unwrap();
-        let current_id = digest_files("qleisli.source.v1", sources.files());
+        let (std, recorded_id) = recorded_std();
         let plan = serde_json::from_slice(BUNDLED.plan).unwrap();
         let mut record: serde_json::Value = serde_json::from_slice(BUNDLED.record).unwrap();
         record["proof"]["qleisli_commit"] = "unrelated-proof-checkout".into();
@@ -614,7 +638,7 @@ mod tests {
                 &plan,
                 BUNDLED.plan,
                 &std,
-                &current_id,
+                &recorded_id,
                 &serde_json::to_vec(&record).unwrap(),
             ),
             plan,
