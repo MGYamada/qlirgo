@@ -231,7 +231,9 @@ python3 scripts/verify_stdlib_evidence.py \
 Omit `--proof-source` when both parts of the plan use the same checkout.
 For a paired release package, supply the checker beside the Qleisli CLI in
 the extracted package. The replay checks which checker that CLI actually uses
-before running each example.
+before running each example. Each replay limits source files to 1 MiB each
+and the combined example, bundled standard library, and manifest inputs to
+1 MiB in total.
 Use `--output` with a new file to generate a record. Inspect changed
 identities and observations before replacing the candidate's record. The
 runtime verifier generates both formats and checks the successful example and
