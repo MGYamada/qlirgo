@@ -114,6 +114,34 @@ Managed qrate commands report all missing root tables together and suggest the t
 
 Dependency tables, including [dependencies] and [dev-dependencies], are unsupported and rejected with an invalid_manifest diagnostic. The suggestion explains that canonical std is selected by the linked Qleisli toolchain, and another std version requires the matching toolchain. It also directs users to local Qleisli modules and external developer Cargo configuration. Unsupported Cargo-style dependency commands such as qlirgo add remain usage errors with suggestions for supported local operations.
 
+## External qrate version identity
+
+Each external qrate release must bind its version label to one fixed content
+identity within the authenticated publisher's qrate namespace.
+
+- **Git-backed releases.** When consumers take a Git tag and its commit, or a
+  Git commit directly, as the release identity, the repository must use Git's
+  SHA-256 object format. The release
+  binding records the repository, the full SHA-256 commit ID, and the qrate's
+  path within that commit. A release tag must resolve to the recorded commit.
+  Verify the object format with `git rev-parse --show-object-format` and resolve
+  the tag to a commit with `git rev-parse --verify '<tag>^{commit}'`.
+- **Qlirgo-managed releases.** When qlirgo defines the release outside Git, an
+  authenticated release record must bind the version label to the digest of the
+  exact distribution snapshot. The release protocol must specify SHA-256 or an
+  algorithm of at least equivalent strength. A Git repository using SHA-1 may
+  supply the distributed bytes. Its commit ID serves only as source provenance.
+
+Prefer Git-backed releases in SHA-256 repositories for Git-hosted qrates.
+The release commit also binds tracked files outside the qrate's declared inputs.
+SHA-1 remains discouraged.
+
+`qlirgo metadata` reports the manifest version. `qlirgo build` reports a SHA-256
+`input_id` covering the manifest and declared roots. Publishing or resolving a
+release under the rules above requires a release protocol. See
+[the ecosystem policy](ecosystem-policy.md#provenance-before-dependency-convenience)
+for the worked Git-backed release.
+
 ## Commands
 
 - `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The initial version is `0.1.0` and the edition is explicitly `2026`. The root and declared subdirectories use the process umask. The starter includes a library source, a runnable Markdown example, and a test-root placeholder that survives Git clones. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands accept parent components and directory aliases when resolving the external parent of a new qrate or the existing directory to adopt. The default qrate name is the basename of the resulting directory. Declared roots remain descriptor-anchored and cannot be symlinks.
