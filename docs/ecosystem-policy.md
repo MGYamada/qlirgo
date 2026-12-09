@@ -58,6 +58,11 @@ it has known practical collision attacks despite Git's detection of known
 attack patterns. These are requirements for future release and dependency
 specifications. Current commands and manifest schemas retain their contracts.
 
+Use [Qleisli/example](https://github.com/Qleisli/example) as the worked example
+for Git-backed qrate versioning. The SHA-256 repository's `v0.1.0` tag names
+the `example` qrate release. The tagged commit also binds tracked files
+outside the qrate's declared input roots, including `.github/workflows/ci.yml`.
+
 When dependencies are supported, a separately specified lockfile should record exact resolved source/publisher identities, package content identities, dependency edges, and the selected checker/stdlib/profile binding. Normal checking and building should consume those pinned resolutions; changes to resolution should be an explicit operation. A lockfile provides reproducibility and provenance, never proof. Automatic semver solving is not a prerequisite for that first dependency model.
 
 Local workspace convenience may be added independently of a registry once multi-qrate semantics are defined. A workspace must preserve each qrate's declared inputs, configuration, and check result; success for one member cannot certify the others. Qlirgo 0.1.9 still manages one local qrate per operation and has no Qlirgo.lock or dependency tables.
