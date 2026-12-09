@@ -86,6 +86,8 @@ class EvidenceTests(unittest.TestCase):
             for call, command in zip(invoke.call_args_list, ("check", "run")):
                 argv, cwd, env = call.args
                 self.assertEqual(argv[:2], [args.qleisli, command])
+                self.assertIn("--source-bytes=1048576", argv)
+                self.assertIn("--project-bytes=1048576", argv)
                 self.assertFalse(any(str(argument).startswith("--lean-kernel") for argument in argv))
                 self.assertEqual((cwd, env), (root, environment))
         changed = {**checked, "checker_paths": ["/other/checker"]}

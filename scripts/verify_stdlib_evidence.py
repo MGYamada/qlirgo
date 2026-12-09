@@ -20,7 +20,7 @@ from verify_release import QLEISLI_VERSION, expected_std, input_id, require, sha
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "qrates/qlidoc/src/evidence"
 OUTPUT_LIMIT = 1 << 20
-EXAMPLE_LIMIT = 16 << 10
+SOURCE_LIMIT = 1 << 20
 MANIFEST = (b'schema-version = 2\n[qrate]\nname = "stdlib-example"\nversion = "0.1.0"\n'
             b'edition = "2026"\n[source]\nroot = "src"\n'
             b'[tests]\nroot = "tests"\n[docs]\nroot = "docs"\n')
@@ -122,8 +122,8 @@ def compare(expected, observed, tolerance):
 
 
 def run_verified_example(args, root, environment):
-    options = (root, "--qrate", "--format=json", f"--source-bytes={EXAMPLE_LIMIT}",
-               f"--project-bytes={EXAMPLE_LIMIT}")
+    options = (root, "--qrate", "--format=json", f"--source-bytes={SOURCE_LIMIT}",
+               f"--project-bytes={SOURCE_LIMIT}")
     checked = envelope(run([args.qleisli, "check", *options], root, environment),
                        "qleisli", 1, "check")
     native = checked["native_decisions"]
@@ -137,7 +137,7 @@ def run_verified_example(args, root, environment):
 
 def observe(args, environment, std, tool, example, tolerance):
     source = example["source"].encode()
-    require(0 < len(source) <= EXAMPLE_LIMIT, "Example exceeds its source budget")
+    require(0 < len(source) <= SOURCE_LIMIT, "Example exceeds its source budget")
     source_id = input_id("qleisli.source.v1", {"main.qli": source})
     with tempfile.TemporaryDirectory(prefix="qlidoc-stdlib-example-") as temporary:
         root = Path(temporary).resolve()
