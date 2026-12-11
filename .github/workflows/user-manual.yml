@@ -5,12 +5,14 @@ on:
     paths:
       - '.github/workflows/user-manual.yml'
       - 'manual/**'
+      - 'docs/specification.md'
   push:
     branches: [main]
     tags: ['v*']
     paths:
       - '.github/workflows/user-manual.yml'
       - 'manual/**'
+      - 'docs/specification.md'
       - 'Cargo.toml'
   workflow_dispatch:
 
