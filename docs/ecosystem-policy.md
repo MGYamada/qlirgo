@@ -44,6 +44,9 @@ qrate versioning. Its `v0.1.0` tag resolves to SHA-256 commit
 `8b176bc06de450383d666fc109b6ae024643430d4edc694d22bbd562eb5a96ad`. That commit
 binds the `example` qrate and tracked files outside its declared inputs,
 including `.github/workflows/ci.yml`.
+The [CI regression](../scripts/verify_example_version.py) checks the pinned
+release and reports whether its tag is unsigned or verified. A signed tag
+requires successful verification with the available signer configuration.
 
 When dependencies are supported, a separately specified lockfile should record exact resolved source/publisher identities, package content identities, dependency edges, and the selected checker/stdlib/profile binding. Normal checking and building should consume those pinned resolutions; changes to resolution should be an explicit operation. A lockfile provides reproducibility and provenance, never proof. Automatic semver solving is not a prerequisite for that first dependency model.
 

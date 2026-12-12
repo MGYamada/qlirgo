@@ -7,6 +7,7 @@
 - [Installation](installation.md)
 - [Create your first qrate](quickstart.md)
 - [Adopt and version a qrate](projects.md)
+- [Verify an external qrate release](external-qrate-releases.md)
 - [Preview and apply formatting](formatting.md)
 - [Configure linting](linting.md)
 - [Generate and test documentation](documentation.md)
