@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tomllib
 
-from qleisli_dependency import EXPECTED, complete_qleisli_vendor, dependency_root
+from qleisli_dependency import EXPECTED, check_product_pin, complete_qleisli_vendor, dependency_root
 
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 ENGINE_PACKAGES = {name + "-engine" for name in QRATES}
@@ -108,6 +108,9 @@ def dependencies(data):
 def audit(root, components=QRATES, bundle=True):
     """Audit all declared edges, including inactive target/dev/build declarations."""
     support = root / "tool-support"
+    if bundle:
+        product = manifest(root / "Cargo.toml")
+        check_product_pin(product)
 
     def contained(path, roots):
         require(any(path.resolve().is_relative_to(base.resolve()) for base in roots),
@@ -139,7 +142,9 @@ def audit(root, components=QRATES, bundle=True):
         require(package["edition"] == "2024" and package["rust-version"] == "1.85",
                 "Rust edition/MSRV changed")
         require(data["lints"]["rust"]["unsafe_code"] == "forbid", "Unsafe code must remain forbidden")
-        require(data["dependencies"]["qleisli"] == "=0.3.1", "Qleisli must remain exactly pinned")
+        check_product_pin(data)
+        if bundle:
+            require(package["version"] == product["package"]["version"], "Mixed bundle and engine versions")
         require(not any(isinstance(value, dict) and value.get("workspace")
                         for value in package.values()), "Inherited package metadata")
         for alias, dep in dependencies(data):

@@ -13,6 +13,43 @@ Qleisli runtime and Lean proof inputs. Keep the plan and newly generated
 record together when reviewing the candidate qlidoc build. Use the same
 candidate CLI, checker and companion builds that the release evidence names.
 
+### Rehearse the 0.3.2 source pair
+
+Start at the qlirgo repository root. The ordinary build still pins Qleisli
+0.3.1. The following command creates an unreferenced local commit for
+Qleisli's support checker. It preserves the index, worktree and branch.
+The pinned transition covers four Cargo manifests and locks, both qrate
+manifests for each engine and the shared version declaration. If any of
+these 15 inputs has changed since the reviewed base, review a new transition.
+
+```sh
+pin=$(PYTHONPATH=scripts python3 -B -c 'import stage_v032; print(stage_v032.PIN)')
+git fetch --no-tags origin "$pin"
+source_commit=$(git rev-parse HEAD)
+candidate=$(python3 -B scripts/stage_v032.py "$source_commit")
+git diff --stat "$source_commit" "$candidate"
+```
+
+Use the reviewed Qleisli checkout and full commit, the matching packaged
+`qleisli-tooling` crate, the verified native checker for this host and a
+new work directory. Use absolute paths and prefetch the locked Cargo inputs.
+The checker runs all four workspaces with frozen resolution. Retain its
+receipt with the two source commits, package digest and native checker digest.
+
+```sh
+python3 -B "$qleisli_root/scripts/check_qlirgo_support.py" \
+  --root "$qleisli_root" --commit "$qleisli_commit" \
+  --companion-root "$PWD" --companion-commit "$candidate" \
+  --crate "$support_crate" --kernel "$kernel" --work "$new_work_dir"
+```
+
+The rehearsal keeps `publish = false` and uses a local support package.
+Keep this temporary commit out of release branches. After the approved
+support publication, follow the [registry checks](#registry-support-crate-for-032),
+regenerate all four locks with the registry checksum, and retire the staging
+step when the reviewed pins land. The installed pair and release evidence
+still need independent qualification.
+
 ## qlirgo 0.3.1 preparation
 
 Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the
