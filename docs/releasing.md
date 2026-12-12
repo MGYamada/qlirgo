@@ -139,6 +139,11 @@ After the approved `qleisli-tooling` release is available on crates.io, pin it
 as the `qleisli` dependency in the root and independent workspace manifests and
 locks. Before publishing qlirgo, use a fresh Cargo home to review its normalized
 package and the actual resolved support archive against the approved checksum.
+The pre-publication receipt and the published build both require the
+normalized qlirgo package as the sole local root. Every dependency in the
+lock and resolved graph must come from crates.io. Both checks reject GMP
+and MPFR dependencies, including those locked for other platforms. Each
+package in the target's resolved graph must match a locked name and version.
 
 ```sh
 export CARGO_HOME="$fresh_cargo_home"

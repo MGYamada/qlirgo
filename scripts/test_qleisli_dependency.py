@@ -301,7 +301,8 @@ class SupportRegistryTests(unittest.TestCase):
             archive.add(self.source, arcname=self.source.name)
         self.checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         registry = "registry+https://github.com/rust-lang/crates.io-index"
-        self.lock.write_text('version=4\n[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
+        self.lock.write_text('version=4\n[[package]]\nname="qlirgo"\nversion="0.3.2"\n'
+                             '[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
                              f'source="{registry}"\nchecksum="{self.checksum}"\n')
         self.metadata = {
             "version": 1,
@@ -357,12 +358,50 @@ class SupportRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "clean Cargo home"):
             self.receipt()
 
+    def test_registry_receipt_checks_the_entire_lock_including_other_platforms(self):
+        original = self.lock.read_text()
+        for name, source, error in [
+            ("local", None, "from crates.io"),
+            ("other", "git+https://example.invalid/other", "from crates.io"),
+            ("other", "registry+https://example.invalid/index", "from crates.io"),
+            ("gmp-mpfr-sys", REGISTRY, "GMP-free"),
+            ("mpfr_sys", REGISTRY, "GMP-free"),
+        ]:
+            with self.subTest(name=name, source=source):
+                dependency = f'[[package]]\nname="{name}"\nversion="1.0.0"\n'
+                if source is not None:
+                    dependency += f'source="{source}"\n'
+                self.lock.write_text(original + dependency)
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.receipt()
+        self.lock.write_text(original.replace('name="qlirgo"', 'name="wrong-root"'))
+        with self.assertRaisesRegex(RuntimeError, "from crates.io"):
+            self.receipt()
+
+    def test_registry_receipt_checks_resolved_sources_and_permits_target_filtering(self):
+        dependency = {"id": "other", "name": "other", "version": "1.0.0", "source": REGISTRY,
+                      "manifest_path": str(self.source.parent / "other-1.0.0/Cargo.toml")}
+        self.lock.write_text(self.lock.read_text() + '[[package]]\nname="other"\nversion="1.0.0"\n'
+                             f'source="{REGISTRY}"\n')
+        self.receipt()
+        self.metadata["packages"].append(dependency)
+        self.receipt()
+        for change, error in [
+            ({"source": None}, "from crates.io"),
+            ({"source": "git+https://example.invalid/other"}, "from crates.io"),
+            ({"name": "gmp-mpfr-sys"}, "GMP-free"),
+            ({"version": "1.0.1"}, "differ from the normalized qlirgo lock"),
+        ]:
+            with self.subTest(change=change):
+                self.metadata["packages"][-1] = {**dependency, **change}
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.receipt()
+
     def public_fixture(self, work):
         source = self.source.with_name("qlirgo-0.3.2")
         source.mkdir()
         for path in (self.manifest, self.manifest.with_name("Cargo.toml.orig"), self.lock):
             shutil.copyfile(path, source / path.name)
-        (source / "Cargo.lock").write_text(self.lock.read_text() + '\n[[package]]\nname="qlirgo"\nversion="0.3.2"\n')
         commit = "a" * 40
         (source / ".cargo_vcs_info.json").write_text(json.dumps({"git": {"sha1": commit}, "path_in_vcs": ""}))
         crate = self.archive.with_name("qlirgo-0.3.2.crate")
@@ -532,6 +571,19 @@ class SupportRegistryTests(unittest.TestCase):
                 verify(work, target, commit, digest, "f" * 64)
         self.assertEqual([call[0] for call in trace], ["info"])
         launch.assert_not_called()
+
+    def test_public_registry_rejects_transitive_gmp_before_fetch(self):
+        self.lock.write_text(self.lock.read_text() + '[[package]]\nname="gmp-mpfr-sys"\nversion="1.0.0"\n'
+                             f'source="{REGISTRY}"\n')
+        work = self.manifest.parent / "public-test"
+        work.mkdir()
+        command, commit, digest, target, trace = self.public_fixture(work)
+        with patch("verify_published_registry.cargo_toolchain",
+                   return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
+                patch("verify_published_registry.subprocess.check_output", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "GMP-free"):
+                verify(work, target, commit, digest, self.checksum)
+        self.assertEqual([call[0] for call in trace], ["info"])
 
     def test_public_registry_refuses_an_unapproved_qlirgo_archive_before_using_its_manifest(self):
         work = self.manifest.parent / "public-test"

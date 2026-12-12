@@ -83,8 +83,9 @@ def registry_package(metadata, manifest_path, name, version):
     require(len(roots) == 1, "Metadata does not identify the explicit caller manifest")
     root = roots[0]
     if name == SUPPORT_NAME:
-        require(all(record.get("name") == "qlirgo" and record.get("version") == version
-                    for record in (root, manifest["package"])), "Expected the matching qlirgo release version")
+        require(root.get("source") is None and all(
+            record.get("name") == "qlirgo" and record.get("version") == version
+            for record in (root, manifest["package"])), "Expected the matching normalized qlirgo release root")
     require(metadata["resolve"]["root"] == root["id"], "Metadata selected a different root package")
     nodes = [node for node in metadata["resolve"]["nodes"] if node["id"] == root["id"]]
     require(len(nodes) == 1, "Missing or duplicate root dependency node")
@@ -124,7 +125,19 @@ def dependency_root(metadata, manifest_path, required_source=None):
 
 
 
-def locked_checksum(manifest_path, name="qleisli", version=EXPECTED):
+def support_registry_dependencies(packages):
+    """The normalized qlirgo package is the sole local root, including on filtered targets."""
+    roots = [package for package in packages if package.get("source") != REGISTRY]
+    require(len(roots) == 1 and roots[0].get("source") is None
+            and (roots[0]["name"], roots[0]["version"]) == ("qlirgo", SUPPORT_VERSION),
+            "The normalized qlirgo package must resolve all dependencies from crates.io")
+    require(not any({"gmp", "mpfr"}.intersection(re.split(r"[-_]", package["name"].lower()))
+                    for package in packages),
+            "The qlirgo registry build must have a GMP-free dependency graph")
+    return {(package["name"], package["version"]) for package in packages if package.get("source") == REGISTRY}
+
+
+def locked_checksum(manifest_path, name="qleisli", version=EXPECTED, *, metadata=None):
     lock = manifest_path.resolve(strict=True).parent / "Cargo.lock"
     require(lock.is_file() and not lock.is_symlink(), "Missing explicit registry lockfile")
     packages = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
@@ -134,6 +147,12 @@ def locked_checksum(manifest_path, name="qleisli", version=EXPECTED):
     checksum = selected[0].get("checksum")
     require(isinstance(checksum, str) and re.fullmatch("[0-9a-f]{64}", checksum),
             "Missing registry package checksum")
+    if name == SUPPORT_NAME:
+        locked = support_registry_dependencies(packages)
+        if metadata is not None:
+            # Cargo metadata may omit dependencies for other platforms.
+            resolved = support_registry_dependencies(metadata["packages"])
+            require(resolved <= locked, "Resolved registry dependencies differ from the normalized qlirgo lock")
     return checksum
 
 
@@ -197,7 +216,7 @@ def support_registry_receipt(metadata, manifest_path, cargo_home, checksum):
     package, source = registry_package(metadata, manifest_path, SUPPORT_NAME, SUPPORT_VERSION)
     require([(target["name"], target["kind"]) for target in package["targets"]] == [("qleisli_tooling", ["lib"])],
             "Expected the support crate to export only its library")
-    require(locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION) == checksum,
+    require(locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, metadata=metadata) == checksum,
             "Support lock checksum differs from the approved registry archive")
 
     cargo_home = cargo_home.resolve(strict=True)

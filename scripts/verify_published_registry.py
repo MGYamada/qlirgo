@@ -13,7 +13,8 @@ import tempfile
 import tomllib
 
 from qleisli_dependency import (
-    REGISTRY, SUPPORT_VERSION, locked_checksum, require, support_registry_receipt, unique_object, verify_registry_archive,
+    REGISTRY, SUPPORT_NAME, SUPPORT_VERSION, locked_checksum, require, support_registry_receipt, unique_object,
+    verify_registry_archive,
 )
 from registry_handoff import TARGETS, retain_handoff
 from verify_release import TOOLS, files_under, invoke, sha256
@@ -108,19 +109,12 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256):
     configuration = tomllib.loads(manifest.read_text(encoding="utf-8"))
     require("patch" not in configuration and "replace" not in configuration,
             "Published qlirgo manifest must use unmodified registry dependencies")
-    require(locked_checksum(manifest, "qleisli-tooling", SUPPORT_VERSION) == support_sha256,
+    require(locked_checksum(manifest, SUPPORT_NAME, SUPPORT_VERSION) == support_sha256,
             "Support lock checksum differs from the approved registry archive")
-    lock = tomllib.loads(manifest.with_name("Cargo.lock").read_text(encoding="utf-8"))
-    roots = [row for row in lock["package"] if row.get("source") != REGISTRY]
-    require(len(roots) == 1 and roots[0].get("source") is None
-            and (roots[0]["name"], roots[0]["version"]) == ("qlirgo", SUPPORT_VERSION),
-            "The published qlirgo lock must resolve dependencies from crates.io")
     run("fetch", "--locked", "--target", target, "--manifest-path", manifest)
     metadata = json.loads(run("metadata", "--frozen", "--format-version=1", "--filter-platform", target,
                               "--manifest-path", manifest), object_pairs_hook=unique_object)
     support = support_registry_receipt(metadata, manifest, cargo_home, support_sha256)
-    require(not any({"gmp", "mpfr"} & set(package["name"].split("-")) for package in metadata["packages"]),
-            "The qlirgo registry build must have a GMP-free dependency graph")
     run("install", "qlirgo", "--registry", "crates-io", "--version", f"={SUPPORT_VERSION}",
         "--locked", "--bins", "--target", target, "--root", prefix)
     tools = installed_tools(prefix, target, compiler, environment)
