@@ -126,7 +126,8 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256):
     require(verify_registry_archive(archive, source, qlirgo_sha256, package="qlirgo crate") == files
             and support_registry_receipt(metadata, manifest, cargo_home, support_sha256) == support,
             "Registry build inputs changed during installation")
-    return dict(format="qlirgo.published-registry-build", version=1, target=target, rustc=compiler,
+    return dict(format="qlirgo.published-registry-build", version=1, qlirgo_version=SUPPORT_VERSION,
+                registry=REGISTRY, target=target, rustc=compiler,
                 host=platform.platform(), qlirgo_commit=qlirgo_commit,
                 qlirgo_archive=dict(sha256=qlirgo_sha256, size=archive.stat().st_size),
                 support=support, installed=tools)
@@ -143,6 +144,11 @@ def main():
         with tempfile.TemporaryDirectory(prefix="qlirgo-published-registry-") as directory:
             report = verify(Path(directory).resolve(), args.target, args.qlirgo_commit, args.qlirgo_sha256,
                             args.support_sha256)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            report["producer"] = dict(workflow_ref=os.environ["GITHUB_WORKFLOW_REF"],
+                                      workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"],
+                                      run_id=int(os.environ["GITHUB_RUN_ID"]),
+                                      attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
     except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Published registry build verification failed: {error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))

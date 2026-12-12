@@ -423,6 +423,8 @@ class SupportRegistryTests(unittest.TestCase):
                 patch("verify_published_registry.invoke", side_effect=version):
             receipt = verify(work, target, commit, digest, self.checksum)
         self.assertEqual([call[0] for call in trace], ["info", "fetch", "metadata", "install"])
+        self.assertEqual(receipt["qlirgo_version"], "0.3.2")
+        self.assertEqual(receipt["registry"], REGISTRY)
         self.assertEqual(receipt["qlirgo_archive"]["sha256"], digest)
         self.assertEqual(receipt["support"]["archive_sha256"], self.checksum)
         self.assertEqual(receipt["installed"]["qlirgo"]["sha256"], sha256(b"qlirgo"))
