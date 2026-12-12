@@ -137,10 +137,8 @@ check on manual runs and release tags, and verifies tag versions against Cargo.t
 
 After the approved `qleisli-tooling` release is available on crates.io, pin it
 as the `qleisli` dependency in the root and independent workspace manifests and
-locks. Verify the normalized qlirgo 0.3.2 package in a fresh extraction outside
-the checkout. Use a fresh `CARGO_HOME` with the default crates.io configuration
-and no Cargo overrides. Obtain the expected support crate checksum from the
-approved upstream release record.
+locks. Before publishing qlirgo, use a fresh Cargo home to review its normalized
+package and the actual resolved support archive against the approved checksum.
 
 ```sh
 export CARGO_HOME="$fresh_cargo_home"
@@ -153,11 +151,26 @@ python3 "$release_tools/qleisli_dependency.py" --metadata "$metadata" \
 rustup run 1.99.1 cargo build --frozen --release --bins
 ```
 
-The check binds the exact aliased library in Cargo's graph and lockfile to the
-cached registry archive. It compares the archive with every resolved source
-file and records the qlirgo manifest and lock digests. Collect dependency
-evidence separately from the native checker supplied by the matching Qleisli
-installer and from the clean online and offline first-use records.
+After qlirgo 0.3.2 is published, run **Verify published release** at the reviewed
+verifier ref with `version` set to `0.3.2`. Supply the reviewed qlirgo commit
+and both approved crate SHA-256 digests as `qlirgo_commit`, `qlirgo_sha256` and
+`support_sha256`. The native Rust 1.85 jobs check the acquired registry packages,
+the exact support alias and lock, and the installed four executable identities.
+Keep their records with the authorized acquisition inputs. The registry build
+uses the published crate and lock without Cargo overrides.
+
+To verify the same registry acquisition and install on a supported native host,
+run the workflow command from the trusted verifier checkout.
+
+```sh
+python3 scripts/verify_published_registry.py \
+  --target "$native_target" --qlirgo-commit "$approved_qlirgo_commit" \
+  --qlirgo-sha256 "$approved_qlirgo_sha256" --support-sha256 "$approved_support_sha256"
+```
+
+Use the registry build record when qualifying the same tools with the exact
+published Qleisli installer. The installed pair, checker, authenticated
+acquisition snapshot and clean offline first use need their own evidence.
 [Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858)
 [qlirgo #176](https://github.com/MGYamada/qlirgo/issues/176)
 Keep all previously published files intact.
