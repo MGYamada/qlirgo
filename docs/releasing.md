@@ -156,8 +156,10 @@ verifier ref with `version` set to `0.3.2`. Supply the reviewed qlirgo commit
 and both approved crate SHA-256 digests as `qlirgo_commit`, `qlirgo_sha256` and
 `support_sha256`. The native Rust 1.85 jobs check the acquired registry packages,
 the exact support alias and lock, and the installed four executable identities.
-Keep their records with the authorized acquisition inputs. The registry build
-uses the published crate and lock without Cargo overrides.
+Each target's Actions artifact contains the JSON build record and a tar file
+for use in the separate installed-pair rehearsal. Retain the record with the
+authorized acquisition inputs. The registry build uses the published crate
+and lock without Cargo overrides.
 
 To verify the same registry acquisition and install on a supported native host,
 run the workflow command from the trusted verifier checkout.
@@ -165,12 +167,33 @@ run the workflow command from the trusted verifier checkout.
 ```sh
 python3 scripts/verify_published_registry.py \
   --target "$native_target" --qlirgo-commit "$approved_qlirgo_commit" \
-  --qlirgo-sha256 "$approved_qlirgo_sha256" --support-sha256 "$approved_support_sha256"
+  --qlirgo-sha256 "$approved_qlirgo_sha256" --support-sha256 "$approved_support_sha256" \
+  --retain-archive "$handoff" > "$build_record"
 ```
 
-Use the registry build record when qualifying the same tools with the exact
-published Qleisli installer. The installed pair, checker, authenticated
-acquisition snapshot and clean offline first use need their own evidence.
+Choose a new file for `--retain-archive` in an existing directory. The
+verifier checks both original crates and all four executables again before
+exposing the tar file. The tar stores executable permissions and the build
+record, including workflow provenance on Actions. Its digest and length are
+in the outer JSON record's `handoff` field. Omitting the flag produces only
+the build record.
+
+Use the tar SHA-256 from the independently verified acquisition record for
+the selected host. Before staging the registry tools in a clean installation,
+check the retained bytes offline on the acquisition host.
+
+```sh
+python3 scripts/registry_handoff.py --archive "$handoff" \
+  --sha256 "$approved_handoff_sha256" --target "$native_target"
+```
+
+The command validates the full archive digest, inventory, file modes, sizes
+and individual hashes, and prints the embedded build record. Use the original
+`.crate` files and the exact `bin/` contents in the `crates_io` qualification.
+The archive serves only as internal evidence for this route. Qualify the same
+tools with the exact public Qleisli installer. Retain separate evidence for
+the installed checker, authenticated snapshot, revocation checks and clean
+offline first use under the [offline pair procedure](offline-pair-qualification.md).
 [Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858)
 [qlirgo #176](https://github.com/MGYamada/qlirgo/issues/176)
 Keep all previously published files intact.

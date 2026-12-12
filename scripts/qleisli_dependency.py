@@ -211,7 +211,7 @@ def support_registry_receipt(metadata, manifest_path, cargo_home, checksum):
     require(manifest_path.read_bytes() == manifest_bytes and lock.read_bytes() == lock_bytes,
             "The normalized qlirgo Cargo inputs changed during verification")
     return dict(format="qlirgo.support-registry", version=1, package=SUPPORT_NAME, package_version=SUPPORT_VERSION,
-                source=REGISTRY, archive_sha256=checksum, files=files,
+                source=REGISTRY, archive_sha256=checksum, archive_size=archive.stat().st_size, files=files,
                 qlirgo_manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
                 qlirgo_lock_sha256=hashlib.sha256(lock_bytes).hexdigest())
 

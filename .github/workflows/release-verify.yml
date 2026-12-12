@@ -198,10 +198,13 @@ jobs:
           python3 scripts/verify_published_registry.py \
             --target="$TARGET" --qlirgo-commit="$QLIRGO_COMMIT" \
             --qlirgo-sha256="$QLIRGO_SHA256" --support-sha256="$SUPPORT_SHA256" \
+            --retain-archive="$RUNNER_TEMP/qlirgo-published-registry.tar" \
             > "$RUNNER_TEMP/qlirgo-published-registry.json"
-      - name: Retain the registry source, lock and installed tool identities
+      - name: Retain the registry crates, installed tools and build receipt for pair qualification
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: qlirgo-published-registry-${{ matrix.target }}
-          path: ${{ runner.temp }}/qlirgo-published-registry.json
+          path: |
+            ${{ runner.temp }}/qlirgo-published-registry.json
+            ${{ runner.temp }}/qlirgo-published-registry.tar
           if-no-files-found: error

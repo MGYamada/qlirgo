@@ -19,6 +19,8 @@
   probe and a nonempty qrate (#81, #176).
 - Prepare a registry release check for the locked qleisli-tooling archive and
   its actual resolved source in the normalized qlirgo 0.3.2 package.
+- Retain the verified registry archives and all four installed executables
+  for offline rechecking against the same host and build receipt.
 - Verify the approved published qlirgo and support archives, Cargo lock and
   installed tool identities on the native Rust 1.85 registry route.
 - Add opt-in advisories for Bit selection expressed as guarded conjunctions

@@ -8,16 +8,17 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import tarfile
 import tempfile
 import tomllib
 
 from qleisli_dependency import (
     REGISTRY, SUPPORT_VERSION, locked_checksum, require, support_registry_receipt, unique_object, verify_registry_archive,
 )
+from registry_handoff import TARGETS, retain_handoff
 from verify_release import TOOLS, files_under, invoke, sha256
 
 RUST = "1.85.0"
-TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin")
 
 
 def cargo_toolchain():
@@ -139,17 +140,22 @@ def main():
     parser.add_argument("--qlirgo-commit", required=True)
     parser.add_argument("--qlirgo-sha256", required=True)
     parser.add_argument("--support-sha256", required=True)
+    parser.add_argument("--retain-archive", type=Path,
+                        help="New tar file for the verified crates, installed tools and build receipt")
     args = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory(prefix="qlirgo-published-registry-") as directory:
-            report = verify(Path(directory).resolve(), args.target, args.qlirgo_commit, args.qlirgo_sha256,
-                            args.support_sha256)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            report["producer"] = dict(workflow_ref=os.environ["GITHUB_WORKFLOW_REF"],
-                                      workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"],
-                                      run_id=int(os.environ["GITHUB_RUN_ID"]),
-                                      attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
-    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            work = Path(directory).resolve()
+            report = verify(work, args.target, args.qlirgo_commit, args.qlirgo_sha256, args.support_sha256)
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                report["producer"] = dict(workflow_ref=os.environ["GITHUB_WORKFLOW_REF"],
+                                          workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"],
+                                          run_id=int(os.environ["GITHUB_RUN_ID"]),
+                                          attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            if args.retain_archive is not None:
+                archive, _ = cached_qlirgo(work / "cargo")
+                report["handoff"] = retain_handoff(args.retain_archive, report, archive.parent, work / "installed/bin")
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.exit(1, f"Published registry build verification failed: {error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))
 

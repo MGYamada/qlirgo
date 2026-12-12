@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -14,7 +15,8 @@ from unittest.mock import patch
 
 from qleisli_dependency import (complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
-from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, sha256, verify
+from registry_handoff import QLIRGO_CRATE, RECEIPT, SUPPORT_CRATE, check_handoff, main as handoff_main, retain_handoff
+from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -318,6 +320,7 @@ class SupportRegistryTests(unittest.TestCase):
     def test_support_registry_binds_the_alias_lock_archive_and_extracted_bytes(self):
         result = self.receipt()
         self.assertEqual(result["archive_sha256"], self.checksum)
+        self.assertEqual(result["archive_size"], self.archive.stat().st_size)
         self.assertEqual(result["files"], package_files(self.source))
         (self.source / "NOTICE").write_text("Same path, different content")
         with self.assertRaisesRegex(RuntimeError, "Resolved support source differs"):
@@ -405,7 +408,7 @@ class SupportRegistryTests(unittest.TestCase):
 
         return command, commit, digest, target, trace
 
-    def test_public_registry_build_binds_both_approved_archives_before_installing(self):
+    def verified_build(self):
         work = self.manifest.parent / "public-test"
         work.mkdir()
         command, commit, digest, target, trace = self.public_fixture(work)
@@ -428,6 +431,94 @@ class SupportRegistryTests(unittest.TestCase):
         self.assertEqual(receipt["qlirgo_archive"]["sha256"], digest)
         self.assertEqual(receipt["support"]["archive_sha256"], self.checksum)
         self.assertEqual(receipt["installed"]["qlirgo"]["sha256"], sha256(b"qlirgo"))
+        return work, receipt
+
+    def test_public_registry_build_binds_both_approved_archives_before_installing(self):
+        self.verified_build()
+
+    def test_public_registry_handoff_survives_the_clean_installation_and_keeps_native_modes(self):
+        work, receipt = self.verified_build()
+        output = work.parent / "registry.tar"
+        args = ["verify_published_registry.py", "--target", receipt["target"],
+                "--qlirgo-commit", receipt["qlirgo_commit"], "--qlirgo-sha256", receipt["qlirgo_archive"]["sha256"],
+                "--support-sha256", self.checksum, "--retain-archive", str(output)]
+
+        def verified_install(directory, *inputs):
+            shutil.copytree(work, directory, dirs_exist_ok=True)
+            return receipt.copy()
+
+        producer = {"GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW_REF": "workflow@ref",
+                    "GITHUB_WORKFLOW_SHA": "b" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "2"}
+        with patch.dict(os.environ, producer), patch("sys.argv", args), \
+                patch("verify_published_registry.verify", side_effect=verified_install), patch("builtins.print") as emit:
+            registry_main()
+        record = json.loads(emit.call_args.args[0])
+        identity = record.pop("handoff")
+        self.assertEqual(identity["size"], output.stat().st_size)
+        self.assertEqual(identity["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+        self.assertEqual(record["producer"]["attempt"], 2)
+        check = ["registry_handoff.py", "--archive", str(output), "--sha256", identity["sha256"],
+                 "--target", receipt["target"]]
+        with patch("sys.argv", check), patch("builtins.print") as emit, \
+                patch("subprocess.Popen", side_effect=AssertionError("Offline validation started a process")):
+            handoff_main()
+        self.assertEqual(json.loads(emit.call_args.args[0]), record)
+        with tarfile.open(output) as archive:
+            expected = [RECEIPT, QLIRGO_CRATE, SUPPORT_CRATE] + ["bin/" + name for name in TOOLS]
+            self.assertEqual(archive.getnames(), expected)
+            for name in TOOLS:
+                entry = archive.getmember("bin/" + name)
+                self.assertEqual(entry.mode, 0o755)
+                self.assertEqual(archive.extractfile(entry).read(), name.encode())
+            for name in (QLIRGO_CRATE, SUPPORT_CRATE):
+                self.assertEqual(archive.extractfile(name).read(), (self.archive.parent / name).read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "wrong build"):
+            check_handoff(output, identity["sha256"], TARGETS[1])
+        with self.assertRaisesRegex(RuntimeError, "SHA-256 differs"):
+            check_handoff(output, "a" * 64, receipt["target"])
+
+    def test_public_registry_handoff_refuses_substitution_and_existing_destinations(self):
+        work, receipt = self.verified_build()
+        cache = work / "cargo" / self.archive.parent.relative_to(self.home)
+        binaries = work / "installed/bin"
+        output = work.parent / "registry.tar"
+        for source in (cache / QLIRGO_CRATE, cache / SUPPORT_CRATE, binaries / "qlidoc"):
+            with self.subTest(source=source):
+                original = source.read_bytes()
+                source.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                with self.assertRaisesRegex(RuntimeError, "bytes differ"):
+                    retain_handoff(output, receipt, cache, binaries)
+                self.assertFalse(output.exists())
+                source.write_bytes(original)
+        output.write_bytes(b"previous result")
+        with self.assertRaises(FileExistsError):
+            retain_handoff(output, receipt, cache, binaries)
+        self.assertEqual(output.read_bytes(), b"previous result")
+
+    def test_registry_handoff_checks_the_inventory_modes_and_links_even_with_a_new_digest(self):
+        work, receipt = self.verified_build()
+        cache = work / "cargo" / self.archive.parent.relative_to(self.home)
+        original = work.parent / "original.tar"
+        retain_handoff(original, receipt, cache, work / "installed/bin")
+        for mutation in ("linked", "mode", "missing", "duplicate"):
+            changed = work.parent / (mutation + ".tar")
+            with self.subTest(mutation=mutation):
+                with tarfile.open(original) as source, tarfile.open(changed, "w") as destination:
+                    for entry in source:
+                        data = source.extractfile(entry)
+                        if entry.name == "bin/qlirgo":
+                            if mutation == "missing":
+                                continue
+                            if mutation == "linked":
+                                entry.type, entry.linkname, entry.size = tarfile.SYMTYPE, "other", 0
+                            if mutation == "mode":
+                                entry.mode = 0o644
+                            if mutation == "duplicate":
+                                destination.addfile(entry, source.extractfile(entry))
+                        destination.addfile(entry, data)
+                digest = hashlib.sha256(changed.read_bytes()).hexdigest()
+                with self.assertRaisesRegex(RuntimeError, "inventory|type or mode"):
+                    check_handoff(changed, digest, receipt["target"])
 
     def test_public_registry_refuses_unapproved_support_before_fetch_and_install(self):
         work = self.manifest.parent / "public-test"
