@@ -1002,8 +1002,14 @@ fn managed_doctests_use_only_example_dependencies_and_report_actual_limits() {
     assert_eq!(output.status.code(), Some(1), "{report}");
     let message = report["diagnostics"][0]["message"].as_str().unwrap();
     assert_eq!(report["diagnostics"][0]["id"], "doc_test_limit", "{report}");
+    let bundled = qleisli::frontend::project::bundled_std().unwrap();
+    let reserved = bundled.modules().len();
+    let available = 64 - reserved;
     assert!(
-        message.contains("58 local and example modules") && message.contains("maximum of 57"),
+        message.contains(&format!("{} local and example modules", available + 1))
+            && message.contains(&format!(
+                "maximum of {available} after reserving {reserved} for bundled std"
+            )),
         "{message}"
     );
 }
