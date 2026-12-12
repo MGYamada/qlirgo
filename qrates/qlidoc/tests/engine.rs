@@ -5,6 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use qleisli::frontend::parser::parse_module;
+
 use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
 use qlidoc_engine::{
     HtmlInputs, OutputFormat, publish, render_files, render_files_with_format, render_reference, run,
@@ -227,27 +229,36 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         })
         .collect();
     assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
-    assert_eq!(result["source_count"], 7);
-    assert_eq!(result["files"].as_array().unwrap().len(), 35);
+    assert_eq!(result["source_count"], files.len());
+    assert_eq!(result["files"].as_array().unwrap().len(), 4 * files.len() + 7);
     for file in result["files"].as_array().unwrap() {
         let path = output.join(file["path"].as_str().unwrap());
         assert_eq!(file["sha256"], digest_path(&path).unwrap());
     }
     for extension in ["md", "html"] {
-        let mut declarations = 0;
-        let mut reexports = 0;
-        for label in files.keys() {
+        for (label, bytes) in &files {
+            let syntax = parse_module(std::str::from_utf8(bytes).unwrap()).unwrap();
+            let public_functions = syntax.decls.iter().filter(|item| item.public).count();
+            let public_types = syntax.type_decls.iter().filter(|item| item.public).count();
+            let public_reexports = syntax.uses.iter().filter(|item| item.public).count();
             let stem = label.strip_suffix(".qli").unwrap();
             let module = fs::read_to_string(output.join(format!("modules/{stem}.{extension}")))
                 .unwrap();
-            declarations += module.matches("id=\"decl-").count();
-            reexports += module.matches("id=\"reexport-").count();
+            assert_eq!(
+                module.matches("id=\"decl-").count(),
+                public_functions + public_types,
+                "{label}.{extension}",
+            );
+            assert_eq!(
+                module.matches("id=\"reexport-").count(),
+                public_reexports,
+                "{label}.{extension}",
+            );
             let source = fs::read_to_string(output.join(format!("source/{stem}.{extension}")))
                 .unwrap();
             assert!(source.contains("id=\"L1\""));
             assert!(module.contains(&format!("source/{stem}.{extension}#L")));
         }
-        assert_eq!((declarations, reexports), (25, 6));
         let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
             .unwrap();
         assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));

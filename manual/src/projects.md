@@ -119,3 +119,6 @@ For automation, add
 
 The change is local to the qrate. Updates to the installed tools follow
 the [installation guide](installation.md#upgrade-an-existing-installation).
+
+For the repository, commit and tag that bind a published qrate version,
+see [Verify an external qrate release](external-qrate-releases.md).

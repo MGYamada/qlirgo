@@ -116,6 +116,8 @@ Dependency tables, including [dependencies] and [dev-dependencies], are unsuppor
 
 ## External qrate version identity
 
+<!-- ANCHOR: external-qrate-release-identity -->
+
 Each external qrate release must bind its version label to one fixed content
 identity within the authenticated publisher's qrate namespace.
 
@@ -136,11 +138,24 @@ Prefer Git-backed releases in SHA-256 repositories for Git-hosted qrates.
 The release commit also binds tracked files outside the qrate's declared inputs.
 SHA-1 remains discouraged.
 
+<!-- ANCHOR_END: external-qrate-release-identity -->
+
 `qlirgo metadata` reports the manifest version. `qlirgo build` reports a SHA-256
 `input_id` covering the manifest and declared roots. Publishing or resolving a
 release under the rules above requires a release protocol. See
 [the ecosystem policy](ecosystem-policy.md#provenance-before-dependency-convenience)
 for the worked Git-backed release.
+
+### Git tag signatures
+
+<!-- ANCHOR: external-qrate-tag-signatures -->
+
+Record an annotated tag with no signature as `unsigned`. When a tag carries a
+signature, require successful verification with `git verify-tag` using a
+trusted key for the publisher. If the release policy requires tag signing,
+accept a successfully verified signature.
+
+<!-- ANCHOR_END: external-qrate-tag-signatures -->
 
 ## Commands
 

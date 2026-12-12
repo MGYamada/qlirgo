@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -14,6 +15,8 @@ from unittest.mock import patch
 
 from qleisli_dependency import (complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
+from registry_handoff import QLIRGO_CRATE, RECEIPT, SUPPORT_CRATE, check_handoff, main as handoff_main, retain_handoff
+from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -298,7 +301,8 @@ class SupportRegistryTests(unittest.TestCase):
             archive.add(self.source, arcname=self.source.name)
         self.checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         registry = "registry+https://github.com/rust-lang/crates.io-index"
-        self.lock.write_text('version=4\n[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
+        self.lock.write_text('version=4\n[[package]]\nname="qlirgo"\nversion="0.3.2"\n'
+                             '[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
                              f'source="{registry}"\nchecksum="{self.checksum}"\n')
         self.metadata = {
             "version": 1,
@@ -317,6 +321,7 @@ class SupportRegistryTests(unittest.TestCase):
     def test_support_registry_binds_the_alias_lock_archive_and_extracted_bytes(self):
         result = self.receipt()
         self.assertEqual(result["archive_sha256"], self.checksum)
+        self.assertEqual(result["archive_size"], self.archive.stat().st_size)
         self.assertEqual(result["files"], package_files(self.source))
         (self.source / "NOTICE").write_text("Same path, different content")
         with self.assertRaisesRegex(RuntimeError, "Resolved support source differs"):
@@ -352,6 +357,253 @@ class SupportRegistryTests(unittest.TestCase):
         (self.home / "config.toml").write_text("[source.crates-io]\nreplace-with='vendor'\n")
         with self.assertRaisesRegex(RuntimeError, "clean Cargo home"):
             self.receipt()
+
+    def test_registry_receipt_checks_the_entire_lock_including_other_platforms(self):
+        original = self.lock.read_text()
+        for name, source, error in [
+            ("local", None, "from crates.io"),
+            ("other", "git+https://example.invalid/other", "from crates.io"),
+            ("other", "registry+https://example.invalid/index", "from crates.io"),
+            ("gmp-mpfr-sys", REGISTRY, "GMP-free"),
+            ("mpfr_sys", REGISTRY, "GMP-free"),
+        ]:
+            with self.subTest(name=name, source=source):
+                dependency = f'[[package]]\nname="{name}"\nversion="1.0.0"\n'
+                if source is not None:
+                    dependency += f'source="{source}"\n'
+                self.lock.write_text(original + dependency)
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.receipt()
+        self.lock.write_text(original.replace('name="qlirgo"', 'name="wrong-root"'))
+        with self.assertRaisesRegex(RuntimeError, "from crates.io"):
+            self.receipt()
+
+    def test_registry_receipt_checks_resolved_sources_and_permits_target_filtering(self):
+        dependency = {"id": "other", "name": "other", "version": "1.0.0", "source": REGISTRY,
+                      "manifest_path": str(self.source.parent / "other-1.0.0/Cargo.toml")}
+        self.lock.write_text(self.lock.read_text() + '[[package]]\nname="other"\nversion="1.0.0"\n'
+                             f'source="{REGISTRY}"\n')
+        self.receipt()
+        self.metadata["packages"].append(dependency)
+        self.receipt()
+        for change, error in [
+            ({"source": None}, "from crates.io"),
+            ({"source": "git+https://example.invalid/other"}, "from crates.io"),
+            ({"name": "gmp-mpfr-sys"}, "GMP-free"),
+            ({"version": "1.0.1"}, "differ from the normalized qlirgo lock"),
+        ]:
+            with self.subTest(change=change):
+                self.metadata["packages"][-1] = {**dependency, **change}
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.receipt()
+
+    def public_fixture(self, work):
+        source = self.source.with_name("qlirgo-0.3.2")
+        source.mkdir()
+        for path in (self.manifest, self.manifest.with_name("Cargo.toml.orig"), self.lock):
+            shutil.copyfile(path, source / path.name)
+        commit = "a" * 40
+        (source / ".cargo_vcs_info.json").write_text(json.dumps({"git": {"sha1": commit}, "path_in_vcs": ""}))
+        crate = self.archive.with_name("qlirgo-0.3.2.crate")
+        with tarfile.open(crate, "w:gz") as archive:
+            archive.add(source, arcname=source.name)
+        digest = hashlib.sha256(crate.read_bytes()).hexdigest()
+        target = TARGETS[0]
+        trace = []
+        compiler = f"rustc 1.85.0\nrelease: 1.85.0\nhost: {target}\n"
+
+        def command(args, *, env, cwd, text=False):
+            self.assertEqual(cwd, work)
+            self.assertEqual(Path(env["CARGO_HOME"]), work / "cargo")
+            self.assertEqual(Path(env["HOME"]), work / "home")
+            if args[0] == Path("/reviewed/rustc"):
+                self.assertEqual(args[1:], ["-vV"])
+                return compiler
+            self.assertEqual(args[0], Path("/reviewed/cargo"))
+            trace.append(args[1:])
+            if args[1] == "info":
+                shutil.copytree(self.home / "registry", work / "cargo/registry")
+            if args[1] == "metadata":
+                metadata = copy.deepcopy(self.metadata)
+                for row in metadata["packages"]:
+                    folder = source if row["name"] == "qlirgo" else self.source
+                    row["manifest_path"] = str(work / "cargo" / folder.relative_to(self.home) / "Cargo.toml")
+                return json.dumps(metadata).encode()
+            if args[1] == "install":
+                self.assertEqual(args[2:11], ["qlirgo", "--registry", "crates-io", "--version", "=0.3.2",
+                                             "--locked", "--bins", "--target", target])
+                self.assertEqual(args[11:], ["--root", work / "installed"])
+                prefix = work / "installed"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / ".crates2.json").write_text(json.dumps({
+                    "installs": {f"qlirgo 0.3.2 ({REGISTRY})": {
+                        "target": target, "bins": list(TOOLS), "rustc": compiler,
+                        "profile": "release", "version_req": "=0.3.2",
+                    }}
+                }))
+                for name in TOOLS:
+                    (prefix / "bin" / name).write_bytes(name.encode())
+            return b""
+
+        return command, commit, digest, target, trace
+
+    def verified_build(self):
+        work = self.manifest.parent / "public-test"
+        work.mkdir()
+        command, commit, digest, target, trace = self.public_fixture(work)
+
+        def version(path, args, environment, tool):
+            self.assertEqual(args, ["--version"])
+            self.assertEqual(path.parent, work / "installed/bin")
+            return dict(command="version", result=dict(tool=dict(name=tool, version="0.3.2",
+                qleisli_version="0.3.2", executable_sha256=sha256(path.read_bytes()))))
+
+        with patch("verify_published_registry.cargo_toolchain",
+                   return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
+                patch("verify_published_registry.subprocess.check_output", side_effect=command), \
+                patch("verify_published_registry.platform.platform", return_value="test native host"), \
+                patch("verify_published_registry.invoke", side_effect=version):
+            receipt = verify(work, target, commit, digest, self.checksum)
+        self.assertEqual([call[0] for call in trace], ["info", "fetch", "metadata", "install"])
+        self.assertEqual(receipt["qlirgo_version"], "0.3.2")
+        self.assertEqual(receipt["registry"], REGISTRY)
+        self.assertEqual(receipt["qlirgo_archive"]["sha256"], digest)
+        self.assertEqual(receipt["support"]["archive_sha256"], self.checksum)
+        self.assertEqual(receipt["installed"]["qlirgo"]["sha256"], sha256(b"qlirgo"))
+        return work, receipt
+
+    def test_public_registry_build_binds_both_approved_archives_before_installing(self):
+        self.verified_build()
+
+    def test_public_registry_handoff_survives_the_clean_installation_and_keeps_native_modes(self):
+        work, receipt = self.verified_build()
+        output = work.parent / "registry.tar"
+        args = ["verify_published_registry.py", "--target", receipt["target"],
+                "--qlirgo-commit", receipt["qlirgo_commit"], "--qlirgo-sha256", receipt["qlirgo_archive"]["sha256"],
+                "--support-sha256", self.checksum, "--retain-archive", str(output)]
+
+        def verified_install(directory, *inputs):
+            shutil.copytree(work, directory, dirs_exist_ok=True)
+            return receipt.copy()
+
+        producer = {"GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW_REF": "workflow@ref",
+                    "GITHUB_WORKFLOW_SHA": "b" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "2"}
+        with patch.dict(os.environ, producer), patch("sys.argv", args), \
+                patch("verify_published_registry.verify", side_effect=verified_install), patch("builtins.print") as emit:
+            registry_main()
+        record = json.loads(emit.call_args.args[0])
+        identity = record.pop("handoff")
+        self.assertEqual(identity["size"], output.stat().st_size)
+        self.assertEqual(identity["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+        self.assertEqual(record["producer"]["attempt"], 2)
+        check = ["registry_handoff.py", "--archive", str(output), "--sha256", identity["sha256"],
+                 "--target", receipt["target"]]
+        with patch("sys.argv", check), patch("builtins.print") as emit, \
+                patch("subprocess.Popen", side_effect=AssertionError("Offline validation started a process")):
+            handoff_main()
+        self.assertEqual(json.loads(emit.call_args.args[0]), record)
+        with tarfile.open(output) as archive:
+            expected = [RECEIPT, QLIRGO_CRATE, SUPPORT_CRATE] + ["bin/" + name for name in TOOLS]
+            self.assertEqual(archive.getnames(), expected)
+            for name in TOOLS:
+                entry = archive.getmember("bin/" + name)
+                self.assertEqual(entry.mode, 0o755)
+                self.assertEqual(archive.extractfile(entry).read(), name.encode())
+            for name in (QLIRGO_CRATE, SUPPORT_CRATE):
+                self.assertEqual(archive.extractfile(name).read(), (self.archive.parent / name).read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "wrong build"):
+            check_handoff(output, identity["sha256"], TARGETS[1])
+        with self.assertRaisesRegex(RuntimeError, "SHA-256 differs"):
+            check_handoff(output, "a" * 64, receipt["target"])
+
+    def test_public_registry_handoff_refuses_substitution_and_existing_destinations(self):
+        work, receipt = self.verified_build()
+        cache = work / "cargo" / self.archive.parent.relative_to(self.home)
+        binaries = work / "installed/bin"
+        output = work.parent / "registry.tar"
+        for source in (cache / QLIRGO_CRATE, cache / SUPPORT_CRATE, binaries / "qlidoc"):
+            with self.subTest(source=source):
+                original = source.read_bytes()
+                source.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                with self.assertRaisesRegex(RuntimeError, "bytes differ"):
+                    retain_handoff(output, receipt, cache, binaries)
+                self.assertFalse(output.exists())
+                source.write_bytes(original)
+        output.write_bytes(b"previous result")
+        with self.assertRaises(FileExistsError):
+            retain_handoff(output, receipt, cache, binaries)
+        self.assertEqual(output.read_bytes(), b"previous result")
+
+    def test_registry_handoff_checks_the_inventory_modes_and_links_even_with_a_new_digest(self):
+        work, receipt = self.verified_build()
+        cache = work / "cargo" / self.archive.parent.relative_to(self.home)
+        original = work.parent / "original.tar"
+        retain_handoff(original, receipt, cache, work / "installed/bin")
+        for mutation in ("linked", "mode", "missing", "duplicate"):
+            changed = work.parent / (mutation + ".tar")
+            with self.subTest(mutation=mutation):
+                with tarfile.open(original) as source, tarfile.open(changed, "w") as destination:
+                    for entry in source:
+                        data = source.extractfile(entry)
+                        if entry.name == "bin/qlirgo":
+                            if mutation == "missing":
+                                continue
+                            if mutation == "linked":
+                                entry.type, entry.linkname, entry.size = tarfile.SYMTYPE, "other", 0
+                            if mutation == "mode":
+                                entry.mode = 0o644
+                            if mutation == "duplicate":
+                                destination.addfile(entry, source.extractfile(entry))
+                        destination.addfile(entry, data)
+                digest = hashlib.sha256(changed.read_bytes()).hexdigest()
+                with self.assertRaisesRegex(RuntimeError, "inventory|type or mode"):
+                    check_handoff(changed, digest, receipt["target"])
+
+    def test_public_registry_refuses_unapproved_support_before_fetch_and_install(self):
+        work = self.manifest.parent / "public-test"
+        work.mkdir()
+        command, commit, digest, target, trace = self.public_fixture(work)
+        with patch("verify_published_registry.cargo_toolchain",
+                   return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
+                patch("verify_published_registry.subprocess.check_output", side_effect=command), \
+                patch("verify_published_registry.invoke") as launch:
+            with self.assertRaisesRegex(RuntimeError, "Support lock checksum differs"):
+                verify(work, target, commit, digest, "f" * 64)
+        self.assertEqual([call[0] for call in trace], ["info"])
+        launch.assert_not_called()
+
+    def test_public_registry_rejects_transitive_gmp_before_fetch(self):
+        self.lock.write_text(self.lock.read_text() + '[[package]]\nname="gmp-mpfr-sys"\nversion="1.0.0"\n'
+                             f'source="{REGISTRY}"\n')
+        work = self.manifest.parent / "public-test"
+        work.mkdir()
+        command, commit, digest, target, trace = self.public_fixture(work)
+        with patch("verify_published_registry.cargo_toolchain",
+                   return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
+                patch("verify_published_registry.subprocess.check_output", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "GMP-free"):
+                verify(work, target, commit, digest, self.checksum)
+        self.assertEqual([call[0] for call in trace], ["info"])
+
+    def test_public_registry_refuses_an_unapproved_qlirgo_archive_before_using_its_manifest(self):
+        work = self.manifest.parent / "public-test"
+        work.mkdir()
+        command, commit, _, target, trace = self.public_fixture(work)
+        with patch("verify_published_registry.cargo_toolchain",
+                   return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
+                patch("verify_published_registry.subprocess.check_output", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "Cached qlirgo crate checksum differs"):
+                verify(work, target, commit, "f" * 64, self.checksum)
+        self.assertEqual([call[0] for call in trace], ["info"])
+
+    def test_public_registry_refuses_the_wrong_installed_registry_source(self):
+        prefix = self.manifest.parent / "installed"
+        prefix.mkdir()
+        (prefix / ".crates2.json").write_text(json.dumps({
+            "installs": {"qlirgo 0.3.2 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
+        }))
+        with self.assertRaisesRegex(RuntimeError, "exact crates.io qlirgo installation"):
+            installed_tools(prefix, TARGETS[0], "fixture compiler", {})
 
 
 if __name__ == "__main__":
