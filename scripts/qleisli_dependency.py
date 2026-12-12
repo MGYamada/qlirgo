@@ -163,10 +163,10 @@ def package_files(root):
     return result
 
 
-def verify_registry_archive(archive, source, expected_checksum):
+def verify_registry_archive(archive, source, expected_checksum, *, package="support crate"):
     require(archive.is_file() and archive.resolve() == archive, "Missing or linked cached registry archive")
     raw = archive.read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == expected_checksum, "Cached support crate checksum differs")
+    require(hashlib.sha256(raw).hexdigest() == expected_checksum, f"Cached {package} checksum differs")
     entries = {}
     prefix = source.name + "/"
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as package:
