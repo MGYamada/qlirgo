@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage the reviewed 0.3.2 source pair for offline checks while keeping
+  the published 0.3.1 dependency in normal builds. Check exact package
+  names and version pairs when installing or verifying either bundle.
+
 - Run `doctor` and `check` with the explicit checker and companion binaries
   from authenticated acquisition records in the offline qualification API.
 

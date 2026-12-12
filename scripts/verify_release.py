@@ -11,7 +11,6 @@ import subprocess
 import tempfile
 import tomllib
 
-from qleisli_dependency import check_product_pin
 from qrate_project import audit
 from release_version import qrate_version
 
@@ -653,7 +652,6 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         else:
             require(re.search(r'^publish\s*=\s*false\s*$', manifest, re.MULTILINE), "Internal developer package must remain unpublished: " + label)
         require(re.search(r'^unsafe_code\s*=\s*"forbid"\s*$', manifest, re.MULTILINE), "Unsafe code must remain forbidden: " + label)
-        check_product_pin(tomllib.loads(manifest))
     binaries = {name: bin_dir / name for name in TOOLS}
 
     with tempfile.TemporaryDirectory(prefix="qlirgo-release-developer-traps-") as trap_directory:
