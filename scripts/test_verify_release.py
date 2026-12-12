@@ -20,8 +20,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         for label, content in {
-            "Cargo.toml": '[package]\nname="qleisli"\nversion="0.3.1"\n',
-            "stdlib/Qlirgo.toml": 'schema-version=2\n[qrate]\nname="std"\nversion="0.3.1"\nedition="2026"\n',
+            "Cargo.toml": f'[package]\nname="qleisli"\nversion="{verifier.QLEISLI_VERSION}"\n',
+            "stdlib/Qlirgo.toml": f'schema-version=2\n[qrate]\nname="std"\nversion="{verifier.QLEISLI_VERSION}"\nedition="2026"\n',
             "stdlib/src/a.qli": "unitary fn a(q:Q<Bit>)->Q<Bit>{q}\n",
             "stdlib/src/b.qli": "unitary fn b(q:Q<Bit>)->Q<Bit>{h(q)}\n",
             "src/frontend/source.rs": '''impl BundledRegistry {
@@ -123,8 +123,8 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_full_release_pair_and_explicit_edition_are_not_inferred(self):
         path = self.root / "stdlib/Qlirgo.toml"
         original = path.read_text()
-        for old, new in [('version="0.3.1"', 'version="0.3.0-beta"'),
-                         ('version="0.3.1"', 'version="0.3.0-beta+other"'),
+        for old, new in [(f'version="{verifier.QLEISLI_VERSION}"', 'version="0.3.0-beta"'),
+                         (f'version="{verifier.QLEISLI_VERSION}"', 'version="0.3.0-beta+other"'),
                          ('edition="2026"', 'edition="2027"'),
                          ('edition="2026"', ''), ('name="std"', 'name="other"')]:
             with self.subTest(new=new):
@@ -141,16 +141,29 @@ class ReleaseMetadataTests(unittest.TestCase):
 
     def test_explicit_candidate_version_requires_a_matching_compiler_and_std(self):
         manifest = self.root / "Cargo.toml"
-        manifest.write_text(manifest.read_text().replace('version="0.3.1"', 'version="0.3.2"'))
+        other = "0.3.2" if verifier.QLEISLI_VERSION == "0.3.1" else "0.3.1"
+        manifest.write_text(manifest.read_text().replace(verifier.QLEISLI_VERSION, other))
         with self.assertRaisesRegex(RuntimeError, "Unexpected intended Qleisli source version"):
             verifier.expected_std(self.root)
         with self.assertRaisesRegex(RuntimeError, "Incorrect full Qleisli/std pair"):
-            verifier.expected_std(self.root, expected_product="0.3.2")
+            verifier.expected_std(self.root, expected_product=other)
         std_manifest = self.root / "stdlib/Qlirgo.toml"
-        std_manifest.write_text(std_manifest.read_text().replace('version="0.3.1"', 'version="0.3.2"'))
-        std, _ = verifier.expected_std(self.root, expected_product="0.3.2")
-        self.assertEqual(std["qleisli_version"], "0.3.2")
-        self.assertEqual(std["std"]["version"], "0.3.2")
+        std_manifest.write_text(std_manifest.read_text().replace(verifier.QLEISLI_VERSION, other))
+        std, _ = verifier.expected_std(self.root, expected_product=other)
+        self.assertEqual(std["qleisli_version"], other)
+        self.assertEqual(std["std"]["version"], other)
+
+    def test_normalized_package_requires_one_matching_registry_dependency(self):
+        legacy = dict(name="qleisli", req="=0.3.1", source=verify_package.REGISTRY)
+        support = dict(name="qleisli-tooling", rename="qleisli", req="=0.3.2", source=verify_package.REGISTRY)
+        verify_package.check_packaged_dependency([legacy], "0.3.1")
+        verify_package.check_packaged_dependency([support], "0.3.2")
+        for invalid in ([], [legacy], [support, legacy], [dict(support, rename=None)],
+                        [dict(support, source=None)], [dict(support, name="qleisli")],
+                        [dict(support, req="0.3.2")], [dict(support, kind="dev")],
+                        [dict(support, optional=True)], [dict(support, target="cfg(unix)")]):
+            with self.subTest(dependencies=invalid), self.assertRaisesRegex(RuntimeError, "registry Qleisli"):
+                verify_package.check_packaged_dependency(invalid, "0.3.2")
 
     def test_explicit_symlink_kernel_is_normalized_in_actual_execution_environment(self):
         real = self.root / "kernel"

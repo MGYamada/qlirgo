@@ -13,7 +13,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from qleisli_dependency import (complete_qleisli_vendor, dependency_root, main, package_files,
+from qleisli_dependency import (check_product_pin, complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
 from registry_handoff import QLIRGO_CRATE, RECEIPT, SUPPORT_CRATE, check_handoff, main as handoff_main, retain_handoff
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
@@ -69,12 +69,35 @@ class DependencyAssociationTests(unittest.TestCase):
         source_manifest = Path(__file__).resolve().parent.parent / "Cargo.toml"
         manifest = tomllib.loads(source_manifest.read_text(encoding="utf-8"))
         self.assertEqual(manifest["dependencies"]["qleisli"], {"workspace": True})
-        self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"], "=0.3.1")
+        check_product_pin(manifest)
         self.manifest.write_bytes(source_manifest.read_bytes())
-        self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
+        if manifest["package"]["version"] == "0.3.1":
+            self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"], "=0.3.1")
+            self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
+        else:
+            self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"],
+                             {"package": "qleisli-tooling", "version": "=0.3.2"})
+            with self.assertRaisesRegex(RuntimeError, "Unsupported Qleisli dependency declaration"):
+                dependency_root(self.metadata, self.manifest)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
                                  '[workspace.dependencies.qleisli]\nversion="=0.3.1"\n')
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
+
+    def test_source_pair_rejects_compiler_substitution_and_overrides(self):
+        support = {"package": "qleisli-tooling", "version": "=0.3.2"}
+        for version, expected, wrong in (("0.3.1", "=0.3.1", support), ("0.3.2", support, "=0.3.1")):
+            for name in ("qlirgo", "qlilint-engine"):
+                deps = {"qleisli": expected}
+                data = {"package": {"name": name, "version": version}, "dependencies": deps}
+                if name == "qlirgo":
+                    data.update(dependencies={"qleisli": {"workspace": True}}, workspace={"dependencies": deps})
+                check_product_pin(data)
+                with self.assertRaises(RuntimeError):
+                    check_product_pin(dict(data, patch={}))
+                for pin in (wrong, "=0.3.2", dict(support, path="../local"), dict(support, version="0.3.2")):
+                    deps["qleisli"] = pin
+                    with self.subTest(name=name, version=version, pin=pin), self.assertRaises(RuntimeError):
+                        check_product_pin(data)
 
     def test_workspace_inheritance_never_searches_ancestors_or_repairs_malformed_pins(self):
         invalid = [
