@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let Unix installers bind a rehearsal build of the qlirgo CLI to a protected
+  acquisition directory. Verify the acquired checker for `doctor` and `check`
+  without manual selection or fallback. Keep source builds unchanged.
+
 - Stage the reviewed 0.3.2 source pair for offline checks while keeping
   the published 0.3.1 dependency in normal builds. Check exact package
   names and version pairs when installing or verifying either bundle.

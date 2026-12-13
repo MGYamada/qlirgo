@@ -3,8 +3,8 @@
 The v0.3.2 qualification code verifies an installed Qleisli and qlirgo pair
 against route-specific records. `qlirgo::qualification::run_qualified` lets the
 acquisition verifier run the regular `doctor` and `check` commands with its
-authenticated records and selected installation. The standard executable
-still needs the production acquisition and selection interface.
+authenticated records and selected installation. An installer-bound rehearsal build uses the same verification path from the
+ordinary CLI. Production acquisition and activation remain under review.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
@@ -88,7 +88,60 @@ commands in a fresh temporary installation with the developer's checker
 selection removed. Run the test executable with networking disabled when
 recording an offline rehearsal.
 
-Production signing roots, acquisition
-authentication, time and revocation policy, and the final route selection
-interface still require review before the official executable can enable
-these commands.
+## Installed CLI rehearsal
+
+On Unix the installer can bind a rehearsal build at compile time by setting
+`QLIRGO_INSTALLED_PAIR` to `<route>:<absolute directory>` for Cargo. The
+accepted route names are `candidate`, `crates_io` and `prebuilt`. Each build
+is specific to a route and a location for the protected acquisition state.
+Verify the actual resulting binary digest for that route. A registry build
+must use the matching crate and locks. Prebuilt bundles need a consistent
+administrator-managed location across the supported installations.
+
+With a bound build, users run `qlirgo doctor`, `qlirgo new first`, then
+`qlirgo check` inside `first`. No kernel option, Cargo, Lean, Python or
+network service is needed by these commands. Changing the binding in the
+runtime environment has no effect. Missing or invalid records stop native
+verification even when `QLEISLI_KERNEL` or a checker on PATH is available.
+A missing binding at **build** time preserves source/developer behavior.
+An empty or malformed binding fails closed.
+
+The acquisition verifier must authenticate the expected pins independently,
+call `verify_acquired_assets` with the three archives, check the installation,
+and provision these four files outside project control before first use.
+
+- `acquisition.json` is the trusted handoff from that verifier. Its exact
+  schema 1 fields are `schema`, `route`, `target`, `companion_target`,
+  `os_abi`, `snapshot_sha256`, `revocations_sha256`, `acquired_at`,
+  `max_offline_seconds`, `clock`, `upstream_prefix` and `companion_bin`.
+  Both paths are absolute. The last two directories contain the upstream
+  installation and the four companion commands, respectively.
+- `snapshot.json`, `revocations.json` and `compatibility.json` retain the exact
+  record bytes. The verifier checks the first two against the handoff and
+  the last one against the snapshot on each use.
+
+The directory hierarchy and files must be owned by root or the effective
+user, without group or other write permission. Use physical paths without
+symlinks. Each file must be regular, nonempty and at most 1 MiB. The installer
+and operator must also restrict ACLs and writes by the same account. The
+CLI relies on this protected channel. It cannot authenticate a handoff
+written by an untrusted issuer or detect a substituted trusted directory
+controlled by that account.
+
+Times use Unix seconds. For a rehearsal whose operator explicitly selects
+`system_utc`, qlirgo samples the system clock at verification. It rejects a
+stored verification time or unknown clock. This assumes a trustworthy system
+clock and provides no independent rollback protection. Production issuers,
+trusted time, maximum lifetime and provisioning policy are still open.
+
+The bound build supports native decisions for `doctor` and `check` only.
+It rejects `build`, `lint` and `doc --test` until those operations can use
+the same verified pair. Scaffolding and syntax-only operations retain their
+existing behavior. The standalone tools have separate command interfaces.
+
+Run `cargo test --frozen --lib installed_cli_uses_only_the_acquired_pair -- --ignored`
+with the matching test kernel available to the harness to exercise an actual
+bound executable. This creates a temporary protected directory under the
+operator's home, builds a separate set of commands, then removes the developer
+environment from first use. Synthetic records exercise the registry route.
+The test cannot qualify a published package.

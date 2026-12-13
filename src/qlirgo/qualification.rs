@@ -22,6 +22,7 @@ use super::request::{QrateOperation, Request};
 use super::{FORMAT, doctor, environment::EffectiveStd, manifest, operations, run_request};
 
 mod compatibility;
+pub(super) mod installed;
 pub use compatibility::RinfProfile;
 
 const RECORD_LIMIT: usize = 1 << 20;
@@ -254,32 +255,44 @@ pub fn run_qualified(
     installed: Installed<'_>,
 ) -> Report {
     run_request(args, |request| {
-        let capture = || BoundPair::capture(acquisition, records, installed);
-        let result = match request {
-            Request::Doctor => capture().and_then(|pair| pair.doctor(acquisition)),
-            Request::Qrate {
-                operation: QrateOperation::Check,
-                manifest,
-            } => capture().and_then(|pair| pair.check(manifest.as_deref(), acquisition)),
-            _ => Err(failure("qualified execution supports doctor and check")),
-        };
-        result.map_err(|mut diagnostic| {
-            if diagnostic.id == "pair_qualification" {
-                diagnostic.suggestion = Some(match acquisition.route {
-                    Route::Candidate => {
-                        "Reacquire the pinned candidate tools and their qualification records."
-                    }
-                    Route::CratesIo => {
-                        "Reinstall Qleisli from its matching release package and the exact qlirgo release from crates.io, then reacquire the registry qualification records."
-                    }
-                    Route::Prebuilt => {
-                        "Reinstall the matching Qleisli package and verified prebuilt qlirgo bundle, then reacquire the bundle qualification records."
-                    }
-                }.into());
-            }
-            diagnostic
-        })
+        execute_qualified(request, acquisition, records, installed)
+            .map_err(|error| repair(acquisition.route, error))
     })
+}
+
+fn execute_qualified(
+    request: &Request,
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    installed: Installed<'_>,
+) -> Result<Report, Diagnostic> {
+    let capture = || BoundPair::capture(acquisition, records, installed);
+    match request {
+        Request::Doctor => capture().and_then(|pair| pair.doctor(acquisition)),
+        Request::Qrate {
+            operation: QrateOperation::Check,
+            manifest,
+        } => capture().and_then(|pair| pair.check(manifest.as_deref(), acquisition)),
+        _ => Err(failure("qualified execution supports doctor and check")),
+    }
+}
+
+fn repair(route: Route, mut diagnostic: Diagnostic) -> Diagnostic {
+    if diagnostic.id == "pair_qualification" {
+        let advice = match route {
+            Route::Candidate => {
+                "Reacquire the pinned candidate tools and their qualification records."
+            }
+            Route::CratesIo => {
+                "Reinstall Qleisli from its matching release package and the exact qlirgo release from crates.io, then reacquire the registry qualification records."
+            }
+            Route::Prebuilt => {
+                "Reinstall the matching Qleisli package and verified prebuilt qlirgo bundle, then reacquire the bundle qualification records."
+            }
+        };
+        diagnostic.suggestion = Some(advice.into());
+    }
+    diagnostic
 }
 
 fn probe(kernel: &Kernel) -> Result<crate::adapter::CheckedSources, Diagnostic> {
