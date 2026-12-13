@@ -58,8 +58,9 @@ fn exercise_cli(bound: bool) {
             .env_remove("QLIRGO_INSTALLED_PAIR");
         (prefix.join("share/qlirgo/crates-io"), prefix.join("bin"))
     };
+    // Cargo 1.85 install still tries to refresh the index with --frozen.
     let build = cargo
-        .args(["--frozen", "--bins", "--target-dir"])
+        .args(["--locked", "--offline", "--bins", "--target-dir"])
         .arg(&output)
         .status()
         .unwrap();
