@@ -3,8 +3,9 @@
 The v0.3.2 qualification code verifies an installed Qleisli and qlirgo pair
 against route-specific records. `qlirgo::qualification::run_qualified` lets the
 acquisition verifier run the regular `doctor` and `check` commands with its
-authenticated records and selected installation. An installer-bound rehearsal build uses the same verification path from the
-ordinary CLI. Production acquisition and activation remain under review.
+authenticated records and selected installation. The ordinary Cargo install
+and explicitly bound builds use this same verification path. Production
+authentication and rollout remain under review.
 
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
@@ -88,13 +89,68 @@ commands in a fresh temporary installation with the developer's checker
 selection removed. Run the test executable with networking disabled when
 recording an offline rehearsal.
 
+## Ordinary Cargo installation
+
+The 0.3.2 rehearsal uses an ordinary tracked Cargo installation of all four
+executables. The installer pairs that installation with the native Qleisli
+package. Cargo builds the tools without a special environment variable.
+The package alone supplies neither a native checker nor the authority to
+trust one.
+
+After the installation has been paired, run these commands outside any
+existing project.
+
+```sh
+qlirgo doctor
+qlirgo new first
+cd first
+qlirgo check
+```
+
+Both commands that verify code report the actual checker and the
+`crates_io` qualification. No compiler, package manager, network access,
+checker path or build-time binding is required for first use.
+
+### Installer responsibilities
+
+1. Install the exact matched releases, retaining the three reviewed archives.
+   Use a protected native installation prefix, including its ancestors.
+   Independently authenticate the expected snapshot and revocation digests,
+   the registry route, the policy and the installation paths.
+2. On the native host, call `qlirgo::qualification::provision_registry_pair`
+   with the approved acquisition, records, archive paths and installed
+   directories. This interface requires approval of the system UTC clock.
+   It checks the three archives and installed components and publishes the
+   four records together at `<prefix>/share/qlirgo/crates-io`. Existing
+   records are never replaced. Refresh through a newly qualified installation.
+3. Run the commands above with the installed executable. Repeat in an
+   independent offline environment. Keep the actual receipt and the
+   distribution-specific approval separate from the rehearsal.
+
+The CLI resolves the physical executable in `<prefix>/bin`. This covers
+both Cargo's default prefix and a custom `--root`. The presence of Cargo's
+`.crates2.json` or `.crates.toml` selects the tracked layout for 0.3.2.
+Their contents supply no trusted identity or paths. An existing
+`share/qlirgo` directory also requires records, including in the 0.3.1
+source rehearsal. The installation owner must retain the tracking files
+and protect the entire prefix against unauthorized writes. Untracked copies
+without this layout are outside the registry route.
+
+The CLI requires the handoff to select that exact physical bin directory.
+It ignores the caller's Cargo settings, project files, checker overrides
+and PATH for this selection. A missing directory, a redirected record,
+a different route or an invalid component stops verification. Reacquire the
+matched pair through the installer. Setting an environment variable cannot
+repair an incomplete installation.
+
 ## Installed CLI rehearsal
 
-On Unix the installer can bind a rehearsal build at compile time by setting
+On Unix an explicit build-time binding takes precedence over automatic
+registry selection. An installer can select such a binding by setting
 `QLIRGO_INSTALLED_PAIR` to `<route>:<absolute directory>` for Cargo. The
 accepted route names are `candidate`, `crates_io` and `prebuilt`. Each build
 is specific to a route and a location for the protected acquisition state.
-Verify the actual resulting binary digest for that route. A registry build
+Verify the actual resulting binary digest for that route. All registry builds
 must use the matching crate and locks. Prebuilt bundles need a consistent
 administrator-managed location across the supported installations.
 
@@ -103,8 +159,8 @@ With a bound build, users run `qlirgo doctor`, `qlirgo new first`, then
 network service is needed by these commands. Changing the binding in the
 runtime environment has no effect. Missing or invalid records stop native
 verification even when `QLEISLI_KERNEL` or a checker on PATH is available.
-A missing binding at **build** time preserves source/developer behavior.
-An empty or malformed binding fails closed.
+Without a build-time binding, the CLI checks for the Cargo layout above
+before using source behavior. An empty or malformed binding fails closed.
 
 The acquisition verifier must authenticate the expected pins independently,
 call `verify_acquired_assets` with the three archives, check the installation,
@@ -134,11 +190,14 @@ stored verification time or unknown clock. This assumes a trustworthy system
 clock and provides no independent rollback protection. Production issuers,
 trusted time, maximum lifetime and provisioning policy are still open.
 
-The bound build supports native decisions for `doctor` and `check` only.
-It rejects `build`, `lint` and `doc --test` until those operations can use
+Both installed modes support native decisions for `doctor` and `check` only.
+They reject `build`, `lint` and `doc --test` until those operations can use
 the same verified pair. Scaffolding and syntax-only operations retain their
 existing behavior. The standalone tools have separate command interfaces.
 
+Run `cargo test --frozen --lib cargo_install_uses_registry_records_without_a_build_binding -- --ignored`
+to test a Cargo installation from the checkout, including provisioning,
+a second prefix with identical tools and a redirected acquisition directory.
 Run `cargo test --frozen --lib installed_cli_uses_only_the_acquired_pair -- --ignored`
 with the matching test kernel available to the harness to exercise an actual
 bound executable. This creates a temporary protected directory under the

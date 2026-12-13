@@ -8,14 +8,14 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustix::fs::{Mode, OFlags, open, openat};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{
     Acquisition, Diagnostic, Installed, PairRecords, QrateOperation, RECORD_LIMIT, Report, Request,
     Route, execute_qualified, failure, operations, repair,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Handoff {
     schema: u32,
@@ -32,29 +32,127 @@ struct Handoff {
     companion_bin: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Clock {
     SystemUtc,
 }
 
-pub(in crate::qlirgo) fn execute(request: &Request, binding: &str) -> Result<Report, Diagnostic> {
-    match request {
+/// Provision a fresh tracked Cargo installation after the caller has
+/// authenticated both pins and approved the system UTC clock for offline use.
+/// The caller controls writes to the physical installation during activation.
+/// An existing record set is never replaced.
+pub fn provision_registry_pair(
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    assets: super::AcquiredAssets<'_>,
+    installed: Installed<'_>,
+) -> Result<(), Diagnostic> {
+    use crate::snapshot::{Files, InputDirectory};
+    use rustix::fs::mkdirat;
+
+    let bin = installed.companion_bin;
+    let upstream = installed.upstream_prefix;
+    if acquisition.route != Route::CratesIo
+        || super::running_companion_target() != Some(acquisition.companion_target)
+        || !bin.is_absolute()
+        || !bin.ends_with("bin")
+        || !upstream.is_absolute()
+    {
+        return Err(failure(
+            "expected a native crates.io pair and absolute installation paths",
+        ));
+    }
+    authority(bin)?;
+    let prefix = bin
+        .parent()
+        .ok_or_else(|| failure("missing Cargo prefix"))?;
+    let verified = super::verified_assets(acquisition, records, assets)?;
+    super::verify_installed(&verified.snapshot, installed)?;
+    let handoff = Handoff {
+        schema: 1,
+        route: Route::CratesIo,
+        target: acquisition.target.into(),
+        companion_target: acquisition.companion_target.into(),
+        os_abi: acquisition.os_abi.into(),
+        snapshot_sha256: acquisition.snapshot_sha256.into(),
+        revocations_sha256: acquisition.revocations_sha256.into(),
+        acquired_at: acquisition.acquired_at,
+        max_offline_seconds: acquisition.max_offline_seconds,
+        clock: Clock::SystemUtc,
+        upstream_prefix: upstream.to_owned(),
+        companion_bin: bin.to_owned(),
+    };
+    let bytes = serde_json::to_vec(&handoff)
+        .map_err(|err| failure(format!("cannot serialize acquisition.json: {err}")))?;
+    if bytes.len() > RECORD_LIMIT {
+        return Err(failure("acquisition.json exceeds the record limit"));
+    }
+    let files = Files::from([
+        ("acquisition.json".into(), bytes),
+        ("snapshot.json".into(), records.snapshot.to_vec()),
+        ("revocations.json".into(), records.revocations.to_vec()),
+        ("compatibility.json".into(), records.compatibility.to_vec()),
+    ]);
+    let mut parent = prefix.to_owned();
+    for name in ["share", "qlirgo"] {
+        let directory = authority(&parent)?;
+        match mkdirat(&directory, name, Mode::from_raw_mode(0o755)) {
+            Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+            Err(err) => return Err(failure(format!("cannot create {name}: {err}"))),
+        }
+        parent.push(name);
+    }
+    authority(&parent)?;
+    let held = InputDirectory::open(&parent)
+        .map_err(|err| failure(format!("cannot retain registry directory: {err}")))?;
+    crate::publication::publish_new_at(&held, Path::new("crates-io"), &files, &Default::default())
+        .map_err(|err| failure(format!("cannot install registry records: {err}")))
+}
+
+// Only the physical Cargo prefix may supply registry records. Tracking files
+// indicate an installation, never an authority or a source of digests.
+fn cargo_bin(image: &Path, version: &str) -> Result<Option<PathBuf>, Diagnostic> {
+    let Some(bin) = image.parent().filter(|p| p.ends_with("bin")) else {
+        return Ok(None);
+    };
+    let Some(root) = bin.parent() else {
+        return Ok(None);
+    };
+    let present = |name: &str| match root.join(name).symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(failure(format!(
+            "cannot inspect {name} in the Cargo prefix: {e}"
+        ))),
+    };
+    // The published 0.3.1 contract predates acquisition records. Its source
+    // rehearsal can opt in by provisioning the same protected directory.
+    if present("share/qlirgo")?
+        || (version != "0.3.1" && (present(".crates2.json")? || present(".crates.toml")?))
+    {
+        Ok(Some(bin.to_owned()))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(in crate::qlirgo) fn execute(
+    request: &Request,
+    binding: Option<&str>,
+) -> Result<Report, Diagnostic> {
+    let supported = match request {
         Request::Doctor
         | Request::Qrate {
             operation: QrateOperation::Check,
             ..
-        } => {}
+        } => true,
         Request::Qrate {
             operation: QrateOperation::Build,
             ..
         }
         | Request::Lint { .. }
-        | Request::DocumentTest(_) => {
-            return Err(failure(
-                "this installed pair supports native verification only for doctor and check",
-            ));
-        }
+        | Request::DocumentTest(_) => false,
         Request::Help
         | Request::Version
         | Request::Scaffold { .. }
@@ -66,17 +164,39 @@ pub(in crate::qlirgo) fn execute(request: &Request, binding: &str) -> Result<Rep
             operation: QrateOperation::Test,
             ..
         } => return operations::execute(request),
-    }
-    let (route, directory) = match binding.split_once(':') {
-        Some(("candidate", path)) => (Route::Candidate, path),
-        Some(("crates_io", path)) => (Route::CratesIo, path),
-        Some(("prebuilt", path)) => (Route::Prebuilt, path),
-        _ => return Err(failure("invalid installed pair build configuration")),
     };
-    run(request, route, Path::new(directory)).map_err(|error| repair(route, error))
+    let (route, directory, bin) = if let Some(binding) = binding {
+        let (route, path) = match binding.split_once(':') {
+            Some(("candidate", path)) => (Route::Candidate, path),
+            Some(("crates_io", path)) => (Route::CratesIo, path),
+            Some(("prebuilt", path)) => (Route::Prebuilt, path),
+            _ => return Err(failure("invalid installed pair build configuration")),
+        };
+        (route, PathBuf::from(path), None)
+    } else {
+        let image = std::env::current_exe()
+            .and_then(|p| p.canonicalize())
+            .map_err(|err| failure(format!("cannot locate the running qlirgo: {err}")))?;
+        let Some(bin) = cargo_bin(&image, crate::VERSION)? else {
+            return operations::execute(request);
+        };
+        let path = bin.with_file_name("share").join("qlirgo/crates-io");
+        (Route::CratesIo, path, Some(bin))
+    };
+    if !supported {
+        return Err(failure(
+            "this installed pair supports native verification only for doctor and check",
+        ));
+    }
+    run(request, route, &directory, bin.as_deref()).map_err(|error| repair(route, error))
 }
 
-fn run(request: &Request, route: Route, path: &Path) -> Result<Report, Diagnostic> {
+fn run(
+    request: &Request,
+    route: Route,
+    path: &Path,
+    cargo_bin: Option<&Path>,
+) -> Result<Report, Diagnostic> {
     let directory = authority(path)?;
     let handoff: Handoff = serde_json::from_slice(&read(&directory, "acquisition.json")?)
         .map_err(|err| failure(format!("invalid acquisition.json: {err}")))?;
@@ -89,6 +209,14 @@ fn run(request: &Request, route: Route, path: &Path) -> Result<Report, Diagnosti
         return Err(failure(
             "acquisition.json requires absolute installation paths",
         ));
+    }
+    if let Some(bin) = cargo_bin {
+        if handoff.companion_bin != bin {
+            return Err(failure(
+                "acquisition.json names a different Cargo bin directory",
+            ));
+        }
+        authority(bin)?;
     }
     let snapshot = read(&directory, "snapshot.json")?;
     let revocations = read(&directory, "revocations.json")?;
@@ -185,4 +313,29 @@ fn read(directory: &File, name: &str) -> Result<Vec<u8>, Diagnostic> {
         return Err(failure(format!("{name} changed during capture")));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_selection_does_not_require_readable_records_or_cargo_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        let cli = bin.join("qlirgo");
+        let selected = || cargo_bin(&cli, "0.3.2").unwrap();
+        assert_eq!(selected(), None);
+        for name in [".crates.toml", ".crates2.json"] {
+            let marker = root.path().join(name);
+            std::fs::write(&marker, b"not an authority").unwrap();
+            assert_eq!(selected().as_deref(), Some(bin.as_path()));
+            assert_eq!(cargo_bin(&cli, "0.3.1").unwrap(), None);
+            std::fs::remove_file(&marker).unwrap();
+        }
+        std::fs::create_dir_all(root.path().join("share/qlirgo")).unwrap();
+        assert_eq!(selected(), Some(bin));
+        let dev = root.path().join("debug/qlirgo");
+        assert_eq!(cargo_bin(&dev, "0.3.2").unwrap(), None);
+    }
 }

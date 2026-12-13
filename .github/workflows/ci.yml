@@ -148,6 +148,7 @@ jobs:
           cargo +${{ matrix.toolchain }} test --frozen --workspace --all-targets
           cargo +${{ matrix.toolchain }} test --frozen --lib doctor_and_nonempty_qrate_use_the_qualified_checker -- --ignored
           cargo +${{ matrix.toolchain }} test --frozen --lib installed_cli_uses_only_the_acquired_pair -- --ignored
+          cargo +${{ matrix.toolchain }} test --frozen --lib cargo_install_uses_registry_records_without_a_build_binding -- --ignored
       - name: Test Rust API examples
         run: cargo +${{ matrix.toolchain }} test --frozen --workspace --doc
       - name: Check Rust diagnostics

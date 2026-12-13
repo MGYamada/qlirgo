@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select the verified registry pair for `doctor` and `check` in ordinary
+  tracked Cargo installations of the 0.3.2 rehearsal. Installers can verify
+  the archives and installed files and activate the four records together
+  without rebuilding qlirgo or overwriting an existing installation (#176).
+
 - Let Unix installers bind a rehearsal build of the qlirgo CLI to a protected
   acquisition directory. Verify the acquired checker for `doctor` and `check`
   without manual selection or fallback. Keep source builds unchanged.

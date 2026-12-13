@@ -28,20 +28,23 @@ fn error(id: &str, category: &str, message: impl Into<String>) -> Diagnostic {
 /// Run a qlirgo command using arguments without the executable name.
 pub fn run(args: &[OsString]) -> Report {
     run_request(args, |request| {
-        if let Some(binding) = option_env!("QLIRGO_INSTALLED_PAIR") {
-            #[cfg(unix)]
-            return qualification::installed::execute(request, binding);
-            #[cfg(not(unix))]
-            {
-                let _ = binding;
-                return Err(error(
+        let binding = option_env!("QLIRGO_INSTALLED_PAIR");
+        #[cfg(unix)]
+        {
+            qualification::installed::execute(request, binding)
+        }
+        #[cfg(not(unix))]
+        {
+            if binding.is_some() {
+                Err(error(
                     "pair_qualification",
                     "tool",
                     "installed pairs require Unix",
-                ));
+                ))
+            } else {
+                operations::execute(request)
             }
         }
-        operations::execute(request)
     })
 }
 
