@@ -13,6 +13,13 @@ The installer accepts a 0.3.2 bundle only when all four commands report
 0.3.2 with Qleisli 0.3.2 and the `finite-v0` profile. A version mismatch
 or a retired linter name leaves the current installation in place.
 
+An [installer-bound Unix rehearsal](offline-pair-qualification.md#installed-cli-rehearsal)
+selects the acquired pair for `doctor` and `check`. Success adds
+`result.qualification` to schema 2. Invalid acquisition state exits 1 with
+`pair_qualification`, without developer fallback. In that build, other native
+operations (`build`, `lint`, `doc --test`) fail until qualified. The ordinary
+source and published 0.3.1 contracts remain unchanged.
+
 ## Historical published qargo 0.1.9 distribution contract
 
 The following distribution description records the old names and immutable

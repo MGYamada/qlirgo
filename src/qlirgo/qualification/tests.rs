@@ -713,3 +713,5 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
     let output = String::from_utf8(result.stdout).unwrap();
     assert!(output.contains("1 passed"), "{output}");
 }
+
+mod installed_cli;
