@@ -8,7 +8,20 @@ import subprocess
 import tarfile
 import tempfile
 
+from qleisli_dependency import EXPECTED, REGISTRY, SUPPORT_NAME, SUPPORT_VERSION
 from verify_release import DOCUMENTATION_URL, PRODUCT_VERSION, QLEISLI_VERSION, QRATES, TOOLS, files_under, qrate_inputs, require, verify
+
+
+def check_packaged_dependency(dependencies, version):
+    require(version in (EXPECTED, SUPPORT_VERSION), "Unreviewed companion release")
+    name, rename = (SUPPORT_NAME, "qleisli") if version == SUPPORT_VERSION else ("qleisli", None)
+    linked = [dep for dep in dependencies if dep["name"] in ("qleisli", SUPPORT_NAME)
+              or dep.get("rename") == "qleisli"]
+    require(len(linked) == 1 and linked[0]["name"] == name and linked[0].get("rename") == rename
+            and linked[0]["req"] == "=" + version and linked[0]["source"] == REGISTRY
+            and linked[0].get("kind") is None and linked[0].get("target") is None
+            and not linked[0].get("optional"),
+            "Incorrect registry Qleisli dependency or alias")
 
 
 def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None):
@@ -76,9 +89,7 @@ def verify_package(source_root, archive_path, bin_dir, qleisli_source_root=None)
                 "Unresolved path dependency")
         require(all(dependency["source"] is not None for dependency in package["dependencies"]),
                 "Dependency is not available from a registry")
-        compiler = [dependency for dependency in package["dependencies"]
-                    if dependency["name"] == "qleisli"]
-        require(len(compiler) == 1 and compiler[0]["req"] == "=" + QLEISLI_VERSION, "Incorrect Qleisli requirement")
+        check_packaged_dependency(package["dependencies"], QLEISLI_VERSION)
         require(set(files_under(bin_dir.resolve())) == set(TOOLS), "Incorrect installed executable set")
 
     verify(source_root, bin_dir, qleisli_source_root)

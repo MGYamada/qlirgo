@@ -20,10 +20,11 @@ ROOT = Path(__file__).resolve().parent.parent
 STABLE_PREDECESSOR = "0.2.2"
 BETA_VERSION = "0.2.0-beta"
 RENAME_VERSION = "0.3.1"
+SUPPORT_VERSION = "0.3.2"
 
 
 def linter_for(version):
-    return "qlilint" if version == RENAME_VERSION else "qlinties"
+    return "qlilint" if version in (RENAME_VERSION, SUPPORT_VERSION) else "qlinties"
 
 
 def tools_for(version):
@@ -125,7 +126,8 @@ exec {real_mv} "$@"
                 duplicate=False, wrong_version=False, nonexecutable=False, absolute=False,
                 unsafe_mode=False, qleisli_version=None, linter=None):
         if qleisli_version is None:
-            qleisli_version = {BETA_VERSION: "0.3.0-beta", RENAME_VERSION: "0.3.1"}.get(version, "0.3.0")
+            qleisli_version = {BETA_VERSION: "0.3.0-beta", RENAME_VERSION: "0.3.1",
+                               SUPPORT_VERSION: "0.3.2"}.get(version, "0.3.0")
         target = target or host_target()
         name = f"qlirgo-{version}-{target}"
         directory = self.downloads / ("v" + version)
@@ -276,12 +278,32 @@ class InstallerTests(unittest.TestCase):
         self.failure(result)
         self.assertIn("Unsafe or unexpected archive inventory", result.stderr)
 
+    def test_support_release_upgrades_repeats_and_rolls_back_as_one_bundle(self):
+        for version in (RENAME_VERSION, SUPPORT_VERSION):
+            self.fixture.release(version)
+        for version in (RENAME_VERSION, SUPPORT_VERSION, SUPPORT_VERSION, RENAME_VERSION):
+            self.success(self.fixture.run("--version", version))
+            location = self.fixture.prefix / "lib/qlirgo/releases" / f"qlirgo-{version}-{host_target()}"
+            for tool in TOOLS:
+                self.assertTrue((self.fixture.prefix / "bin" / tool).samefile(location / "bin" / tool))
+            self.assertFalse((self.fixture.prefix / "bin/qlinties").is_symlink())
+
+    def test_support_release_rejects_mixed_checker_and_legacy_linter_before_switch(self):
+        self.fixture.release(RENAME_VERSION)
+        self.success(self.fixture.run("--version", RENAME_VERSION))
+        previous = self.fixture.current()
+        for options in (dict(qleisli_version="0.3.1"), dict(linter="qlinties")):
+            with self.subTest(options=options):
+                self.fixture.release(SUPPORT_VERSION, **options)
+                self.failure(self.fixture.run("--version", SUPPORT_VERSION))
+                self.assertEqual(self.fixture.current(), previous)
+
     def test_unknown_target_preserves_current_install_and_names_the_target_installer(self):
         self.fixture.release()
         self.success(self.fixture.run())
         previous = self.fixture.current()
         requests = self.fixture.requests.read_bytes()
-        for version in ("99.0.0", "99.0.0-beta.1"):
+        for version in ("0.3.2-beta", "0.3.3", "99.0.0", "99.0.0-beta.1"):
             with self.subTest(version=version):
                 result = self.fixture.run("--version", version)
                 self.failure(result)

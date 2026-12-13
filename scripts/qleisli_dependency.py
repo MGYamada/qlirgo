@@ -25,6 +25,17 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def check_product_pin(manifest):
+    """Check the literal linked dependency in a bundle or standalone engine."""
+    version = manifest["package"]["version"]
+    require(version in (EXPECTED, SUPPORT_VERSION), "Unreviewed companion release")
+    declared = manifest["dependencies"]["qleisli"]
+    inherited = isinstance(declared, dict) and "workspace" in declared
+    require(inherited == (manifest["package"]["name"] == "qlirgo"), "Unexpected workspace inheritance")
+    require("patch" not in manifest and "replace" not in manifest, "Unexpected Cargo override")
+    check_declaration(manifest, SUPPORT_NAME if version == SUPPORT_VERSION else "qleisli", version)
+
+
 def verify_lean_sources(source, version):
     """Validate the native package and the proof workspace pins for the release pair."""
     lean = {"0.3.0": "leanprover/lean4:v4.30.0", "0.3.1": LEAN_031, "0.3.2": LEAN_031}[version]
@@ -58,10 +69,7 @@ def verify_lean_sources(source, version):
                 f"{name} must declare and lock Mathlib v4.35.0 at {MATHLIB_031}")
 
 
-def registry_package(metadata, manifest_path, name, version):
-    manifest_path = manifest_path.resolve(strict=True)
-    require(manifest_path.is_file() and not manifest_path.is_symlink(), "Invalid caller manifest")
-    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+def check_declaration(manifest, name, version):
     declared = manifest["dependencies"]["qleisli"]
     if isinstance(declared, dict) and "workspace" in declared:
         require(set(declared) == {"workspace"} and declared["workspace"] is True,
@@ -77,6 +85,13 @@ def registry_package(metadata, manifest_path, name, version):
             require(set(declared) == {"version"}, "Unsupported Qleisli dependency declaration")
             declared = declared["version"]
         require(declared == "=" + version, "Caller must pin the exact intended Qleisli")
+
+
+def registry_package(metadata, manifest_path, name, version):
+    manifest_path = manifest_path.resolve(strict=True)
+    require(manifest_path.is_file() and not manifest_path.is_symlink(), "Invalid caller manifest")
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    check_declaration(manifest, name, version)
     require(type(metadata.get("version")) is int and metadata["version"] == 1, "Unsupported Cargo metadata")
     packages = metadata["packages"]
     roots = [package for package in packages if Path(package["manifest_path"]).resolve() == manifest_path]

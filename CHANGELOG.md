@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- Stage the reviewed 0.3.2 source pair for offline checks while keeping
+  the published 0.3.1 dependency in normal builds. Check exact package
+  names and version pairs when installing or verifying either bundle.
+
 - Run `doctor` and `check` with the explicit checker and companion binaries
   from authenticated acquisition records in the offline qualification API.
 
 - Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
-  candidate with a reviewed plan and pinned executable digests.
+  candidate with a reviewed plan and pinned executable digests. Stage the
+  refreshed qlidoc plan and record together in a separate local commit for
+  Qleisli #882 review.
 - Check qlidoc's retained evidence statuses against the historical fixture's
   standard-library identity during source-linked 0.3.2 verification.
 - Bind the upstream package target and the companion build target separately

@@ -142,8 +142,8 @@ main() {
     linter=qlinties
     retired_linter=qlilint
     case "$version" in
-        0.3.1)
-            qleisli_version=0.3.1
+        0.3.1|0.3.2)
+            qleisli_version=$version
             linter=qlilint
             retired_linter=qlinties
             ;;

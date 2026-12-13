@@ -116,6 +116,29 @@ jobs:
           python3 scripts/test_verify_release.py
           python3 scripts/test_qrate_project.py
           python3 scripts/qrate_project.py
+      - name: Rehearse the pinned 0.3.2 source transition
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
+        shell: bash
+        run: |
+          pin=$(PYTHONPATH=scripts python3 -B -c 'import stage_v032; print(stage_v032.PIN)')
+          git fetch --no-tags --depth=2 origin "$pin"
+          candidate=$(python3 -B scripts/stage_v032.py "$GITHUB_SHA")
+          preview=$(mktemp -d "$RUNNER_TEMP/qlirgo-032.XXXXXXXX")
+          git archive "$candidate" | tar -x -C "$preview"
+          cd "$preview"
+          python3 -B scripts/qrate_project.py
+          cargo +1.99.1 metadata --offline --locked --no-deps --format-version=1 > "$preview/metadata.json"
+          PYTHONPATH=scripts python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          from verify_package import check_packaged_dependency
+          from verify_release import verify_versions
+
+          version = verify_versions(Path.cwd(), "0.3.2")
+          package, = json.loads(Path("metadata.json").read_bytes())["packages"]
+          check_packaged_dependency(package["dependencies"], version)
+          PY
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
       - name: Test all three engines and integration boundaries
         # Integration tests repeatedly hash and execute the real bundle binaries.
         env:

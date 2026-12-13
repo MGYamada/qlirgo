@@ -17,9 +17,9 @@ from release_version import qrate_version
 
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 TOOLS = ("qlirgo", *QRATES)
-QLEISLI_VERSION = "0.3.1"
 # Release orchestration reads one authority; component declarations stay literal.
 PRODUCT_VERSION = tomllib.loads((Path(__file__).resolve().parents[1] / "Cargo.toml").read_text())["package"]["version"]
+QLEISLI_VERSION = PRODUCT_VERSION  # The 0.3.1 and 0.3.2 pairs use matching product versions.
 
 QRATE_VERSION = qrate_version(PRODUCT_VERSION)
 DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
@@ -652,7 +652,6 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         else:
             require(re.search(r'^publish\s*=\s*false\s*$', manifest, re.MULTILINE), "Internal developer package must remain unpublished: " + label)
         require(re.search(r'^unsafe_code\s*=\s*"forbid"\s*$', manifest, re.MULTILINE), "Unsafe code must remain forbidden: " + label)
-        require(re.search(r'^qleisli\s*=\s*"=' + re.escape(QLEISLI_VERSION) + r'"\s*$', manifest, re.MULTILINE), "Qleisli dependency must remain exact: " + label)
     binaries = {name: bin_dir / name for name in TOOLS}
 
     with tempfile.TemporaryDirectory(prefix="qlirgo-release-developer-traps-") as trap_directory:

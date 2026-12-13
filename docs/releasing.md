@@ -13,6 +13,81 @@ Qleisli runtime and Lean proof inputs. Keep the plan and newly generated
 record together when reviewing the candidate qlidoc build. Use the same
 candidate CLI, checker and companion builds that the release evidence names.
 
+### Rehearse the 0.3.2 source pair
+
+Start at the qlirgo repository root. The ordinary build still pins Qleisli
+0.3.1. The following command creates an unreferenced local commit for
+Qleisli's support checker. It preserves the index, worktree and branch.
+The pinned transition covers four Cargo manifests and locks, both qrate
+manifests for each engine and the shared version declaration. If any of
+these 15 inputs has changed since the reviewed base, review a new transition.
+
+```sh
+pin=$(PYTHONPATH=scripts python3 -B -c 'import stage_v032; print(stage_v032.PIN)')
+git fetch --no-tags origin "$pin"
+source_commit=$(git rev-parse HEAD)
+candidate=$(python3 -B scripts/stage_v032.py "$source_commit")
+git diff --stat "$source_commit" "$candidate"
+```
+
+Use the reviewed Qleisli checkout and full commit, the matching packaged
+`qleisli-tooling` crate, the verified native checker for this host and a
+new work directory. Use absolute paths and prefetch the locked Cargo inputs.
+The checker runs all four workspaces with frozen resolution. Retain its
+receipt with the two source commits, package digest and native checker digest.
+
+```sh
+python3 -B "$qleisli_root/scripts/check_qlirgo_support.py" \
+  --root "$qleisli_root" --commit "$qleisli_commit" \
+  --companion-root "$PWD" --companion-commit "$candidate" \
+  --crate "$support_crate" --kernel "$kernel" --work "$new_work_dir"
+```
+
+The rehearsal keeps `publish = false` and uses a local support package.
+Keep this temporary commit out of release branches. After the approved
+support publication, follow the [registry checks](#registry-support-crate-for-032),
+regenerate all four locks with the registry checksum, and retire the staging
+step when the reviewed pins land. The installed pair and release evidence
+still need independent qualification.
+
+### Replay the 0.3.2 qlidoc evidence for Pages review
+
+The source transition alone retains the 0.3.1 stdlib verification record.
+For Qleisli #882, use the clean Qleisli checkout at
+`c194dfdaf36dbdab44288ec7dcc4bb57a3679150` for both examples and proofs.
+Use the pinned Lean toolchain and dependencies, the selected CLI and native
+checker, and the ordinary qlirgo executable built from the source transition.
+Obtain their three expected `sha256:HEX` values from the reviewed build
+records. Use absolute paths. Run from the reviewed qlirgo checkout above.
+
+```sh
+replay_stdlib() {
+  python3 -B scripts/verify_stdlib_evidence.py --qleisli-version 0.3.2 \
+    --qleisli-source "$qleisli_root" --lean-bin "$lean_bin" \
+    --qleisli "$cli" --qleisli-sha256 "$cli_digest" \
+    --checker "$kernel" --checker-sha256 "$kernel_digest" \
+    --qlirgo "$ordinary" --qlirgo-sha256 "$ordinary_digest" "$@"
+}
+review=$(replay_stdlib --stage-v032 "$source_commit") || exit 1
+test "$(git rev-parse "$review^")" = "$candidate" || exit 1
+git diff --stat "$candidate" "$review"
+```
+
+This command checks the evidence subtree against the pinned companion,
+retargets both source fields in the plan, runs the examples and replays the
+Lean theorem. It accepts no replacement plan, record or separate proof tree.
+Only `stdlib-plan.json` and `stdlib-record.json` change in the second local
+commit. Retain the source, parent and child IDs with the review evidence.
+
+Repeat the support check with `--companion-commit "$review"` and a fresh
+work directory. Rebuild all four tools, verify the ordinary qlirgo digest
+still matches, and set `ordinary` to the rebuilt executable. From an
+extraction of `git archive "$review"`, run
+`replay_stdlib --check qrates/qlidoc/src/evidence/stdlib-record.json`.
+Verify the rendered examples and proof with that build of qlidoc. A changed
+tool digest requires a fresh review. Keep the original support audit intact.
+Pages selection and deployment each require separate approval.
+
 ## qlirgo 0.3.1 preparation
 
 Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the

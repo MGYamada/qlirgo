@@ -287,6 +287,32 @@ def verify(args):
             "examples": examples, "proof": proof}
 
 
+def record_bytes(record):
+    return (json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n").encode()
+
+
+def stage_evidence(args):
+    import stage_v032
+
+    require(args.plan is None and args.proof_source is None and args.qleisli_version == "0.3.2",
+            "Use the built-in 0.3.2 plan and the same Qleisli checkout for both replays")
+    require(args.qlirgo_sha256 is not None, "Supply the reviewed qlirgo digest for 0.3.2")
+
+    def replay(plan, expected_driver):
+        require(digest(EVIDENCE / "Docproof.lean") == expected_driver,
+                "The local proof driver differs from the staged candidate")
+        selected = argparse.Namespace(**vars(args))
+        selected.plan = plan
+        record = verify(selected)
+        require(record["qleisli_commit"] == record["proof"]["qleisli_commit"] == stage_v032.QLEISLI
+                and record["proof"]["driver_sha256"] == expected_driver
+                and record["plan_sha256"] == digest(plan),
+                "Replay does not identify the staged candidate, plan and proof driver")
+        return record_bytes(record)
+
+    return stage_v032.stage(ROOT, args.stage_v032, replay=replay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("qleisli-source", "qleisli", "checker", "qlirgo", "lean-bin"):
@@ -294,7 +320,7 @@ def main():
     parser.add_argument("--proof-source", type=lambda path: Path(path).resolve(strict=True),
                         help="Clean checkout of the proof commit pinned by the plan when it differs from --qleisli-source")
     parser.add_argument("--plan", type=lambda path: Path(path).resolve(strict=True),
-                        default=EVIDENCE / "stdlib-plan.json", help="Selected evidence plan for the exact candidate")
+                        help="Selected evidence plan for the exact candidate")
     parser.add_argument("--qleisli-version", choices=("0.3.1", "0.3.2"), default=QLEISLI_VERSION,
                         help="Expected aligned Qleisli and qlirgo release version")
     parser.add_argument("--qleisli-sha256", required=True)
@@ -303,16 +329,21 @@ def main():
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--check", type=Path)
+    destination.add_argument("--stage-v032", metavar="QLIRGO_COMMIT",
+                             help="Replay and print a local 0.3.2 child commit without updating refs")
     args = parser.parse_args()
     try:
-        record = verify(args)
-        data = (json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n").encode()
+        if args.stage_v032 is not None:
+            print(stage_evidence(args))
+            return
+        args.plan = args.plan or EVIDENCE / "stdlib-plan.json"
+        data = record_bytes(verify(args))
         if args.check:
             require(args.check.read_bytes() == data, "Stored evidence differs from the replayed record")
         else:
             with args.output.open("xb") as output:
                 output.write(data)
-    except (KeyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified stdlib example outputs and replayed the pinned Lean theorem module.")
 

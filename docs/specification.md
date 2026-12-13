@@ -7,6 +7,12 @@ The formal qlirgo 0.2.0 candidate uses the exact Qleisli 0.3.0 dependency. It pa
 From v0.3.1, the standard bundle uses [qlilint](releasing.md#linter-upgrade)
 as its linter. Published releases through 0.3.0 used `qlinties`.
 
+The [0.3.2 source rehearsal](releasing.md#rehearse-the-032-source-pair)
+uses `qleisli-tooling = "=0.3.2"` under the Cargo alias `qleisli`.
+The installer accepts a 0.3.2 bundle only when all four commands report
+0.3.2 with Qleisli 0.3.2 and the `finite-v0` profile. A version mismatch
+or a retired linter name leaves the current installation in place.
+
 ## Historical published qargo 0.1.9 distribution contract
 
 The following distribution description records the old names and immutable
