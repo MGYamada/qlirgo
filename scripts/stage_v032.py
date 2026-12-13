@@ -2,6 +2,7 @@
 """Compose a source-only qlirgo 0.3.2 candidate without changing the checkout."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,12 @@ import tempfile
 
 # The companion input reviewed for Qleisli's maintained-support audit.
 PIN = "f3e0b330b2eb6de3eed1b1d3687b4c751283b7bd"
+QLEISLI = "c194dfdaf36dbdab44288ec7dcc4bb57a3679150"
+PREVIOUS = "e36e64bee474b5bef58b7bb258778b3c89c5a2c9"
+EVIDENCE = "qrates/qlidoc/src/evidence"
+PLAN = f"{EVIDENCE}/stdlib-plan.json"
+RECORD = f"{EVIDENCE}/stdlib-record.json"
+DRIVER = f"{EVIDENCE}/Docproof.lean"
 TOOLS = ("qlilint", "qlifmt", "qlidoc")
 INPUTS = (
     "Cargo.toml", "Cargo.lock", "tool-support/mod.rs",
@@ -18,14 +25,17 @@ INPUTS = (
 )
 
 
-def stage(root, source):
+def stage(root, source, *, replay=None):
     if not re.fullmatch("[0-9a-f]{40}", source):
         raise ValueError("Supply the full reviewed qlirgo commit")
 
-    def git(*args):
+    def raw(*args, data=None):
         return subprocess.check_output(
-            ["git", "--no-replace-objects", *args], cwd=root, env=env, text=True,
-        ).strip()
+            ["git", "--no-replace-objects", *args], cwd=root, env=env, input=data,
+        )
+
+    def git(*args, data=None):
+        return raw(*args, data=data).decode().strip()
 
     with tempfile.TemporaryDirectory(prefix="qlirgo-stage-") as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
@@ -49,7 +59,31 @@ def stage(root, source):
         for role in ("AUTHOR", "COMMITTER"):
             env.update({f"GIT_{role}_NAME": "qlirgo source rehearsal",
                         f"GIT_{role}_EMAIL": "rehearsal@example.invalid", f"GIT_{role}_DATE": stamp})
-        return git("commit-tree", tree, "-p", source, "-m", "Rehearse qlirgo 0.3.2 with " + PIN)
+        staged = git("commit-tree", tree, "-p", source, "-m", "Rehearse qlirgo 0.3.2 with " + PIN)
+        if replay is None:
+            return staged
+
+        # Only the reviewed plan may be retargeted. Keep the 15-file source
+        # transition independently inspectable, even when replay fails.
+        if git("ls-tree", "-r", staged, "--", EVIDENCE) != git("ls-tree", "-r", PIN, "--", EVIDENCE):
+            raise ValueError("The reviewed qlidoc evidence inputs changed")
+        previous = raw("show", f"{staged}:{PLAN}")
+        if previous.count(PREVIOUS.encode()) != 2:
+            raise ValueError("Expected both reviewed Qleisli source pins")
+        plan = previous.replace(PREVIOUS.encode(), QLEISLI.encode())
+        plan_path = Path(tmp) / "stdlib-plan.json"
+        plan_path.write_bytes(plan)
+        driver = raw("show", f"{staged}:{DRIVER}")
+        record = replay(plan_path, "sha256:" + hashlib.sha256(driver).hexdigest())
+        if plan_path.read_bytes() != plan:
+            raise ValueError("The staged plan changed during replay")
+        for path, payload in ((PLAN, plan), (RECORD, record)):
+            blob = git("hash-object", "-w", "--stdin", data=payload)
+            git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+        updated = git("write-tree")
+        if set(git("diff", "--no-renames", "--name-only", staged, updated).splitlines()) != {PLAN, RECORD}:
+            raise ValueError("Expected exactly the plan and replayed record")
+        return git("commit-tree", updated, "-p", staged, "-m", "Rehearse qlidoc evidence for " + QLEISLI)
 
 
 if __name__ == "__main__":

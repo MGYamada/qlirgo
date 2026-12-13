@@ -10,7 +10,9 @@
   from authenticated acquisition records in the offline qualification API.
 
 - Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
-  candidate with a reviewed plan and pinned executable digests.
+  candidate with a reviewed plan and pinned executable digests. Stage the
+  refreshed qlidoc plan and record together in a separate local commit for
+  Qleisli #882 review.
 - Check qlidoc's retained evidence statuses against the historical fixture's
   standard-library identity during source-linked 0.3.2 verification.
 - Bind the upstream package target and the companion build target separately
