@@ -13,10 +13,13 @@ The installer accepts a 0.3.2 bundle only when all four commands report
 0.3.2 with Qleisli 0.3.2 and the `finite-v0` profile. A version mismatch
 or a retired linter name leaves the current installation in place.
 
-An [installer-bound Unix rehearsal](offline-pair-qualification.md#installed-cli-rehearsal)
-selects the acquired pair for `doctor` and `check`. Success adds
+In the 0.3.2 Unix rehearsal, [ordinary Cargo installations](offline-pair-qualification.md#ordinary-cargo-installation)
+select the acquired registry pair from the physical installation prefix.
+An [explicit installer binding](offline-pair-qualification.md#installed-cli-rehearsal)
+takes precedence. Both routes run `doctor` and `check` without manual checker
+selection. Success adds
 `result.qualification` to schema 2. Invalid acquisition state exits 1 with
-`pair_qualification`, without developer fallback. In that build, other native
+`pair_qualification`, without developer fallback. On those routes, other native
 operations (`build`, `lint`, `doc --test`) fail until qualified. The ordinary
 source and published 0.3.1 contracts remain unchanged.
 

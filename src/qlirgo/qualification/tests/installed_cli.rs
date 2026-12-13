@@ -1,4 +1,4 @@
-//! Exercise the shipped entry point, including its build-time binding.
+//! Exercise the shipped entry point, with and without a build-time binding.
 //! All authorities and archive identities here are synthetic.
 
 use super::*;
@@ -15,7 +15,7 @@ fn broken_bindings_never_select_the_developer_checker() {
                 manifest: None,
             },
         ] {
-            let diagnostic = installed::execute(&request, binding).err().unwrap();
+            let diagnostic = installed::execute(&request, Some(binding)).err().unwrap();
             assert_eq!(diagnostic.id, "pair_qualification");
         }
     }
@@ -24,24 +24,51 @@ fn broken_bindings_never_select_the_developer_checker() {
 #[test]
 #[ignore = "builds a separate bound executable and needs a matching QLEISLI_KERNEL"]
 fn installed_cli_uses_only_the_acquired_pair() {
-    // The trust hierarchy must be operator-controlled, unlike a shared temp directory.
+    exercise_cli(true);
+}
+
+#[test]
+#[ignore = "installs the four Cargo binaries and needs a matching QLEISLI_KERNEL"]
+fn cargo_install_uses_registry_records_without_a_build_binding() {
+    exercise_cli(false);
+}
+
+fn exercise_cli(bound: bool) {
+    // Only the acquisition hierarchy and actual Cargo installation must be
+    // under a protected prefix. The checker fixture stays in temporary storage.
     let state = tempfile::tempdir_in(std::env::var_os("HOME").unwrap()).unwrap();
-    let directory = state.path().canonicalize().unwrap();
+    let prefix = state.path().canonicalize().unwrap();
     let installation = tempfile::tempdir().unwrap();
     let root = installation.path().canonicalize().unwrap();
     let output = root.join("target");
-    let build = Command::new(env!("CARGO"))
-        .args(["build", "--frozen", "--bins", "--target-dir"])
-        .arg(&output)
+    let mut cargo = Command::new(env!("CARGO"));
+    cargo
         .env("CARGO_PROFILE_DEV_OPT_LEVEL", "1")
-        .env("CARGO_PROFILE_DEV_DEBUG", "0")
-        .env(
+        .env("CARGO_PROFILE_DEV_DEBUG", "0");
+    let (directory, bin) = if bound {
+        cargo.arg("build").env(
             "QLIRGO_INSTALLED_PAIR",
-            format!("crates_io:{}", directory.display()),
-        )
+            format!("crates_io:{}", prefix.display()),
+        );
+        (prefix.clone(), output.join("debug"))
+    } else {
+        cargo
+            .args(["install", "--path", ".", "--debug", "--root"])
+            .arg(&prefix)
+            .env_remove("QLIRGO_INSTALLED_PAIR");
+        (prefix.join("share/qlirgo/crates-io"), prefix.join("bin"))
+    };
+    // Cargo 1.85 install still tries to refresh the index with --frozen.
+    let build = cargo
+        .args(["--locked", "--offline", "--bins", "--target-dir"])
+        .arg(&output)
         .status()
         .unwrap();
     assert!(build.success());
+    if !bound {
+        assert!(prefix.join(".crates2.json").is_file());
+        fs::create_dir_all(directory.parent().unwrap()).unwrap();
+    }
     fixture_layout(&root);
     let checker = root.join("bin/qleisli-kernel");
     if let Some(prefix) = std::env::var_os(PAIRED_PREFIX).map(PathBuf::from) {
@@ -54,8 +81,7 @@ fn installed_cli_uses_only_the_acquired_pair() {
     let route = Route::CratesIo;
     let (mut snapshot, mut revocations) = records(route);
     for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
-        fs::copy(output.join("debug").join(name), root.join(name)).unwrap();
-        snapshot["executables"][name] = file_id(&root.join(name));
+        snapshot["executables"][name] = file_id(&bin.join(name));
     }
     snapshot["executables"]["qleisli"] = file_id(&root.join("bin/qleisli"));
     snapshot["executables"]["kernel"] = file_id(&checker);
@@ -77,15 +103,8 @@ fn installed_cli_uses_only_the_acquired_pair() {
         "schema":1, "route":route, "target":snapshot["target"], "companion_target":snapshot["companion_target"],
         "os_abi":ABI, "clock":"system_utc", "acquired_at":now, "max_offline_seconds":3600,
         "snapshot_sha256":fixture.snapshot_sha256,"revocations_sha256":fixture.revocations_sha256,
-        "upstream_prefix":root, "companion_bin":root
+        "upstream_prefix":root, "companion_bin":bin
     });
-    for (name, bytes) in [
-        ("snapshot.json", &fixture.snapshot),
-        ("revocations.json", &fixture.revocations),
-        ("compatibility.json", &fixture.compatibility),
-    ] {
-        fs::write(directory.join(name), bytes).unwrap();
-    }
     let receipt = directory.join("acquisition.json");
     let project = root.join("first");
     let decoy = root.join("ambient");
@@ -98,7 +117,7 @@ fn installed_cli_uses_only_the_acquired_pair() {
     .unwrap();
     fs::set_permissions(&substitute, fs::Permissions::from_mode(0o755)).unwrap();
     let invoke = |args: &[&str], exit: i32, poison: bool| {
-        let mut command = Command::new(root.join("qlirgo"));
+        let mut command = Command::new(bin.join("qlirgo"));
         command
             .env_clear()
             .env("HOME", &root)
@@ -113,6 +132,8 @@ fn installed_cli_uses_only_the_acquired_pair() {
             .arg("--format=json");
         if poison {
             command
+                .env("CARGO_HOME", &decoy)
+                .env("CARGO_INSTALL_ROOT", &decoy)
                 .env("QLIRGO_INSTALLED_PAIR", "")
                 .env("QLEISLI_KERNEL", &substitute);
         }
@@ -144,7 +165,20 @@ fn installed_cli_uses_only_the_acquired_pair() {
                 .contains("crates.io")
         );
     }
-    fs::write(&receipt, encode(&handoff)).unwrap();
+    if bound {
+        for (name, bytes) in [
+            ("snapshot.json", &fixture.snapshot),
+            ("revocations.json", &fixture.revocations),
+            ("compatibility.json", &fixture.compatibility),
+        ] {
+            fs::write(directory.join(name), bytes).unwrap();
+        }
+        fs::write(&receipt, encode(&handoff)).unwrap();
+    } else {
+        activate_cargo(&fixture, &root, &bin, &directory, now);
+    }
+    let retained: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(retained, handoff);
     for name in ["doctor", "check"] {
         for poison in [false, true] {
             let report = invoke(&[name], 0, poison);
@@ -166,6 +200,33 @@ fn installed_cli_uses_only_the_acquired_pair() {
                 poison
             );
         }
+    }
+    if !bound {
+        // A second installation with byte-identical companions is still
+        // not the physical Cargo prefix of this executable.
+        for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
+            fs::copy(bin.join(name), root.join(name)).unwrap();
+        }
+        let mut other = handoff.clone();
+        other["companion_bin"] = json!(root);
+        fs::write(&receipt, encode(&other)).unwrap();
+        for name in ["doctor", "check"] {
+            let rejected = invoke(&[name], 1, true);
+            assert!(
+                rejected["diagnostics"][0]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("different Cargo bin")
+            );
+        }
+        fs::write(&receipt, encode(&handoff)).unwrap();
+        let original = prefix.join("retained");
+        fs::rename(&directory, &original).unwrap();
+        invoke(&["check"], 1, true);
+        symlink(&original, &directory).unwrap();
+        invoke(&["doctor"], 1, true);
+        fs::remove_file(&directory).unwrap();
+        fs::rename(&original, &directory).unwrap();
     }
     let starter = project.join("src/lib.qli");
     let source = fs::read(&starter).unwrap();
@@ -270,5 +331,59 @@ fn installed_cli_uses_only_the_acquired_pair() {
                     .contains("qleisli-kernel")
             );
         }
+    }
+}
+
+fn activate_cargo(fixture: &FixtureRecords, root: &Path, bin: &Path, directory: &Path, now: u64) {
+    let upstream = root.join("upstream.pkg");
+    let companion = root.join("qlirgo.crate");
+    let support = root.join("qleisli-tooling.crate");
+    fs::write(&upstream, b"upstream").unwrap();
+    fs::write(&companion, b"registry").unwrap();
+    fs::write(&support, b"changed").unwrap();
+    let provision = |route| {
+        let acquisition = Acquisition {
+            acquired_at: now,
+            verification_time: now,
+            max_offline_seconds: 3600,
+            ..fixture.acquisition(route)
+        };
+        provision_registry_pair(
+            &acquisition,
+            fixture.records(),
+            AcquiredAssets {
+                upstream_package: &upstream,
+                companion_payload: &companion,
+                support_crate: &support,
+            },
+            Installed {
+                upstream_prefix: root,
+                companion_bin: bin,
+            },
+        )
+    };
+    assert!(
+        provision(Route::CratesIo)
+            .unwrap_err()
+            .message
+            .contains("SHA-256")
+    );
+    fs::write(&support, b"support").unwrap();
+    assert!(provision(Route::Prebuilt).is_err());
+    let companion_tool = bin.join("qlilint");
+    let moved = bin.join("retained");
+    fs::rename(&companion_tool, &moved).unwrap();
+    assert!(
+        provision(Route::CratesIo)
+            .unwrap_err()
+            .message
+            .contains("qlilint")
+    );
+    fs::rename(moved, companion_tool).unwrap();
+    assert!(!directory.exists());
+    provision(Route::CratesIo).unwrap();
+    assert!(provision(Route::CratesIo).is_err());
+    for path in [upstream, companion, support] {
+        fs::remove_file(path).unwrap();
     }
 }

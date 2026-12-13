@@ -24,6 +24,7 @@ use super::{FORMAT, doctor, environment::EffectiveStd, manifest, operations, run
 mod compatibility;
 pub(super) mod installed;
 pub use compatibility::RinfProfile;
+pub use installed::provision_registry_pair;
 
 const RECORD_LIMIT: usize = 1 << 20;
 const FILE_LIMIT: u64 = 256 << 20;
@@ -174,11 +175,20 @@ pub fn verify_acquired_assets(
     records: PairRecords<'_>,
     assets: AcquiredAssets<'_>,
 ) -> Result<(), Diagnostic> {
-    let VerifiedRecords { snapshot, .. } = verify_records(acquisition, records)?;
+    verified_assets(acquisition, records, assets).map(|_| ())
+}
+
+fn verified_assets(
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    assets: AcquiredAssets<'_>,
+) -> Result<VerifiedRecords, Diagnostic> {
+    let accepted = verify_records(acquisition, records)?;
+    let snapshot = &accepted.snapshot;
     let files = [
-        (assets.upstream_package, snapshot.upstream_asset),
-        (assets.companion_payload, snapshot.companion_asset),
-        (assets.support_crate, snapshot.support_crate),
+        (assets.upstream_package, &snapshot.upstream_asset),
+        (assets.companion_payload, &snapshot.companion_asset),
+        (assets.support_crate, &snapshot.support_crate),
     ];
     let verified = files
         .into_iter()
@@ -190,13 +200,13 @@ pub fn verify_acquired_assets(
                 .parent()
                 .filter(|parent| !parent.as_os_str().is_empty())
                 .unwrap_or_else(|| Path::new("."));
-            CheckedFile::capture(install_directory(parent)?.join(name), &identity, false)
+            CheckedFile::capture(install_directory(parent)?.join(name), identity, false)
         })
         .collect::<Result<Vec<_>, _>>()?;
     for file in verified {
         file.verify()?;
     }
-    Ok(())
+    Ok(accepted)
 }
 
 /// Verify the retained records and installed bytes, and check a nonempty
