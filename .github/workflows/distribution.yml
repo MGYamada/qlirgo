@@ -151,7 +151,7 @@ jobs:
       - name: Read the candidate product version
         id: release-version
         run: python3 -c 'import os, tomllib; version = tomllib.load(open("Cargo.toml", "rb"))["package"]["version"]; print("version=" + version, file=open(os.environ["GITHUB_OUTPUT"], "a"))'
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: steps.release-version.outputs.version != '0.3.0'
         with:
           pattern: binary-*
