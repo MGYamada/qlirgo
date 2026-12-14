@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
       - name: Confirm the pinned Lean declaration
         run: test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
-      - uses: leanprover/lean-action@50fcf42d2e460296f1a34b402e990d1b24f8b596
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           auto-config: 'false'
           build: 'false'

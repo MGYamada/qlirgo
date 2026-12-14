@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pin `leanprover/lean-action` v1.7.1 in CI and the beta kernel setup.
+  From v1.7.0 it refers to its own cache actions by commit, which a
+  repository policy requiring full-length SHA pins for Actions needs.
+
 ## qlirgo 0.3.2 — 2026-12-14
 
 - Pin the GMP-free `qleisli-tooling` library to 0.3.2 in the bundle and
