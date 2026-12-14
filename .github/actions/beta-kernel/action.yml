@@ -24,7 +24,7 @@ runs:
         cp "$QLEISLI_SOURCE_ROOT"/lean-kernel/{lean-toolchain,lakefile.toml,lake-manifest.json} "$RUNNER_TEMP/beta-lean-setup/"
     - name: Prepare the pinned Intel Mac Lean toolchain
       if: runner.os == 'macOS' && runner.arch == 'X64'
-      uses: leanprover/lean-action@50fcf42d2e460296f1a34b402e990d1b24f8b596
+      uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
       with:
         lake-package-directory: ${{ runner.temp }}/beta-lean-setup
         auto-config: 'false'
