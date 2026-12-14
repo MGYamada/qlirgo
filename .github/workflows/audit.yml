@@ -1,0 +1,53 @@
+name: Dependency audit
+
+# New advisories and yanks appear without any change here, so this runs on a
+# schedule and is not a required check. GitHub disables a scheduled workflow
+# in a public repository after 60 days without repository activity.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - deny.toml
+      - .github/workflows/audit.yml
+  pull_request:
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - deny.toml
+      - .github/workflows/audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    name: Audit ${{ matrix.manifest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The root bundle and the three engine workspaces, each with its own
+        # Cargo.lock. All of them read the root deny.toml.
+        manifest:
+          - Cargo.toml
+          - rust/qlidoc/Cargo.toml
+          - rust/qlifmt/Cargo.toml
+          - rust/qlilint/Cargo.toml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check advisories, yanked versions, licenses, and sources
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.manifest }}
+          arguments: --all-features --locked
+          command: check
+          command-arguments: advisories licenses sources

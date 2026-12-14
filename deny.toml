@@ -1,0 +1,33 @@
+# cargo-deny configuration for the dependency audit workflow. The workflow
+# checks the root bundle and the three engine workspaces under rust/, each with
+# its own Cargo.lock, with all features and on every platform.
+
+[advisories]
+# A yanked version fails the audit, as a vulnerability does. Unmaintained and
+# unsound advisories keep the cargo-deny default and fail for direct
+# dependencies only. Ignore an advisory only with an ID and a stated reason.
+yanked = "deny"
+ignore = [
+    # qleisli-tooling 0.3.2 pins rustix =1.1.3, so the lockfiles cannot take
+    # 1.1.6 until Qleisli publishes a release with the newer pin. Remove this
+    # entry when qleisli-tooling moves.
+    { id = "RUSTSEC-2026-0486", reason = "rustix =1.1.3 comes from the qleisli-tooling 0.3.2 pin, and neither qlirgo nor Qleisli calls the affected xattr functions" },
+]
+
+[licenses]
+# Each license expression in the graph must be satisfiable from this list.
+# Adding an entry is a licensing decision, not a way to quiet the audit.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+
+[sources]
+# Dependencies come from crates.io only: no other registry and no Git source.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `SECURITY.md`, with private reporting through GitHub and a scope that
+  points to the existing contracts. Add a weekly `cargo-deny` audit of the
+  bundle and the three engine workspaces (advisories, yanked versions,
+  licenses and sources), and Dependabot version updates for the pinned
+  Actions. RUSTSEC-2026-0486 (rustix, unsound) is ignored with its reason
+  until `qleisli-tooling` moves past its `=1.1.3` pin.
+- Stop the five remaining `actions/checkout` steps from keeping the token in
+  the Git configuration. Sign release tags and publish each release from a
+  checked draft, now that the repository's releases are immutable.
 - Update `serde_json` to 1.0.157 and `pulldown-cmark` to 0.13.6 in the
   bundle and the three engine workspaces for RUSTSEC-2026-0649, -0650,
   -0659, -0414 and -0433. Their affected paths need the `raw_value`
