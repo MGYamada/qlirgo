@@ -5,7 +5,7 @@ Licensed under the Apache License, Version 2.0.
 See LICENSE for the terms and conditions.
 Third-party Rust dependencies retain their respective licenses and attribution.
 
-pulldown-cmark 0.13.4 and pulldown-cmark-escape 0.11.0
+pulldown-cmark 0.13.6 and pulldown-cmark-escape 0.11.0
 
 The MIT License
 

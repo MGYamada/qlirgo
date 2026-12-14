@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Update `serde_json` to 1.0.157 and `pulldown-cmark` to 0.13.6 in the
+  bundle and the three engine workspaces for RUSTSEC-2026-0649, -0650,
+  -0659, -0414 and -0433. Their affected paths need the `raw_value`
+  feature, `bool` map keys or wikilinks, which qlirgo does not use.
+  `zmij` 1.0.23 replaces `ryu` in each lockfile.
 - Pin `leanprover/lean-action` v1.7.1 in CI and the beta kernel setup.
   From v1.7.0 it refers to its own cache actions by commit, which a
   repository policy requiring full-length SHA pins for Actions needs.
