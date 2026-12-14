@@ -29,6 +29,8 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Require a dated changelog entry for the release candidate
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         shell: bash
@@ -144,6 +146,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Read the candidate product version
         id: release-version
         run: python3 -c 'import os, tomllib; version = tomllib.load(open("Cargo.toml", "rb"))["package"]["version"]; print("version=" + version, file=open(os.environ["GITHUB_OUTPUT"], "a"))'

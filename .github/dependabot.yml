@@ -1,0 +1,14 @@
+# Version updates for the pinned GitHub Actions only, in the workflows and in
+# the composite actions under .github/actions.
+#
+# Cargo has no entry on purpose: dependencies are pinned to exact versions and
+# changed deliberately, and qleisli-tooling decides some of them. Dependabot
+# security updates for Cargo are enabled separately in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "monthly"

@@ -165,10 +165,70 @@ Include the guide-fragment and module-index compatibility notes from the
 For each approved publication, record the exact commit, source and package
 verification, native distribution artifacts and checksums. Publish the
 verified crate, verify exact-version installation and publish the same commit
-as an annotated `vVERSION` tag with the five native distribution assets. Set
-the GitHub prerelease flag and disable latest for alpha and beta. Promote the
-formal release only after its complete asset set is available. If publication
-stops partway through, resume with the same verified commit and artifacts.
+as a signed annotated `vVERSION` tag with the five native distribution assets,
+in the [tag and release order](#tag-and-release-order). Set the GitHub
+prerelease flag and disable latest for alpha and beta. Promote the formal
+release only after its complete asset set is available. If publication stops
+partway through, resume with the same verified commit and artifacts.
+
+## Tag and release order
+
+GitHub Immutable Releases are enabled for this repository from 2026-12-14.
+Once a release is published:
+
+- its assets cannot be modified or deleted;
+- its title and notes stay editable;
+- its tag name can never be used again, even after the release is deleted.
+
+Releases published earlier, v0.3.2 and before, are not covered. GitHub does
+not document whether an asset can be added after publication, so treat the
+asset list as final when the release is published.
+
+Create every release in this order:
+
+1. Create a signed tag for the verified release commit, verify it, and push
+   it.
+2. Create the release as a draft for that tag.
+3. Attach the five native distribution assets from the verified candidate's
+   release-assets artifact: the three archives, `install.sh` and `SHA256SUMS`.
+4. Check the draft. Its tag must name the release commit, and each attached
+   asset must be the local file that `SHA256SUMS` lists.
+5. Publish the draft with the prerelease and latest flags of its release type.
+
+```sh
+git tag -s vVERSION -m "qlirgo vVERSION" RELEASE_COMMIT
+git tag -v vVERSION
+git push origin vVERSION
+gh release create vVERSION --draft --verify-tag \
+  --title "qlirgo vVERSION" --notes-file NOTES ASSET_DIR/*
+git ls-remote origin 'refs/tags/vVERSION^{}'
+gh release view vVERSION --json tagName,isDraft,assets
+gh release edit vVERSION --draft=false
+```
+
+`git ls-remote` prints the commit that the pushed tag names. Do not read it
+from the draft: its `targetCommitish` field holds a branch name. Each asset in
+the `gh release view` output carries its SHA-256 `digest`. Compare it with
+`SHA256SUMS` and with the local file.
+
+Signing needs a GPG or SSH key that Git is configured to sign with
+(`user.signingkey`, and `gpg.format ssh` for an SSH key). GitHub marks the tag
+verified only when that key is registered on the maintainer's account as a
+signing key. `git tag -v` fails for an unsigned tag, and for an SSH signature
+it also fails until `gpg.ssh.allowedSignersFile` names the key. Tags up to
+v0.3.2 are unsigned annotated tags and stay as they are.
+
+Verify before pushing. The `protect-release-tags` ruleset refuses to update or
+delete a `v*` tag, so a pushed tag cannot be signed again or corrected.
+
+`--verify-tag` stops when the tag is not on the remote. Do not let the release
+create the tag with `--target`: a tag that GitHub creates for a release is
+lightweight and carries no signature.
+
+Never publish first and attach afterward. Correct a mistake found after
+publication with a new version. Do not delete the release to repair it: the
+assets would be gone and the version's tag name could not be used again.
+After publication, run the `Verify published release` workflow as before.
 
 ## Formal release and dependency pairing
 

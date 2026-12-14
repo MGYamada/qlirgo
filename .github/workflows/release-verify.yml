@@ -53,11 +53,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: v${{ inputs.version }}
+          persist-credentials: false
       - name: Check out the workflow's inventory verifier
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           path: .release-verifier
+          persist-credentials: false
       - name: Validate the requested version and prerelease status
         shell: bash
         run: |
