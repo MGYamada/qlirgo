@@ -1,0 +1,26 @@
+{
+  "edition": "2026",
+  "format": "qlirgo.pair-compatibility",
+  "native": {
+    "request": "QLR1",
+    "response": "qleisli.native-result 4"
+  },
+  "profile": "finite-v0",
+  "qleisli_version": "0.3.2",
+  "qlirgo_version": "0.3.2",
+  "qrate_schema": 2,
+  "rinfty": {
+    "format": "rinfty-sparse-v1",
+    "max_exponent": 1000000,
+    "max_terms": 4096,
+    "max_wire_bytes": 262144,
+    "read": [
+      "word_u64",
+      "wide_gmp"
+    ],
+    "write": "wide_gmp"
+  },
+  "schema": 1,
+  "std_content_id": "sha256:fb785dea210d853e0f2facc9fb54f328edd666d62657a03df46468ad81dd055f",
+  "support_crate_sha256": "sha256:7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93"
+}

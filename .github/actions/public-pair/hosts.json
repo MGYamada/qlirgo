@@ -1,0 +1,14 @@
+{
+  "aarch64-apple-darwin": [
+    "macOS-15.0-arm64",
+    "91da01cd08cc619767b971493dfed38c059c582d8740e8bbd3c3e1cf0a92c308"
+  ],
+  "x86_64-apple-darwin": [
+    "macOS-15.0-x86_64",
+    "05780b978bfe1f7e369034fe68922959079e65bbe472a36050cac7c01e86bfae"
+  ],
+  "x86_64-unknown-linux-gnu": [
+    "Ubuntu-24.04-glibc-2.39-x86_64",
+    "f0ceba7239e9bf87a1a41761b15069e97044ec71b30f7531d14be82229b592f8"
+  ]
+}
