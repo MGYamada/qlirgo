@@ -95,7 +95,7 @@ jobs:
       # Externally provisioned checking does not deliver a kernel to installed users.
       # Installed users supply the matching Qleisli native checker explicitly.
       - name: Retain dependency associations and external native preparation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: linked-native-inputs-${{ matrix.target }}
@@ -113,7 +113,7 @@ jobs:
             if [[ '${{ runner.os }}' == 'macOS' ]]; then sw_vers; fi
             rustc +1.99.1 --version
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.candidate.outputs.assets == 'true'
         with:
           name: binary-${{ matrix.target }}
@@ -159,7 +159,7 @@ jobs:
       - name: Validate and assemble all three supported targets
         if: steps.release-version.outputs.version != '0.3.0'
         run: python3 scripts/distribution.py collect --artifact-dir="$RUNNER_TEMP/binary-inputs" --output-dir="$RUNNER_TEMP/release-assets"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.release-version.outputs.version != '0.3.0'
         with:
           name: qlirgo-${{ steps.release-version.outputs.version }}-release-assets
