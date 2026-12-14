@@ -15,8 +15,10 @@ candidate CLI, checker and companion builds that the release evidence names.
 
 ### Rehearse the 0.3.2 source pair
 
-Start at the qlirgo repository root. The ordinary build still pins Qleisli
-0.3.1. The following command creates an unreferenced local commit for
+This section preserves the pre-publication rehearsal at
+[89d3b2e](https://github.com/MGYamada/qlirgo/commit/89d3b2ec17fa52ca88e0f013ddbfbd9d291fd91c).
+Start at that revision to reproduce it. For current releases use the
+[registry procedure](#registry-support-crate-for-032). The command creates an unreferenced local commit for
 Qleisli's support checker. It preserves the index, worktree and branch.
 The pinned transition covers four Cargo manifests and locks, both qrate
 manifests for each engine and the shared version declaration. If any of
@@ -44,10 +46,7 @@ python3 -B "$qleisli_root/scripts/check_qlirgo_support.py" \
 ```
 
 The rehearsal keeps `publish = false` and uses a local support package.
-Keep this temporary commit out of release branches. After the approved
-support publication, follow the [registry checks](#registry-support-crate-for-032),
-regenerate all four locks with the registry checksum, and retire the staging
-step when the reviewed pins land. The installed pair and release evidence
+Keep this temporary commit out of release branches. The registry build supersedes this source transition. The installed pair and release evidence
 still need independent qualification.
 
 ### Replay the 0.3.2 qlidoc evidence for Pages review
@@ -210,9 +209,18 @@ check on manual runs and release tags, and verifies tag versions against Cargo.t
 
 ### Registry support crate for 0.3.2
 
-After the approved `qleisli-tooling` release is available on crates.io, pin it
-as the `qleisli` dependency in the root and independent workspace manifests and
-locks. Before publishing qlirgo, use a fresh Cargo home to review its normalized
+All four workspaces pin [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2)
+as `qleisli`. The approved 1,089,621-byte archive has SHA-256
+`7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93`.
+CI verifies the locked archive and its extracted contents. For developer tests
+it extracts the native checker from the public Qleisli release and checks
+the asset and executable independently against reviewed digests. The native
+checker ships separately from the support library.
+
+Test the normalized crate with a tracked Cargo installation and authenticated
+test records. The developer package suite also tests native operations outside
+the tracked installation using a separate prefix. Neither test issues production
+records. Before publishing qlirgo, use a fresh Cargo home to review its normalized
 package and the actual resolved support archive against the approved checksum.
 The pre-publication receipt and the published build both require the
 normalized qlirgo package as the sole local root. Every dependency in the

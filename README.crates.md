@@ -19,24 +19,23 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.3.1' --locked --bins --root "$HOME/.local/qlirgo-0.3.1"
-export PATH="$HOME/.local/qlirgo-0.3.1/bin:$PATH"
+cargo install qlirgo --version '=0.3.2' --locked --bins --root "$HOME/.local/qlirgo-0.3.2"
+export PATH="$HOME/.local/qlirgo-0.3.2/bin:$PATH"
 qlirgo --version
 ```
 
 This command installs `qlirgo`, `qlilint`, `qlifmt`, and `qlidoc`.
 
-Qlirgo 0.3.1 links Qleisli 0.3.1 exactly. Nonempty `check`, `build`, and `lint`
-and executable documentation examples require a matching native checker. Linux x86_64 and Apple Silicon users can
-download it. Intel Mac users can build it from the published crate.
-[Qleisli 0.3.1 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.1) ·
-[Intel Mac checker setup](https://github.com/MGYamada/qlirgo/blob/v0.3.1/docs/toolchains.md#native-checker-on-intel-macos)
+### Pair with Qleisli before checking
 
-Set `QLEISLI_KERNEL` to the absolute path of the checker.
-
-```sh
-export QLEISLI_KERNEL=/absolute/path/to/matching/qleisli-kernel
-```
+This crate links [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2).
+Native checking requires [Qleisli 0.3.2](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
+and authenticated registry records for your installation. Cargo installs the
+four tools. It cannot create these records. Follow the
+[registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.2/docs/offline-pair-qualification.md#ordinary-cargo-installation)
+before running `doctor` or `check`. Both commands select the verified checker
+automatically. If you see `pair_qualification`, check the installation with
+the distributor. A checker override cannot repair missing or expired records.
 
 ## Try a qrate
 
@@ -80,44 +79,24 @@ From the project directory, run the qlirgo commands and look up a lint rule.
 
 ```sh
 qlirgo check
-qlirgo build
-qlirgo lint
 qlirgo fmt --check
 qlirgo doc
 qlilint --explain unused_import
 ```
 
-`build` writes an input snapshot, public module index, and build record under
-`target/qlirgo/`. Formatting and documentation generation use syntax parsing.
-QLT execution is unavailable. All four executables support `--help` and
-`--format=json`.
-
-Select rule and group levels or add module and function exceptions with
-`qlirgo lint --lint-config=PATH` or `qlilint src --lint-config=PATH`.
-
-To try an opt-in rule, keep the matching checker selected and run this block
-from the example qrate directory.
-
-```sh
-qlilint --list-rules
-qlilint --explain double_negation
-cat >src/bits.qli <<'EOF'
-fn negate_twice(b: Bit) -> Bit { not not b }
-EOF
-cat >lint.json <<'EOF'
-{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"warn"}]}
-EOF
-qlirgo lint --lint-config lint.json
-```
+Formatting and documentation generation use syntax parsing. Native
+`qlirgo build`, `qlirgo lint` and `qlirgo doc --test` are disabled in the
+tracked Cargo installation. Use the standalone bundle and its matching
+checker for these operations. QLT execution remains unavailable.
 
 ## Documentation
 
 The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable artifacts. You can remove those two directories manually when no commands are writing to them.
 
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.1/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.1)
-- [Rust API documentation](https://docs.rs/qlirgo/0.3.1) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.2/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
+- [Rust API documentation](https://docs.rs/qlirgo/0.3.2) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

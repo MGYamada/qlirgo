@@ -14,8 +14,7 @@ jobs:
   binary:
     name: ${{ matrix.target }} / Rust 1.99.1
     runs-on: ${{ matrix.os }}
-    # Intel macOS replays the native kernel from source before validating the archive.
-    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 90 || 45 }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -57,14 +56,9 @@ jobs:
           cargo +1.99.1 fetch --locked --manifest-path="$release_source_dir/Cargo.toml"
           cargo +1.99.1 metadata --frozen --format-version=1 --manifest-path="$release_source_dir/Cargo.toml" > "$RUNNER_TEMP/distribution-dependencies.json"
           qleisli_source_root="$(python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/distribution-dependencies.json" --manifest-path="$release_source_dir/Cargo.toml")"
-          release_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-          if [[ "$release_version" == 0.3.1 || "$release_version" == 0.3.1-* ]]; then
-            python3 "$release_source_dir/scripts/qleisli_dependency.py" --v031-lean-source="$qleisli_source_root"
-          fi
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
-      - name: Prepare the linked Qleisli kernel
-        # Published 0.3.0 still uses its original kernel inputs.
-        uses: ./.github/actions/beta-kernel
+      - name: Verify the published Qleisli 0.3.2 checker
+        uses: ./.github/actions/release-kernel
       - name: Build and verify the candidate source archive
         id: candidate
         # Integration tests repeatedly hash and execute the real bundle binaries.
@@ -105,7 +99,7 @@ jobs:
           name: linked-native-inputs-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/distribution*-dependencies.json
-            ${{ runner.temp }}/beta-kernel/manifest.json
+            ${{ runner.temp }}/release-kernel/manifest.json
           if-no-files-found: error
       - name: Record tested environment
         shell: bash

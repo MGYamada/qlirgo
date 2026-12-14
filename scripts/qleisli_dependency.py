@@ -14,6 +14,8 @@ import tomllib
 EXPECTED = "0.3.1"
 SUPPORT_NAME = "qleisli-tooling"
 SUPPORT_VERSION = "0.3.2"
+SUPPORT_SHA256 = "7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93"
+ENGINE_NAMES = {"qlilint-engine", "qlifmt-engine", "qlidoc-engine"}
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEAN_031 = "leanprover/lean4:v4.35.0"
 MATHLIB_031 = "56a005855ea17e0b0958f73ec801ae140b0a1679"
@@ -87,7 +89,7 @@ def check_declaration(manifest, name, version):
         require(declared == "=" + version, "Caller must pin the exact intended Qleisli")
 
 
-def registry_package(metadata, manifest_path, name, version):
+def registry_package(metadata, manifest_path, name, version, *, caller="qlirgo"):
     manifest_path = manifest_path.resolve(strict=True)
     require(manifest_path.is_file() and not manifest_path.is_symlink(), "Invalid caller manifest")
     manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
@@ -99,7 +101,7 @@ def registry_package(metadata, manifest_path, name, version):
     root = roots[0]
     if name == SUPPORT_NAME:
         require(root.get("source") is None and all(
-            record.get("name") == "qlirgo" and record.get("version") == version
+            record.get("name") == caller and record.get("version") == version
             for record in (root, manifest["package"])), "Expected the matching normalized qlirgo release root")
     require(metadata["resolve"]["root"] == root["id"], "Metadata selected a different root package")
     nodes = [node for node in metadata["resolve"]["nodes"] if node["id"] == root["id"]]
@@ -121,14 +123,35 @@ def registry_package(metadata, manifest_path, name, version):
     return package, source
 
 
-def dependency_root(metadata, manifest_path, required_source=None):
-    """Associate the registry compiler dependency with its native build source."""
-    _, source = registry_package(metadata, manifest_path, "qleisli", EXPECTED)
+def dependency_root(metadata, manifest_path, required_source=None, *, vendor_reference=None):
+    """Resolve the exact developer dependency, keeping the historical compiler path."""
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    support = manifest.get("package", {}).get("version") == SUPPORT_VERSION
+    if support:
+        caller = manifest["package"]["name"]
+        require(caller in ENGINE_NAMES | {"qlirgo"}, "Unexpected support package caller")
+        package, source = registry_package(metadata, manifest_path, SUPPORT_NAME, SUPPORT_VERSION, caller=caller)
+        require([(t["name"], t["kind"]) for t in package["targets"]] == [("qleisli_tooling", ["lib"])],
+                "Expected only the support library")
+        require(locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, metadata=metadata,
+                                caller=caller) == SUPPORT_SHA256, "Unapproved support archive in Cargo.lock")
+        require(source.name == f"{SUPPORT_NAME}-{SUPPORT_VERSION}", "Unexpected support source directory")
+        reference = source if vendor_reference is None else vendor_reference.resolve(strict=True)
+        require(reference.parent.parent.name == "src" and reference.name == source.name,
+                "Expected the Cargo registry source")
+        cache = reference.parents[2] / "cache" / reference.parent.name / (source.name + ".crate")
+        verify_registry_archive(cache, reference, SUPPORT_SHA256)
+        if vendor_reference is not None:
+            require(package_files(source) == package_files(reference), "Vendored support differs from the archive")
+    else:
+        _, source = registry_package(metadata, manifest_path, "qleisli", EXPECTED)
     if required_source is not None:
         require(source == required_source.resolve(strict=True), "Dependency source differs from the native-provisioning source")
     text = str(source)
     text.encode("utf-8")
     require("\n" not in text and "\r" not in text, "Source directory cannot be exported as one CI environment value")
+    if support:
+        return source
     # Source availability only; the caller still builds/audits the official kernel.
     for label in ("stdlib/Qlirgo.toml", "src/frontend/source.rs", "lean-kernel/Main.lean", "lean-kernel/Audit.lean",
                   "scripts/package_lean_kernel.py", "scripts/check_lean_kernel.py", "scripts/native_packet.py",
@@ -140,11 +163,11 @@ def dependency_root(metadata, manifest_path, required_source=None):
 
 
 
-def support_registry_dependencies(packages):
-    """The normalized qlirgo package is the sole local root, including on filtered targets."""
+def support_registry_dependencies(packages, caller="qlirgo"):
+    """Only the selected caller may be local, including on filtered targets."""
     roots = [package for package in packages if package.get("source") != REGISTRY]
     require(len(roots) == 1 and roots[0].get("source") is None
-            and (roots[0]["name"], roots[0]["version"]) == ("qlirgo", SUPPORT_VERSION),
+            and (roots[0]["name"], roots[0]["version"]) == (caller, SUPPORT_VERSION),
             "The normalized qlirgo package must resolve all dependencies from crates.io")
     require(not any({"gmp", "mpfr"}.intersection(re.split(r"[-_]", package["name"].lower()))
                     for package in packages),
@@ -152,7 +175,7 @@ def support_registry_dependencies(packages):
     return {(package["name"], package["version"]) for package in packages if package.get("source") == REGISTRY}
 
 
-def locked_checksum(manifest_path, name="qleisli", version=EXPECTED, *, metadata=None):
+def locked_checksum(manifest_path, name="qleisli", version=EXPECTED, *, metadata=None, caller="qlirgo"):
     lock = manifest_path.resolve(strict=True).parent / "Cargo.lock"
     require(lock.is_file() and not lock.is_symlink(), "Missing explicit registry lockfile")
     packages = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
@@ -163,10 +186,10 @@ def locked_checksum(manifest_path, name="qleisli", version=EXPECTED, *, metadata
     require(isinstance(checksum, str) and re.fullmatch("[0-9a-f]{64}", checksum),
             "Missing registry package checksum")
     if name == SUPPORT_NAME:
-        locked = support_registry_dependencies(packages)
+        locked = support_registry_dependencies(packages, caller)
         if metadata is not None:
             # Cargo metadata may omit dependencies for other platforms.
-            resolved = support_registry_dependencies(metadata["packages"])
+            resolved = support_registry_dependencies(metadata["packages"], caller)
             require(resolved <= locked, "Resolved registry dependencies differ from the normalized qlirgo lock")
     return checksum
 
@@ -250,6 +273,15 @@ def support_registry_receipt(metadata, manifest_path, cargo_home, checksum):
                 qlirgo_lock_sha256=hashlib.sha256(lock_bytes).hexdigest())
 
 
+def developer_checksum(manifest_path):
+    product = tomllib.loads(manifest_path.read_text(encoding="utf-8")).get("package", {})
+    if product.get("version") == SUPPORT_VERSION:
+        checksum = locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, caller=product["name"])
+        require(checksum == SUPPORT_SHA256, "Unapproved support archive in Cargo.lock")
+        return checksum
+    return locked_checksum(manifest_path)
+
+
 def vendor_index(source, checksum):
     index = source / ".cargo-checksum.json"
     require(index.is_file() and not index.is_symlink(), "Missing complete vendored package inventory")
@@ -264,7 +296,7 @@ def vendor_index(source, checksum):
 
 def complete_qleisli_vendor(source, reference, manifest_path):
     """Restore Cargo's omitted package and Git metadata before sealing the fresh extraction."""
-    checksum = locked_checksum(manifest_path)
+    checksum = developer_checksum(manifest_path)
     raw, record = vendor_index(source, checksum)
     actual = package_files(source)
     expected = package_files(reference)
@@ -300,8 +332,8 @@ def same_packaged_source(source, reference, manifest_path, reference_manifest):
     executable/source authentication, a native decision or registry availability.
     """
     reference = reference.resolve(strict=True)
-    checksum = locked_checksum(manifest_path)
-    require(checksum == locked_checksum(reference_manifest), "Registry package checksums differ")
+    checksum = developer_checksum(manifest_path)
+    require(checksum == developer_checksum(reference_manifest), "Registry package checksums differ")
     index = source / ".cargo-checksum.json"
     raw_index, record = vendor_index(source, checksum)
     actual = package_files(source)
@@ -356,7 +388,8 @@ def main():
         return
     require((args.same_package_source_root is None) == (args.same_package_manifest_path is None),
             "Supply both explicit same-package inputs")
-    source = dependency_root(metadata, args.manifest_path, args.require_source_root)
+    source = dependency_root(metadata, args.manifest_path, args.require_source_root,
+                             vendor_reference=args.same_package_source_root)
     if args.same_package_source_root is not None:
         same_packaged_source(source, args.same_package_source_root, args.manifest_path,
                              args.same_package_manifest_path)

@@ -1,29 +1,20 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.2 — 2026-12-14
 
-- Select the verified registry pair for `doctor` and `check` in ordinary
-  tracked Cargo installations of the 0.3.2 rehearsal. Installers can verify
-  the archives and installed files and activate the four records together
-  without rebuilding qlirgo or overwriting an existing installation (#176).
-
-- Let Unix installers bind a rehearsal build of the qlirgo CLI to a protected
-  acquisition directory. Verify the acquired checker for `doctor` and `check`
-  without manual selection or fallback. Keep source builds unchanged.
-
-- Stage the reviewed 0.3.2 source pair for offline checks while keeping
-  the published 0.3.1 dependency in normal builds. Check exact package
-  names and version pairs when installing or verifying either bundle.
+- Pin the GMP-free `qleisli-tooling` library to 0.3.2 in the bundle and
+  each independent engine. Verify its public archive and use the native
+  Qleisli 0.3.2 checker for Apple Silicon, Intel macOS and Linux x86_64.
+- Include `std::classical` in the bundled standard library reference. Refresh
+  the two execution examples and Lean proof record for Qleisli 0.3.2.
+- Select the verified registry pair for `doctor` and `check` in a tracked
+  Cargo installation. Require authenticated acquisition records and reject
+  missing or mismatched installations without falling back to a checker
+  override. Keep native `build`, `lint` and `doc --test` disabled on this route.
 
 - Run `doctor` and `check` with the explicit checker and companion binaries
   from authenticated acquisition records in the offline qualification API.
 
-- Replay the stdlib examples and Lean theorem for an explicit aligned 0.3.2
-  candidate with a reviewed plan and pinned executable digests. Stage the
-  refreshed qlidoc plan and record together in a separate local commit for
-  Qleisli #882 review.
-- Check qlidoc's retained evidence statuses against the historical fixture's
-  standard-library identity during source-linked 0.3.2 verification.
 - Bind the upstream package target and the companion build target separately
   in offline qualification and rehearse the paired native checker in each
   binary distribution lane (#81, #176).
