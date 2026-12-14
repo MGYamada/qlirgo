@@ -560,7 +560,7 @@ mod tests {
         let record: Record = serde_json::from_slice(BUNDLED.record).unwrap();
         (
             StdIdentity {
-                version: "0.3.1",
+                version: env!("CARGO_PKG_VERSION"),
                 edition: "2026",
                 manifest_sha256: record.std_manifest_sha256,
             },

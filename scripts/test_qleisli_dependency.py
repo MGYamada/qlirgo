@@ -77,7 +77,7 @@ class DependencyAssociationTests(unittest.TestCase):
         else:
             self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"],
                              {"package": "qleisli-tooling", "version": "=0.3.2"})
-            with self.assertRaisesRegex(RuntimeError, "Unsupported Qleisli dependency declaration"):
+            with self.assertRaisesRegex(RuntimeError, "Expected the matching normalized qlirgo release root"):
                 dependency_root(self.metadata, self.manifest)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
                                  '[workspace.dependencies.qleisli]\nversion="=0.3.1"\n')
@@ -340,6 +340,24 @@ class SupportRegistryTests(unittest.TestCase):
 
     def receipt(self):
         return support_registry_receipt(self.metadata, self.manifest, self.home, self.checksum)
+
+    def test_developer_support_checks_the_published_archive_for_every_caller(self):
+        with self.assertRaisesRegex(RuntimeError, "Unapproved support archive"):
+            dependency_root(self.metadata, self.manifest)
+        with patch("qleisli_dependency.SUPPORT_SHA256", self.checksum):
+            for name in ("qlirgo", "qlidoc-engine", "qlifmt-engine", "qlilint-engine"):
+                for path in (self.manifest, self.lock):
+                    path.write_text(path.read_text().replace('name="qlirgo"', f'name="{name}"'))
+                self.metadata["packages"][0]["name"] = name
+                self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
+                for path in (self.manifest, self.lock):
+                    path.write_text(path.read_text().replace(f'name="{name}"', 'name="qlirgo"'))
+            self.metadata["packages"][0]["name"] = "qlirgo"
+            with self.assertRaisesRegex(RuntimeError, "Dependency source differs"):
+                dependency_root(self.metadata, self.manifest, self.home)
+            (self.source / "NOTICE").write_text("changed")
+            with self.assertRaisesRegex(RuntimeError, "Resolved support source differs"):
+                dependency_root(self.metadata, self.manifest)
 
     def test_support_registry_binds_the_alias_lock_archive_and_extracted_bytes(self):
         result = self.receipt()

@@ -243,7 +243,7 @@ def verify_formatter_config(binary, environment, tool):
             "syntax_diagnostic": "parse"}
 
 
-def expected_std(source_root, *, expected_product=QLEISLI_VERSION):
+def expected_std(source_root, *, expected_product=QLEISLI_VERSION, expected_package="qleisli"):
     """Compare an explicitly associated source distribution, not binary provenance.
 
     Parse only the current literal sole-registry grammar. A registry refactor
@@ -256,7 +256,7 @@ def expected_std(source_root, *, expected_product=QLEISLI_VERSION):
         require(path.is_file() and not path.is_symlink(), "Nonregular intended source input: " + label)
         inputs[label] = path.read_bytes()
     package = tomllib.loads(inputs["Cargo.toml"].decode("utf-8"))["package"]
-    require(package.get("name") == "qleisli", "Intended source package is not Qleisli")
+    require(package.get("name") == expected_package, "Intended source package is not Qleisli")
     product = package["version"]
     manifest = tomllib.loads(inputs["stdlib/Qlirgo.toml"].decode("utf-8"))
     require(product == expected_product, "Unexpected intended Qleisli source version")
@@ -628,7 +628,7 @@ def verify_project_workflow(binary, environment):
 
 def verify(source_root, bin_dir, qleisli_source_root=None):
     require(qleisli_source_root is not None, "Developer verification requires explicit --qleisli-source-root")
-    std, source_pins = expected_std(qleisli_source_root)
+    std, source_pins = expected_std(qleisli_source_root, expected_package="qleisli-tooling")
     checker, native_env = native_environment()
     source_root = source_root.resolve()
     bin_dir = bin_dir.resolve()
@@ -808,7 +808,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             verify_empty_test(binaries["qlirgo"], manifest, empty_environment, marker)
             require(not any(marker.exists() for marker in markers.values()), "Empty runtime invoked Cargo or Rustdoc")
 
-    require(expected_std(qleisli_source_root) == (std, source_pins), "Intended Qleisli/std source inputs changed during verification")
+    require(expected_std(qleisli_source_root, expected_package="qleisli-tooling") == (std, source_pins), "Intended Qleisli/std source inputs changed during verification")
     print("Scope: developer comparison with the explicitly intended Qleisli/std sources; no binary-source attestation, child std attestation, registry resolution, or new release authorization.")
     print(f"Source verification passed: four {PRODUCT_VERSION} executables, three complete qrates, advisory rule catalog, both path-option forms, checked smoke sources, stable snapshots/builds, canonical formatting, deterministic Markdown, bundled std Markdown and HTML, unavailable QLT, and no Cargo/Rustdoc invocation.")
 

@@ -1,19 +1,19 @@
 # qlirgo and the standard Qleisli tools: specification
 
-Status for qlirgo 0.3.1. The linked Qleisli dependency is pinned to `=0.3.1`. The manifest schema and the parent `qlirgo.result` and `qlirgo.build-record` schemas are version 2. Child result schemas are version 1. The [release checklist](releasing.md) tracks the checks required for each candidate.
+Status for qlirgo 0.3.2. The linked frontend is `qleisli-tooling` pinned to `=0.3.2`. The manifest schema and the parent `qlirgo.result` and `qlirgo.build-record` schemas are version 2. Child result schemas are version 1. The [release checklist](releasing.md) tracks the checks required for each candidate.
 
 The qargo-to-qlirgo transition is specified in [naming migration](naming-migration.md).
 The formal qlirgo 0.2.0 candidate uses the exact Qleisli 0.3.0 dependency. It passes the selected manifest names and bytes to the linked compiler. The published qlirgo 0.2.0-beta uses Qleisli 0.3.0-beta and staged its derived legacy manifest only for that compiler.
 From v0.3.1, the standard bundle uses [qlilint](releasing.md#linter-upgrade)
 as its linter. Published releases through 0.3.0 used `qlinties`.
 
-The [0.3.2 source rehearsal](releasing.md#rehearse-the-032-source-pair)
+The [0.3.2 registry build](releasing.md#registry-support-crate-for-032)
 uses `qleisli-tooling = "=0.3.2"` under the Cargo alias `qleisli`.
 The installer accepts a 0.3.2 bundle only when all four commands report
 0.3.2 with Qleisli 0.3.2 and the `finite-v0` profile. A version mismatch
 or a retired linter name leaves the current installation in place.
 
-In the 0.3.2 Unix rehearsal, [ordinary Cargo installations](offline-pair-qualification.md#ordinary-cargo-installation)
+On Unix, [ordinary Cargo installations](offline-pair-qualification.md#ordinary-cargo-installation)
 select the acquired registry pair from the physical installation prefix.
 An [explicit installer binding](offline-pair-qualification.md#installed-cli-rehearsal)
 takes precedence. Both routes run `doctor` and `check` without manual checker
@@ -86,7 +86,7 @@ A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, 
 
 The semantic subject of a qrate is its local Qleisli modules, public declarations, and contracts checked by the selected Qleisli implementation. Its raw input identity is a provenance envelope and can also contain host-language sources, tests, and documentation. Including Rust in that envelope does not extend Qleisli checking to Rust or make the host engine part of a proved Qleisli interface. The standard tool qrates are management examples whose smoke interfaces do not describe or certify their Rust engines. Schema 2 provides local source management, an explicit language edition, and provenance; it does not promise registry identity, dependency compatibility, or a complete semantic package contract.
 
-Qlirgo 0.3.1 links the Qleisli `=0.3.1` acceptance frontend. Nonempty qlirgo check/build and qlilint use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
+Qlirgo 0.3.2 links the Qleisli `=0.3.2` acceptance frontend. Nonempty qlirgo check/build and qlilint use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
 
 qleisliup may launch a complete qlirgo bundle through its offline proxies. Its repository declaration and selection environment choose the executable bundle before qlirgo starts; qlirgo does not interpret `qleisli-toolchain.toml`, `QLEISLIUP_TOOLCHAIN`, `QLEISLIUP_HOME`, or manager state. Proxy selection does not change the linked checker or parser. Manager declarations outside the declared qrate inputs are not included in the current input identity or build snapshot. The [qleisliup compatibility plan](toolchains.md#qleisliup-compatibility-plan) specifies future development checks and protocol prerequisites without adding a current command, manifest field, or result field.
 
@@ -302,7 +302,7 @@ pub observe fn emit_bit() -> Bit { measure_z(init0()) }
 ```
 ````
 
-qlirgo prepares the combined source collection under the linked Qleisli 0.3.1
+qlirgo prepares the combined source collection under the linked Qleisli 0.3.2
 named-entry profile and obtains native acceptance for the selected function
 and its dependencies before simulation. The report observes this acceptance
 separately from execution and the comparison. It binds the Markdown, actual
@@ -1069,7 +1069,7 @@ qrate input identity still covers the manifest and declared roots. The result
 records `include_source` and `include_proofs` for HTML output. Markdown
 retains its previous result fields and addresses.
 
-The standard library reference uses the modules from the linked Qleisli 0.3.1
+The standard library reference uses the modules from the linked Qleisli 0.3.2
 bundle. Prelude reexports link to their declarations, and declarations link to
 line anchors in complete bundled source listings under `source/std/`. These
 listings are part of `--stdlib` output. HTML syntax colors distinguish

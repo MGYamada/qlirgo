@@ -139,6 +139,16 @@ class ReleaseMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not Qleisli"):
             verifier.expected_std(self.root)
 
+    def test_support_std_and_compiler_replay_use_distinct_package_identities(self):
+        with self.assertRaisesRegex(RuntimeError, "Intended source package"):
+            verifier.expected_std(self.root, expected_package="qleisli-tooling")
+        path = self.root / "Cargo.toml"
+        path.write_text(path.read_text().replace('name="qleisli"', 'name="qleisli-tooling"'))
+        std, _ = verifier.expected_std(self.root, expected_package="qleisli-tooling")
+        self.assertEqual(std, self.std)
+        with self.assertRaisesRegex(RuntimeError, "Intended source package"):
+            verifier.expected_std(self.root)
+
     def test_explicit_candidate_version_requires_a_matching_compiler_and_std(self):
         manifest = self.root / "Cargo.toml"
         other = "0.3.2" if verifier.QLEISLI_VERSION == "0.3.1" else "0.3.1"
@@ -355,6 +365,8 @@ class ReleaseMetadataTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_nonempty_verifier_requires_explicit_native_selection_before_runtime(self):
+        manifest = self.root / "Cargo.toml"
+        manifest.write_text(manifest.read_text().replace('name="qleisli"', 'name="qleisli-tooling"'))
         with patch.dict(os.environ, {}, clear=True), patch.object(verifier.subprocess, "run") as run:
             with self.assertRaisesRegex(RuntimeError, "Set QLEISLI_KERNEL"):
                 verifier.verify(self.root, self.root, self.root)

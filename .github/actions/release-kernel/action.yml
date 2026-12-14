@@ -1,0 +1,9 @@
+name: Select the Qleisli 0.3.2 checker
+description: Extract the reviewed native checker for developer and package tests
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        python3 -B "$GITHUB_ACTION_PATH/prepare.py" "$RUNNER_TEMP/release-kernel"
+        printf 'QLEISLI_KERNEL=%s\n' "$RUNNER_TEMP/release-kernel/bin/qleisli-kernel" >> "$GITHUB_ENV"

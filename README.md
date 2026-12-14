@@ -10,28 +10,32 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-The [0.3.1 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.1)
+The [0.3.2 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
 supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
 in a version-specific prefix.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.1/install.sh -o install.sh
-sh install.sh --version 0.3.1 --prefix "$HOME/.local/qlirgo-0.3.1"
-export PATH="$HOME/.local/qlirgo-0.3.1/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.2/install.sh -o install.sh
+sh install.sh --version 0.3.2 --prefix "$HOME/.local/qlirgo-0.3.2"
+export PATH="$HOME/.local/qlirgo-0.3.2/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
 installation prefix.
 
-Version 0.3.1 renames the standalone linter to `qlilint`. For changes to the
+Version 0.3.1 renamed the standalone linter to `qlilint`. For changes to the
 explicit command option and JSON format, see the [upgrade notes](docs/releasing.md#linter-upgrade).
 
-Checking, building, and linting nonempty sources and running executable
-documentation examples require an explicit `QLEISLI_KERNEL` path. Linux x86_64 and Apple Silicon users can download a
-matching checker. Intel Mac users can build it from the published crate.
-[Qleisli 0.3.1 downloads](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.1) ·
-[Intel Mac checker setup](docs/toolchains.md#native-checker-on-intel-macos)
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.1)
+For the standalone bundle, select the matching native checker before
+checking, building or linting nonempty sources or running documentation
+examples. Follow the [Qleisli 0.3.2 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
+and [host setup](docs/toolchains.md#native-checker-on-intel-macos).
+On macOS, including Intel, set
+`QLEISLI_KERNEL=/Library/Qleisli/0.3.2/bin/qleisli-kernel` and export it.
+On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
+Qleisli installation.
+
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.2)
 and the [crate README](README.crates.md).
 
 ## Start a qrate
@@ -119,7 +123,7 @@ The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerabl
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
-Generate both reference formats for the standard library embedded in Qleisli 0.3.1.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.2.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh

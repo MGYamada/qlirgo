@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tomllib
 
-from qleisli_dependency import EXPECTED, check_product_pin, complete_qleisli_vendor, dependency_root
+from qleisli_dependency import check_product_pin, complete_qleisli_vendor, dependency_root
 
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 ENGINE_PACKAGES = {name + "-engine" for name in QRATES}
@@ -273,7 +273,7 @@ def extract(source, destination, component, cargo):
     subprocess.run([str(cargo), "vendor", "--offline", "--locked", "--versioned-dirs",
                     "--manifest-path", str(component_manifest),
                     str(destination / "vendor")], check=True, stdout=subprocess.DEVNULL, cwd=destination)
-    complete_qleisli_vendor(destination / "vendor" / ("qleisli-" + EXPECTED), registry_source, component_manifest)
+    complete_qleisli_vendor(destination / "vendor" / registry_source.name, registry_source, component_manifest)
     config = destination / "rust" / component / ".cargo/config.toml"
     config.parent.mkdir()
     config.write_text('[source.crates-io]\nreplace-with = "captured"\n\n[source.captured]\ndirectory = "../../vendor"\n')
