@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from verify_stdlib_evidence import compare, distribution, envelope, run, run_verified_example
+from verify_stdlib_evidence import compare, digest, distribution, envelope, run, run_verified_example, verify
 
 
 class EvidenceTests(unittest.TestCase):
@@ -42,12 +42,27 @@ class EvidenceTests(unittest.TestCase):
         current = {**legacy, "coefficient_paradigm": "R_infty"}
         self.assertEqual(distribution(current, "0.3.1"), {"0": 1})
         self.assertEqual(distribution(current, "0.3.2"), {"0": 1})
+        self.assertEqual(distribution(current, "0.3.3"), {"0": 1})
         for payload, version in [(current, "0.3.0"), (legacy, "0.3.1"),
                                  ({**current, "coefficient_paradigm": "other"}, "0.3.1"),
-                                 ({**current, "extra": None}, "0.3.2"), (current, "0.3.3")]:
+                                 ({**current, "extra": None}, "0.3.2"), (legacy, "0.3.3"),
+                                 ({**current, "coefficient_paradigm": "other"}, "0.3.3"),
+                                 (current, "0.3.4")]:
             with self.subTest(payload=payload, version=version):
                 with self.assertRaisesRegex(RuntimeError, "distribution schema"):
                     distribution(payload, version)
+
+    def test_aligned_replay_requires_the_reviewed_qlirgo_before_running_tools(self):
+        tool = Path(__file__)
+        plan = tool.resolve().parents[1] / "qrates/qlidoc/src/evidence/stdlib-plan.json"
+        for version in ("0.3.2", "0.3.3"):
+            for supplied in (None, "sha256:" + "0" * 64):
+                args = SimpleNamespace(plan=plan, lean_bin=tool.parent, checker=tool, qleisli=tool,
+                                       qlirgo=tool, qleisli_version=version, checker_sha256=digest(tool),
+                                       qleisli_sha256=digest(tool), qlirgo_sha256=supplied)
+                with self.subTest(version=version, supplied=supplied), self.assertRaisesRegex(
+                        RuntimeError, "Selected qlirgo differs"):
+                    verify(args)
 
     def test_rejects_unbound_or_failed_transport(self):
         report = b'{"format":"qleisli.result","version":1,"command":"run","outcome":"ok","diagnostics":[],"result":{}}\n'

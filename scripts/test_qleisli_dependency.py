@@ -190,7 +190,7 @@ class DependencyAssociationTests(unittest.TestCase):
         native_config = native.read_text()
         qptl_toolchain = self.source / "qptl/lean-toolchain"
         lock = self.source / "lean/lake-manifest.json"
-        for version in ("0.3.1", "0.3.2"):
+        for version in ("0.3.1", "0.3.2", "0.3.3"):
             with self.subTest(version=version):
                 native.write_text(native_config.replace("0.3.1", version))
                 verify_lean_sources(self.source, version)
