@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare historical formatter releases using their linked Qleisli 0.3.0
+  identities and verify the intentional 0.3.1 grouped import layout change.
+
 - Bound Markdown and HTML pages during generation and managed validation.
   Stream rewritten links and omit oversized module previews on the index.
 

@@ -2,6 +2,7 @@
 """Record rustfmt capabilities and compare candidate formatting with released qlifmt."""
 
 import argparse
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,8 @@ from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, r
 
 
 BASELINE_VERSION = "0.2.3"
+REFERENCE_VERSION = "0.2.5"
+BASELINE_QLEISLI_VERSION = "0.3.0"
 RUSTFMT_VERSION = "rustfmt 1.11.0-stable (20ddd01716 2026-11-25)"
 TOOLS = ("qlifmt", "qlirgo")
 CASES = (
@@ -33,14 +36,14 @@ STYLE_SOURCE = b"pub use std::gate::{z,x}; struct R{left:Bit,right:Bit}"
 STYLE_EXPECTED = b"pub use std::gate::{z, x};\nstruct R {\n    left: Bit,\n    right: Bit\n}\n"
 
 
-def identities(directory, version, environment):
+def identities(directory, version, environment, *, qleisli_version):
     output = {}
     for name in TOOLS:
         binary = directory / name
         version_report = invoke(binary, ["--version"], environment, name)
         result = version_report["result"]
         identity = dict(name=name, version=version, executable_sha256=sha256(binary.read_bytes()),
-                        qleisli_version=QLEISLI_VERSION, profile="finite-v0")
+                        qleisli_version=qleisli_version, profile="finite-v0")
         require(result.get("tool", result) == identity, f"Unexpected identity for {binary}")
         output[name] = identity
     return output
@@ -88,6 +91,40 @@ def observe(directory, name, tools, root, files, check_exit, apply_exit, environ
         observations[label] = dict(exit=status, report=report,
                                    sources={key: sha256(value) for key, value in current.items()})
     return observations
+
+
+def checked_comments(observations, *, historical):
+    """Check the one documented 0.3.1 layout change before comparing all other fields."""
+    items = ["    z,", "    /* λ */", "    x"] if historical else ["    z, /* λ */ x"]
+    before = ["pub use std::gate::{z,/* λ */x};", "fn f(a:Bit)->Bit{a}"]
+    after = ["pub use std::gate::{", *items, "};", "fn f(a: Bit) -> Bit {", "    a", "}"]
+    source = ("\r\n".join(["//! 雪", "/// gate", *after]) + "\r\n").encode()
+    expected_id = input_id("qleisli.source.v1", {"module.qli": source})
+    diff = (f"--- a/module.qli\n+++ b/module.qli\n@@ -3,2 +3,{len(after)} @@\n"
+            + "".join(f"{marker}{line}\n\\ CRLF line ending\n"
+                      for marker, lines in (("-", before), ("+", after)) for line in lines))
+    checked = deepcopy(observations)
+    for step in ("check", "apply", "check_again"):
+        record = checked[step]
+        result = record["report"]["result"]
+        require(result.pop("formatted_source_id") == expected_id, "Unexpected grouped import layout")
+        if step == "check":
+            require(result.pop("diff") == diff, "Unexpected grouped import diff")
+        else:
+            require(record.pop("sources") == {"module.qli": sha256(source)}, "Unexpected grouped import bytes")
+        if step == "check_again":
+            require(result.pop("source_id") == expected_id, "Incorrect formatted import identity")
+    return checked
+
+
+def compare_release(case, name, version, previous, current, changes):
+    if case == "comments_crlf":
+        require(checked_comments(previous, historical=True) == checked_comments(current, historical=False),
+                f"Unexpected change beyond the grouped import layout: {version}/{name}")
+        changes.append(dict(case=case, entry_point=name, version=version, since="0.3.1",
+                            previous=previous, current=current))
+    else:
+        require(previous == current, f"Layout changed: {version}/{case}/{name}")
 
 
 def rustfmt_observations(binary, root, environment):
@@ -171,18 +208,20 @@ def compare(baseline, candidate, rustfmt, nightly=None, reference_standard=None)
     with tempfile.TemporaryDirectory(prefix="qlifmt-comparison-") as directory:
         root = Path(directory).resolve()
         environment = dict(os.environ, QLEISLI_KERNEL=str(root / "absent-kernel"))
-        baseline_tools = identities(baseline, BASELINE_VERSION, environment)
-        candidate_tools = identities(candidate, PRODUCT_VERSION, environment)
-        standard_tools = identities(reference_standard, "0.2.5", environment) if reference_standard else None
+        baseline_tools = identities(baseline, BASELINE_VERSION, environment,
+                                    qleisli_version=BASELINE_QLEISLI_VERSION)
+        candidate_tools = identities(candidate, PRODUCT_VERSION, environment, qleisli_version=QLEISLI_VERSION)
+        standard_tools = (identities(reference_standard, REFERENCE_VERSION, environment,
+                                     qleisli_version=BASELINE_QLEISLI_VERSION) if reference_standard else None)
         evidence = dict(platform=platform.platform(), baseline=baseline_tools, candidate=candidate_tools,
-                        reference_standard=standard_tools, legacy_behavior=[], default_behavior=[])
+                        reference_standard=standard_tools, legacy_behavior=[], default_behavior=[], known_layout_changes=[])
         for case, files, check_exit, apply_exit in CASES:
             for name in TOOLS:
                 previous = observe(baseline, name, baseline_tools, root / f"{case}-{name}-baseline",
                                    files, check_exit, apply_exit, environment)
                 legacy = observe(candidate, name, candidate_tools, root / f"{case}-{name}-legacy",
                                  files, check_exit, apply_exit, environment, style="legacy")
-                require(previous == legacy, f"Legacy layout changed: {case}/{name}")
+                compare_release(case, name, BASELINE_VERSION, previous, legacy, evidence["known_layout_changes"])
                 evidence["legacy_behavior"].append(dict(case=case, entry_point=name, observations=legacy))
                 default = observe(candidate, name, candidate_tools, root / f"{case}-{name}-default",
                                   files, check_exit, apply_exit, environment)
@@ -193,7 +232,8 @@ def compare(baseline, candidate, rustfmt, nightly=None, reference_standard=None)
                     prior_standard = observe(reference_standard, name, standard_tools,
                                              root / f"{case}-{name}-prior-standard", files,
                                              check_exit, apply_exit, environment, style="standard")
-                    require(default == prior_standard, f"Standard regression: {case}/{name}")
+                    compare_release(case, name, REFERENCE_VERSION, prior_standard, default,
+                                    evidence["known_layout_changes"])
                 evidence["default_behavior"].append(dict(case=case, entry_point=name, observations=default))
         evidence["rustfmt"] = rustfmt_observations(rustfmt, root, environment)
         evidence["candidate_buffers"] = candidate_buffer_observations(candidate / "qlifmt", root, environment)
@@ -220,7 +260,8 @@ def main():
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(evidence, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print(f"Matched {len(evidence['legacy_behavior'])} legacy cases and {len(evidence['default_behavior'])} standard-default cases.")
+    print(f"Verified {len(evidence['legacy_behavior'])} legacy and {len(evidence['default_behavior'])} "
+          f"standard-default cases. Recorded {len(evidence['known_layout_changes'])} expected layout differences.")
 
 
 if __name__ == "__main__":
