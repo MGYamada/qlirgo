@@ -23,6 +23,7 @@ use super::{FORMAT, doctor, environment::EffectiveStd, manifest, operations, run
 
 mod compatibility;
 pub(super) mod installed;
+pub mod trial;
 pub use compatibility::RinfProfile;
 pub use installed::provision_registry_pair;
 
@@ -103,7 +104,9 @@ struct Snapshot {
     qrate_schema: u32,
     compatibility_id: String,
     std_content_id: String,
-    candidate_id: String,
+    candidate_id: Option<String>,
+    #[serde(default, deserialize_with = "trial::scope")]
+    test_scope: Option<trial::Scope>,
     public_id: Option<String>,
     pair_id: Option<String>,
     upstream_asset: FileIdentity,
@@ -124,14 +127,14 @@ struct Executables {
     qlidoc: FileIdentity,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct FileIdentity {
     sha256: String,
     bytes: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Library {
     name: String,
@@ -184,7 +187,11 @@ fn verified_assets(
     assets: AcquiredAssets<'_>,
 ) -> Result<VerifiedRecords, Diagnostic> {
     let accepted = verify_records(acquisition, records)?;
-    let snapshot = &accepted.snapshot;
+    check_archives(&accepted.snapshot, assets)?;
+    Ok(accepted)
+}
+
+fn check_archives(snapshot: &Snapshot, assets: AcquiredAssets<'_>) -> Result<(), Diagnostic> {
     let files = [
         (assets.upstream_package, &snapshot.upstream_asset),
         (assets.companion_payload, &snapshot.companion_asset),
@@ -206,7 +213,7 @@ fn verified_assets(
     for file in verified {
         file.verify()?;
     }
-    Ok(accepted)
+    Ok(())
 }
 
 /// Verify the retained records and installed bytes, and check a nonempty
@@ -324,7 +331,18 @@ impl BoundPair {
         records: PairRecords<'_>,
         installed: Installed<'_>,
     ) -> Result<Self, Diagnostic> {
-        let records = verify_records(acquisition, records)?;
+        Self::bind(
+            acquisition,
+            verify_records(acquisition, records)?,
+            installed,
+        )
+    }
+
+    fn bind(
+        acquisition: &Acquisition<'_>,
+        records: VerifiedRecords,
+        installed: Installed<'_>,
+    ) -> Result<Self, Diagnostic> {
         if running_companion_target() != Some(acquisition.companion_target) {
             return Err(failure(
                 "qualified companion target differs from the running qlirgo target",
@@ -506,6 +524,14 @@ fn verify_records(
     acquisition: &Acquisition<'_>,
     records: PairRecords<'_>,
 ) -> Result<VerifiedRecords, Diagnostic> {
+    verify_for(acquisition, records, None)
+}
+
+fn verify_for(
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    trial: Option<&trial::Trial<'_>>,
+) -> Result<VerifiedRecords, Diagnostic> {
     let snapshot: Snapshot = pinned(
         records.snapshot,
         acquisition.snapshot_sha256,
@@ -516,7 +542,12 @@ fn verify_records(
         acquisition.revocations_sha256,
         "revocation",
     )?;
-    if snapshot.schema != 1 || revocations.schema != 1 {
+    if revocations.schema != 1
+        || !matches!(
+            (snapshot.schema, &snapshot.test_scope, trial),
+            (1, None, None) | (2, Some(_), Some(_))
+        )
+    {
         return Err(failure("unsupported qualification or revocation schema"));
     }
     if acquisition.os_abi.is_empty()
@@ -570,19 +601,28 @@ fn verify_records(
         ));
     }
 
-    let lineage = match (snapshot.route, &snapshot.public_id, &snapshot.pair_id) {
-        (Route::Candidate, None, None) => vec![&snapshot.candidate_id],
-        (Route::CratesIo | Route::Prebuilt, Some(public), Some(pair)) => {
-            vec![&snapshot.candidate_id, public, pair]
-        }
-        _ => {
-            return Err(failure(
-                "snapshot lineage does not match the acquisition route",
-            ));
+    let lineage = if let Some(trial) = trial {
+        trial.lineage(acquisition, &snapshot, &revocations)?
+    } else {
+        match (
+            snapshot.route,
+            &snapshot.candidate_id,
+            &snapshot.public_id,
+            &snapshot.pair_id,
+        ) {
+            (Route::Candidate, Some(candidate), None, None) => vec![candidate.as_str()],
+            (Route::CratesIo | Route::Prebuilt, Some(candidate), Some(public), Some(pair)) => {
+                vec![candidate.as_str(), public.as_str(), pair.as_str()]
+            }
+            _ => {
+                return Err(failure(
+                    "snapshot lineage does not match the acquisition route",
+                ));
+            }
         }
     };
-    let unique_ids = lineage.iter().collect::<BTreeSet<_>>();
-    if unique_ids.len() != lineage.len()
+    let mut selected = lineage.iter().copied().collect::<BTreeSet<_>>();
+    if selected.len() != lineage.len()
         || lineage.iter().any(|id| !digest_text(id))
         || !digest_text(&snapshot.std_content_id)
         || !digest_text(&snapshot.compatibility_id)
@@ -592,19 +632,39 @@ fn verify_records(
             "invalid qualification, revocation or standard library identity",
         ));
     }
-    if revocations.revoked.iter().any(|id| lineage.contains(&id)) {
-        return Err(failure(
-            "the selected qualification is revoked in the acquired snapshot",
-        ));
-    }
-    for identity in [
+    let files = &snapshot.executables;
+    let inventory = [
         &snapshot.upstream_asset,
         &snapshot.companion_asset,
         &snapshot.support_crate,
-    ] {
-        if identity.bytes == 0 || !digest_text(&identity.sha256) {
+        &files.qleisli,
+        &files.kernel,
+        &files.qlirgo,
+        &files.qlilint,
+        &files.qlifmt,
+        &files.qlidoc,
+    ]
+    .into_iter()
+    .chain(snapshot.upstream_gmp.iter().map(|lib| &lib.identity));
+    selected.extend([
+        acquisition.snapshot_sha256,
+        snapshot.std_content_id.as_str(),
+        &snapshot.compatibility_id,
+    ]);
+    for identity in inventory {
+        if !(1..=FILE_LIMIT).contains(&identity.bytes) || !digest_text(&identity.sha256) {
             return Err(failure("invalid acquired asset identity"));
         }
+        selected.insert(&identity.sha256);
+    }
+    if revocations
+        .revoked
+        .iter()
+        .any(|id| selected.contains(id.as_str()))
+    {
+        return Err(failure(
+            "the selected qualification or component is revoked in the acquired snapshot",
+        ));
     }
     let declared_rinfty_write_profile = compatibility::verify(&snapshot, records.compatibility)?;
     Ok(VerifiedRecords {

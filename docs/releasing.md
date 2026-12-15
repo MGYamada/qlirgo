@@ -1,5 +1,30 @@
 # Release checklist
 
+## Preparing the v0.3.3 official pair
+
+Follow [the stage procedure](pair-trials.md) and
+[Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858).
+Keep v0.3.2 records and all published assets intact. Repeat on the final
+v0.3.3 bytes with a separately reviewed matching checker profile.
+
+- Before exposure, qualify the final candidate and replay its issued record.
+  On native Apple Silicon **and** Intel macOS, verify the signed CLI and
+  kernel, Developer ID installer signature, notarization and stapling of
+  the versioned package. Keep Gatekeeper enabled without overrides.
+- Compare the actual public downloads with the qualified bytes. Repeat
+  installation, first-qubit, Bell and wide-phase smokes, online and fresh
+  offline first use and replay. Keep receipts for the exact same package.
+- Audit the normalized registry package and clean installation using the
+  published support library with no checkout or overrides. Qualify actual
+  crates.io qlirgo separately from each advertised bundle on every supported
+  host. Record linkage, notices, checksums, relocation and installed bytes.
+  Verify a missing, wrong-release and same-version modified checker separately.
+- From outside the checkout, run `qlirgo doctor`, `qlirgo new first`, then
+  `qlirgo check` inside `first`. Repeat offline without Cargo, Lean, Lake,
+  Python, checker overrides or ambient search. Confirm the selected tools,
+  checker, source and native requests. Require independent approval for
+  each publication and for promotion after successful replay.
+
 ## qlirgo 0.3.2 pair qualification
 
 Follow the [offline pair qualification draft](offline-pair-qualification.md)
@@ -93,7 +118,7 @@ Use Rust 1.99.1 for primary builds and distribution. Keep Rust 1.85.0 in the
 independent compatibility lane on Linux and macOS. The separate Lean job
 builds a Mathlib 4.35.0 module with Lean 4.35.0 from a fixed Mathlib commit.
 
-Align official Qleisli and qlirgo product versions by default through 0.4.x.
+Align official Qleisli and qlirgo product versions by default through 0.4.4.
 Review and record any exception against the actual paired artifacts. Keep
 release approvals separate, keep qleisliup independently versioned, and ship
 qlirgo, qlilint, qlifmt, and qlidoc at one exact qlirgo product version.
