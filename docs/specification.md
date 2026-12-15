@@ -142,6 +142,10 @@ Managed qrate commands report all missing root tables together and suggest the t
 
 Dependency tables, including [dependencies] and [dev-dependencies], are unsupported and rejected with an invalid_manifest diagnostic. The suggestion explains that canonical std is selected by the linked Qleisli toolchain, and another std version requires the matching toolchain. It also directs users to local Qleisli modules and external developer Cargo configuration. Unsupported Cargo-style dependency commands such as qlirgo add remain usage errors with suggestions for supported local operations.
 
+The [captured graph proposal and fixtures](qrate-graph-contract.md) specify the
+upstream checking API needed for local dependencies. They leave schema 2 and
+the single-qrate CLI unchanged.
+
 ## External qrate version identity
 
 <!-- ANCHOR: external-qrate-release-identity -->

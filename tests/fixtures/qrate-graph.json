@@ -1,0 +1,78 @@
+{
+  "root": "app",
+  "direct": {"app": ["gates"], "gates": ["algebra"], "algebra": []},
+  "modules": {
+    "algebra": {
+      "api": "pub enum State { Zero, One }\npub unitary fn keep(q: Q<State>) -> Q<State> { q }\nunitary fn hidden(q: Q<State>) -> Q<State> { q }\n"
+    },
+    "gates": {
+      "api": "pub use @algebra::api::State;\npub unitary fn run(q: Q<State>) -> Q<State> { @algebra::api::keep(q) }\n"
+    },
+    "app": {
+      "gates": "pub unitary fn local(q: Q<Bit>) -> Q<Bit> { q }\n",
+      "main": "use @gates::api::State;\npub unitary fn forward(q: Q<State>) -> Q<State> { @gates::api::run(q) }\npub unitary fn here(q: Q<Bit>) -> Q<Bit> { gates::local(q) }\n"
+    }
+  },
+  "cases": [
+    {
+      "id": "reexport-and-local",
+      "origins": {
+        "app::main::State": "algebra::api::State",
+        "gates::api::State": "algebra::api::State",
+        "app::main::@gates::api::run": "gates::api::run",
+        "app::main::gates::local": "app::gates::local",
+        "gates::api::@algebra::api::keep": "algebra::api::keep"
+      }
+    },
+    {
+      "id": "transitive-import",
+      "replace": ["app", "main", "@gates::api::State", "@algebra::api::State"],
+      "error": ["undeclared_dependency", "app", "main", "@algebra::api::State"]
+    },
+    {
+      "id": "transitive-qualified",
+      "replace": ["app", "main", "@gates::api::run", "@algebra::api::keep"],
+      "error": ["undeclared_dependency", "app", "main", "@algebra::api::keep"]
+    },
+    {
+      "id": "declared-qualified",
+      "app_algebra": true,
+      "replace": ["app", "main", "@gates::api::run", "@algebra::api::keep"],
+      "origins": {
+        "app::main::State": "algebra::api::State",
+        "app::main::@algebra::api::keep": "algebra::api::keep"
+      }
+    },
+    {
+      "id": "private-direct",
+      "app_algebra": true,
+      "replace": ["app", "main", "@gates::api::run", "@algebra::api::hidden"],
+      "error": ["private_item", "app", "main", "@algebra::api::hidden"]
+    },
+    {
+      "id": "private-reexport",
+      "append": ["gates", "api", "pub use @algebra::api::hidden;\n"],
+      "error": ["private_item", "gates", "api", "@algebra::api::hidden"]
+    },
+    {
+      "id": "local-is-not-external",
+      "replace": ["app", "main", "gates::local", "@gates::local"],
+      "error": ["unresolved_item", "app", "main", "@gates::local"]
+    },
+    {
+      "id": "nominal-mismatch",
+      "replace": ["app", "main", "use @gates::api::State;", "pub enum State { Zero, One }"],
+      "error": ["type_mismatch", "app", "main", "@gates::api::run(q)"]
+    },
+    {
+      "id": "unused-dependency-type",
+      "append": ["algebra", "api", "unitary fn bad(q: Q<Bit>) -> Q<Bit> { 0 }\n"],
+      "error": ["type_mismatch", "algebra", "api", "0"]
+    },
+    {
+      "id": "unused-dependency-ownership",
+      "append": ["gates", "api", "unitary fn bad(v: Q<Bit>) -> (Q<Bit>, Q<Bit>) { (v, v) }\n"],
+      "error": ["ownership", "gates", "api", "(v, v)"]
+    }
+  ]
+}

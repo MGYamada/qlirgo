@@ -151,6 +151,8 @@ jobs:
           cargo +${{ matrix.toolchain }} test --frozen --workspace --all-targets
           cargo +${{ matrix.toolchain }} test --frozen --lib doctor_and_nonempty_qrate_use_the_qualified_checker -- --ignored
           cargo +${{ matrix.toolchain }} test --frozen --lib installed_cli_uses_only_the_acquired_pair -- --ignored
+      - name: Check single-qrate controls for the upstream graph fixtures
+        run: python3 -B scripts/test_qrate_graph_cases.py --local-controls target/debug/qlirgo
       - name: Test Rust API examples
         run: cargo +${{ matrix.toolchain }} test --frozen --workspace --doc
       - name: Check Rust diagnostics
