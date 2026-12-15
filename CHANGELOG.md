@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Test the Linux source pair with GNU tools and the prebuilt pair with
+  musl tools. Keep the native target checks on both routes (#81, #176).
+
 - Pin rustix 1.1.6, libc 0.2.191 and qleisli-tooling 0.3.3 across the
   bundle and all three engines. Remove the temporary rustix advisory
   exception, and exercise aligned installer upgrades and rollback.

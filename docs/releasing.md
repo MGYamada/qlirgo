@@ -14,6 +14,12 @@ commit. See [the preparation script](../.github/actions/source-pair/prepare.py)
 for the exact identifiers. The ordinary Qleisli build independently
 stages its own support package and links this companion from a clean copy.
 
+On Linux, run the source and installed-CLI probes on GNU. For the
+prebuilt route, compile qlirgo and its sibling tools for
+`x86_64-unknown-linux-musl` and exercise them with the GNU checker.
+The macOS probes use the native architecture. Each selected test must run
+once and pass. A cross-target record must still be refused.
+
 Keep this branch out of `main`. The registry release starts from the
 reviewed development branch. It requires the actual published support
 checksum and the approved native checker profile. Run the ordinary

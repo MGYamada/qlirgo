@@ -121,14 +121,14 @@ jobs:
           lake build
           lake env lean -DwarningAsError=true Audit.lean
           echo "QLEISLI_KERNEL=$PWD/.lake/build/bin/qleisli-kernel" >> "$GITHUB_ENV"
-      - name: Install the Linux trace tool for independent qrate tests
-        if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
+      - name: Prepare the Linux prebuilt target and qrate tracing
+        if: runner.os == 'Linux'
         run: |
-          if ! test -x /usr/bin/strace; then
-            sudo apt-get update
-            sudo apt-get install -y strace
-          fi
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" x86_64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools strace
           test -x /usr/bin/strace
+          test -x /usr/bin/musl-gcc
       - name: Test installer, source, evidence and registry guards
         if: matrix.toolchain == '1.99.1'
         run: |
@@ -140,8 +140,7 @@ jobs:
         shell: bash
         run: |
           cargo test --frozen --workspace --all-targets
-          cargo test --frozen --lib doctor_and_nonempty_qrate_use_the_ -- --ignored --test-threads=1
-          cargo test --frozen --lib installed_cli_uses_only_the_acquired_pair -- --ignored
+          bash .github/actions/source-pair/exercise.sh
           python3 -B scripts/test_qrate_graph_cases.py --local-controls target/debug/qlirgo
           cargo test --frozen --workspace --doc
           cargo clippy --frozen --workspace --all-targets -- -D warnings
