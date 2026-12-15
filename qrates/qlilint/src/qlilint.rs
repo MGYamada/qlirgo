@@ -870,15 +870,27 @@ impl<'a> Visitor<'a> {
                     .iter()
                     .any(|decl| decl.name.text == name)
         };
-        let bare_primitives = ["measure_z", "discard", "split", "join", "finish", "unit"]
-            .into_iter()
-            .filter(|name| !module.imports.contains_key(*name) && !has_declaration(name))
-            .collect();
+        let bare_primitives = [
+            "measure_z",
+            "discard",
+            "split",
+            "join",
+            "finish",
+            "unit",
+            "h",
+        ]
+        .into_iter()
+        .filter(|name| !module.imports.contains_key(*name) && !has_declaration(name))
+        .collect();
         let bare_std_functions = [
             ("std::state", "init0"),
             ("std::gate", "id"),
             ("std::gate", "x"),
             ("std::gate", "z"),
+            ("std::gate", "s"),
+            ("std::gate", "sdg"),
+            ("std::gate", "t"),
+            ("std::gate", "tdg"),
         ]
         .into_iter()
         .filter_map(|(module_name, name)| {
@@ -889,7 +901,11 @@ impl<'a> Visitor<'a> {
                         && import.name == name
                         && matches!(import.kind, ImportKind::Function(_))
                 }
-                None => !module.ast.no_implicit_prelude && !has_declaration(name),
+                None => {
+                    matches!(name, "init0" | "id" | "x" | "z" | "t")
+                        && !module.ast.no_implicit_prelude
+                        && !has_declaration(name)
+                }
             };
             standard.then_some(name)
         })
@@ -1901,7 +1917,7 @@ impl<'a> Visitor<'a> {
                 if matches!(inner.kind, StaticOpKind::Inverse(_)) {
                     self.double_inverse(operation.span);
                 }
-                let finding = self.involution_operand(inner);
+                let finding = self.standard_adjoint(inner);
                 self.findings.extend(finding);
                 self.static_op(inner);
             }
@@ -1921,7 +1937,7 @@ impl<'a> Visitor<'a> {
                         )),
                         NatKind::Number(count) => match &inner.kind {
                             StaticOpKind::Name(name) => {
-                                self.power_of_involution(&name.text, count, operation.span)
+                                self.standard_power(&name.text, count, operation.span)
                             }
                             _ => None,
                         },
@@ -1943,6 +1959,10 @@ impl<'a> Visitor<'a> {
     }
 
     fn expr(&mut self, expression: &'a Expr) {
+        self.expr_in_call(expression, None);
+    }
+
+    fn expr_in_call(&mut self, expression: &'a Expr, parent: Option<&str>) {
         match &expression.kind {
             ExprKind::Match(selection) => {
                 let literal = match &selection.scrutinee.kind {
@@ -2016,7 +2036,7 @@ impl<'a> Visitor<'a> {
                 }
             }
             ExprKind::Adjoint { operation, input } => {
-                let finding = self.involution_operand(operation);
+                let finding = self.standard_adjoint(operation);
                 self.findings.extend(finding);
                 if matches!(operation.kind, StaticOpKind::Inverse(_)) {
                     let start = operation.span.end;
@@ -2061,7 +2081,7 @@ impl<'a> Visitor<'a> {
                     ));
                 }
                 let finding =
-                    self.power_of_involution(&function.text, i128::from(*count), function.span);
+                    self.standard_power(&function.text, i128::from(*count), function.span);
                 self.findings.extend(finding);
                 self.name(function);
                 self.expr(input);
@@ -2220,12 +2240,7 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
-                let finding = self.repeated_standard_involution(
-                    expression.span,
-                    &callee.text,
-                    static_args,
-                    args,
-                );
+                let finding = self.nested_gates(expression, parent);
                 self.findings.extend(finding);
                 if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
                     self.findings.push(Finding::new(
@@ -2238,10 +2253,11 @@ impl<'a> Visitor<'a> {
                 for arg in static_args {
                     self.static_op(arg);
                 }
+                let unary = static_args.is_empty() && args.len() == 1;
                 for arg in args {
                     let unit_argument = self.unit_argument(arg);
                     self.findings.extend(unit_argument);
-                    self.expr(arg);
+                    self.expr_in_call(arg, unary.then_some(&callee.text));
                 }
             }
             ExprKind::If {

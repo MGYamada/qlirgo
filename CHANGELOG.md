@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add ten opt-in qlilint advisories to catalog 12 for exact phase and
+  Hadamard patterns, zero preparation, Z readout and Bit comparisons.
+  The three default warnings are unchanged. Policies enabling the complexity
+  or resource group also include the new members.
+
 - Verify published GitHub assets, real installer upgrades and registry
   builds against the same reviewed tag and checksums for 0.3.2 and later.
 

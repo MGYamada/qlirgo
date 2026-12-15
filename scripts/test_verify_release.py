@@ -2,6 +2,7 @@
 """Host-only release-metadata checks; no Cargo, Qleisli, or kernel invocation."""
 
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,27 @@ from release_version import check_changelog
 
 
 class ReleaseMetadataTests(unittest.TestCase):
+    def test_phase_and_bit_example_enables_only_the_added_rules(self):
+        root = Path(__file__).resolve().parents[1]
+        policy = json.loads((root / "docs/qlilint-phase-and-bit.json").read_text())
+        names = sorted(verifier.additional_lint_rules(root, verifier.PRODUCT_VERSION))
+        self.assertEqual(policy, {"version": 1, "settings": [
+            {"kind": "rule", "id": name, "level": "warn"} for name in names
+        ]})
+
+    def test_additional_lints_depend_on_the_tagged_catalog_and_product(self):
+        rules = self.root / "qrates/qlilint/src/rules.rs"
+        rules.parent.mkdir(parents=True)
+        rules.write_bytes(b"frozen")
+        digest = hashlib.sha256(rules.read_bytes()).hexdigest()
+        with patch.object(verifier, "PUBLISHED_032_RULES_SHA256", digest):
+            self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.2"), {})
+            expanded = verifier.additional_lint_rules(self.root, "0.3.3")
+            self.assertEqual(len(expanded), 10)
+            self.assertEqual(set(expanded.values()), {"allow"})
+            rules.write_bytes(b"development")
+            self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.2"), expanded)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="release-verifier-host-")
         self.addCleanup(temporary.cleanup)
