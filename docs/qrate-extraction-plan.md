@@ -43,8 +43,8 @@ changing its version or establishing a change to its Qleisli interface.
 
 1. Give each development package its own Cargo workspace, explicit dependencies,
    lockfile, and toolchain configuration; exclude it from the root workspace.
-   Preserve Rust edition 2024, Rust 1.85 support, exact Qleisli 0.3.0-beta, and the
-   unsafe-code prohibition.
+   Preserve Rust edition 2024, Rust 1.85 support and the unsafe-code prohibition.
+   Pin `qleisli-tooling` to `=0.3.2` under the `qleisli` alias.
 2. Register component-owned CLI and integration-test targets. Canonical engines,
    CLI sources, and tests must not depend on the root `qlirgo_tools` facade. Thin
    root adapters reuse those sources for the public bundle.
@@ -185,8 +185,9 @@ mathematical correctness.
 - Retain current same-release tool transport validation, checker/profile and
   executable identities, input binding, and exit consistency. Extraction does
   not itself change the auxiliary-tool compatibility contract.
-- Retain manifest schema 2 and result/build-record schema 1. Introduce no qlirgo
-  dependency resolution or new qlirgo manifest fields.
+- Retain manifest schema 2, `qlirgo.result` and `qlirgo.build-record` version 2,
+  and child result version 1. Extraction adds no qlirgo dependency resolution
+  or manifest fields.
 - Preserve the native archive format, atomic bundle installation, and Cargo-free
   installer. Mixed-version bundle metadata is not required for extraction.
 - Keep the public `.crate` self-contained and independent of private manifests.

@@ -34,7 +34,10 @@ CLI commands and exit codes retain their existing contracts. This development mi
 
 ## Published binary distribution and installation
 
-This section records the existing distribution contract and published 0.1.9 behavior. The qlirgo 0.2.0 candidate targets the published Qleisli 0.3.0 crate. See the [release checklist](releasing.md) for the qlirgo package, installer and native validation gates.
+This section describes the current qlirgo distribution. For the earlier qargo
+packages, see the [historical contract](#historical-published-qargo-019-distribution-contract).
+The [release checklist](releasing.md) covers package, installer and native
+validation gates.
 
 Published-release verification requires exactly the supported target archives,
 `install.sh`, and `SHA256SUMS` as top-level regular files. Missing, extra, linked,
@@ -42,15 +45,24 @@ or nested assets fail before checksum and runtime validation. The inventory is
 derived from the requested release version and supported target list. Collection
 of nested GitHub Actions artifacts is a separate operation and remains supported.
 
-Binary targets are `x86_64-unknown-linux-musl`, `x86_64-apple-darwin`, and `aarch64-apple-darwin`. Linux ARM64 is unsupported until issue #18 is resolved through an approved checker compatibility decision. Linux executables link statically, without a dynamic loader or library dependency. macOS executables have deployment target 11.0 and depend only on system libraries. Native CI executes Linux x86_64 on Ubuntu 24.04, Intel macOS on macOS 15, and ARM64 macOS on macOS 14; deployment metadata alone is not an execution test on macOS 11.0. Record the actual tested OS and compiler in each candidate's CI summary.
+Binary targets are `x86_64-unknown-linux-musl`, `x86_64-apple-darwin`, and `aarch64-apple-darwin`. Linux ARM64 is unsupported until issue #18 is resolved through an approved checker compatibility decision. Linux executables link statically, without a dynamic loader or library dependency. macOS executables have deployment target 11.0 and depend only on system libraries. Native CI executes Linux x86_64 on Ubuntu 24.04, Intel and ARM64 macOS on macOS 15; deployment metadata alone is not an execution test on macOS 11.0. Record the actual tested OS and compiler in each candidate's CI summary.
 
-Each `qargo-<version>-<target>.tar.gz` contains exactly six regular files under a matching directory: `bin/qargo`, `bin/qlippy`, `bin/qlifmt`, `bin/qlidoc`, `LICENSE`, and `NOTICE`. Executables have mode 0755; notices have mode 0644. Archives contain no links, directory entries, generated outputs, or source qrate snapshots. Source releases and the crate preserve the canonical qrate sources separately. The archive builder normalizes ownership and timestamps. Each release includes the same candidate's `install.sh` and `SHA256SUMS`, listing SHA-256 values for all three archives and the installer.
+Each `qlirgo-<version>-<target>.tar.gz` contains exactly six regular files
+under a matching directory. The four executables are `bin/qlirgo`,
+`bin/qlilint`, `bin/qlifmt` and `bin/qlidoc` (mode 0755). The two notices
+are `LICENSE` and `NOTICE` (mode 0644). Releases through 0.3.0 retain
+`bin/qlinties` as their linter. Archives contain no links, directory entries,
+generated outputs or source qrate snapshots. Source releases and the crate
+preserve the canonical qrate sources separately. The archive builder
+normalizes ownership and timestamps. Each release includes the same
+candidate's `install.sh` and `SHA256SUMS`, listing SHA-256 values for all
+three archives and the installer.
 
-`sh install.sh [--version MAJOR.MINOR.PATCH] [--prefix PATH]` installs all four tools. Both options accept equality or space-separated syntax and may occur only once; `--help` displays usage. Versions use canonical nonnegative decimal components. The default version is GitHub's latest formal release, resolved once to a validated `vMAJOR.MINOR.PATCH` tag; every subsequent request uses that fixed tag. The default prefix is `$HOME/.local`, or an explicitly supplied absolute path. OS/CPU selection is automatic, including native ARM64 selection under macOS Rosetta. The installer reports that Linux ARM64 is unsupported before network or installation changes. Unsupported targets and unavailable assets fail without a source-build fallback.
+`sh install.sh [--version MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]]] [--prefix PATH]` installs all four tools. Both options accept equality or space-separated syntax and may occur only once; `--help` displays usage. Versions use canonical nonnegative decimal components. Prereleases require an explicit version and any revision N must be a positive decimal integer. The default version is GitHub's latest formal release, resolved once to a validated `vMAJOR.MINOR.PATCH` tag; every subsequent request uses that fixed tag. The default prefix is `$HOME/.local`, or an explicitly supplied absolute path. OS/CPU selection is automatic, including native ARM64 selection under macOS Rosetta. The installer reports that Linux ARM64 is unsupported before network or installation changes. Unsupported targets and unavailable assets fail without a source-build fallback.
 
 The installer requires a POSIX shell, curl, tar, SHA-256 tooling (`sha256sum` or `shasum`), and standard Unix utilities; it requires neither Rust/Cargo nor Python/jq. It uses HTTPS, verifies the selected archive's unique checksum entry, validates the exact path inventory and regular-file types before extraction, and runs all four `--version` commands before installation. A checksum binds downloaded bytes to the manifest from the same GitHub release; it is not an independent publisher signature or mathematical evidence.
 
-Under the prefix, `lib/qargo/releases/qargo-<version>-<target>/` holds an immutable installed bundle and its `.archive-sha256` marker. `lib/qargo/current` selects one complete bundle; the four `bin/` links point through it. An installation lock rejects concurrent writers; failed or interrupted preparation preserves the current bundle. A failed first installation removes newly created command links. Updating atomically replaces the common current link after validation, keeping older bundles available for explicit version selection. Reinstallation checks existing bytes and modes rather than replacing a conflicting release. Unmanaged command paths, unmanaged current links, and symlinked managed directories are rejected. The installer does not run sudo, edit shell configuration, or invoke Cargo, Rustdoc, qrate build hooks, or dependency scripts. It prints the bin directory to add to PATH when needed. Installer status uses human text and exit 0/1, independently of the qargo result protocols.
+Under the prefix, `lib/qlirgo/releases/qlirgo-<version>-<target>/` holds an immutable installed bundle and its `.archive-sha256` marker. `lib/qlirgo/current` selects one complete bundle; the four `bin/` links point through it. An installation lock rejects concurrent writers; failed or interrupted preparation preserves the current bundle. A failed first installation removes newly created command links. Updating atomically replaces the common current link after validation, keeping older bundles available for explicit version selection. Reinstallation checks existing bytes and modes rather than replacing a conflicting release. Unmanaged command paths, unmanaged current links, and symlinked managed directories are rejected. The installer does not run sudo, edit shell configuration, or invoke Cargo, Rustdoc, qrate build hooks, or dependency scripts. It prints the bin directory to add to PATH when needed. Installer status uses human text and exit 0/1, independently of the qlirgo result protocols.
 
 ## Boundaries
 

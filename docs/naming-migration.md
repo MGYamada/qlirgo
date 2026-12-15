@@ -1,6 +1,12 @@
 # qlirgo / qlinties naming migration
 
-Status: functional qlirgo 0.2.0-beta preparation, not a publication. The GitHub
+This page records the historical 0.2.0-beta migration. From 0.3.1, use
+`qlilint`, `--qlilint` and `qlilint.result` version 1. See the
+[current specification](specification.md) and [linter upgrade](releasing.md#linter-upgrade).
+
+## Historical 0.2.0-beta preparation
+
+The GitHub
 repository is MGYamada/qlirgo. The root package and private Rust component versions
 are 0.2.0-beta, while bundled qrate manifests retain base version 0.2.0; the four tools are qlirgo, qlinties, qlifmt and qlidoc. qrate remains
 unchanged. The root library is qlirgo_tools and the engines share the neutral Rust sources in
@@ -58,16 +64,16 @@ edited. Its whole ecosystem filename/default migration belongs to 0.3.0 stable.
 The four Cargo lockfiles select the published crates.io package from the
 [Qleisli beta release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.0-beta).
 
-## Public names and distribution
+## Historical public names and distribution
 
 The previous draft name was `qlinty`. The executable, explicit tool option
 (`--qlinties`), linter engine identity and version-1 envelope now use
 `qlinties`. The bundle ships no `qlinty` command and rejects `--qlinty` and
 `qlinty.result`. The three lint rule IDs, source spans and exit codes are preserved. There are no old qargo/qlippy command aliases,
 --qlippy option, old-tool search fallback or old JSON acceptance. Shell aliases
-are a user choice. Parent envelopes/build records are qlirgo.result and
-qlirgo.build-record version 2; the linter uses qlinties.result version 1. qlifmt and
-qlidoc envelopes remain version 1. Other fields/contracts retain their shapes.
+are a user choice. The beta introduced `qlirgo.result` and `qlirgo.build-record`
+version 2. Its linter used `qlinties.result` version 1 through 0.3.0. The
+`qlifmt` and `qlidoc` envelopes remain at version 1. Other fields/contracts retain their shapes.
 Product versions, manifest versions and protocol versions remain independent.
 Qrate versions may carry SemVer prerelease identifiers (for example 0.2.0-beta
 or 0.3.0-alpha), preserved byte-exactly through configuration and build capture.

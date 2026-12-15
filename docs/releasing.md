@@ -267,6 +267,19 @@ version, including any beta suffix. Other versions and an `Unreleased`
 section for future work are allowed. Native distribution CI applies this
 check on manual runs and release tags, and verifies tag versions against Cargo.toml.
 
+### Keep the current documentation aligned
+
+For each version bump, compare the manual introduction (`manual/src/index.md`)
+with the root package version and check all four Cargo manifests against
+the pins in `docs/specification.md`, `docs/qlilint-clippy-compatibility.md`,
+`docs/adoption-plan.md` and `docs/qrate-extraction-plan.md`. Check the
+extraction plan and `docs/naming-migration.md` against the current parent,
+build-record and child protocols. Keep historical release and baseline
+references attached to their original versions. Compare archive names,
+the linter executable and install paths with `scripts/distribution.py` and
+`install.sh`. Run `python3 -B scripts/test_documented_release.py` in the
+repository before staging the candidate.
+
 ### Registry support crate for 0.3.2
 
 All four workspaces pin [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2)

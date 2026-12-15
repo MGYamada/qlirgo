@@ -1,0 +1,50 @@
+"""Check current release references separately from immutable historical notes."""
+
+from pathlib import Path
+import tomllib
+import unittest
+
+from distribution import TARGETS, TOOLS, bundle_name
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def document(name):
+    return " ".join((ROOT / "docs" / name).read_text(encoding="utf-8").split())
+
+
+class DocumentedRelease(unittest.TestCase):
+    def test_current_pin_and_manual_follow_the_cargo_manifests(self):
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        version = root["package"]["version"]
+        linked = root["workspace"]["dependencies"]["qleisli"]
+        for tool in ("qlidoc", "qlifmt", "qlilint"):
+            project = tomllib.loads((ROOT / "rust" / tool / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertEqual(project["dependencies"]["qleisli"], linked, tool)
+        for name in ("qlilint-clippy-compatibility.md", "adoption-plan.md",
+                     "qrate-extraction-plan.md", "specification.md"):
+            with self.subTest(name=name):
+                self.assertIn(f"`{linked['version']}`", document(name))
+        self.assertIn(f"Status for qlirgo {version}.", document("specification.md"))
+        manual = (ROOT / "manual/src/index.md").read_text(encoding="utf-8")
+        self.assertIn(f"This manual follows the {version} release.", manual)
+
+    def test_release_names_and_independent_schemas(self):
+        distribution = document("specification.md").split("## Published binary distribution and installation", 1)[1]
+        distribution = distribution.split("## ", 1)[0]
+        target = next(iter(TARGETS))
+        distribution = distribution.replace("<target>", target)
+        archive = bundle_name(target, "<version>")
+        for text in [f"`{archive}.tar.gz`", f"`lib/qlirgo/releases/{archive}/`", "`lib/qlirgo/current`",
+                     *(f"`bin/{tool}`" for tool in TOOLS)]:
+            self.assertIn(text, distribution)
+        for obsolete in ("lib/qargo/", "bin/qargo", "bin/qlippy", "qargo-<version>"):
+            self.assertNotIn(obsolete, distribution)
+        self.assertIn("`qlilint.result` version 1", document("naming-migration.md"))
+        extraction = document("qrate-extraction-plan.md")
+        self.assertIn("`qlirgo.result` and `qlirgo.build-record` version 2", extraction)
+        self.assertIn("child result version 1", extraction)
+
+
+if __name__ == "__main__":
+    unittest.main()

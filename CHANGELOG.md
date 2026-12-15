@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Align the manual, compatibility and extraction guides with the current
+  dependency pin, schemas, binary names and installation layout. Check
+  these references during release preparation.
+
 - Compare historical formatter releases using their linked Qleisli 0.3.0
   identities and verify the intentional 0.3.1 grouped import layout change.
 
