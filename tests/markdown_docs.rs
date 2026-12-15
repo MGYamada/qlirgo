@@ -505,6 +505,40 @@ fn repeated_guide_references_stop_at_the_page_budget_before_publication() {
 }
 
 #[test]
+fn managed_documentation_stages_deep_modules_and_bounds_the_index() {
+    let temp = qrate();
+    let root = temp.path();
+    let component = "!".repeat(250);
+    let nested = format!("{component}/").repeat(15);
+    // Build the fixture by component so it also fits on hosts with a
+    // short absolute pathname limit. The module label is 4,021 bytes.
+    let sources = qlirgo_tools::snapshot::Files::from([(
+        format!("{nested}m.qli"),
+        format!("//! {}\n", "[a](b)".repeat(50_000)).into_bytes(),
+    )]);
+    let source = root.join("src").canonicalize().unwrap().join(&component);
+    qlirgo_tools::publication::publish(&source, &sources, &Default::default()).unwrap();
+
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let site = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    let pages = qlirgo_tools::snapshot::InputDirectory::open(&site)
+        .unwrap()
+        .collect(None)
+        .unwrap();
+    assert!(pages["index.html"].len() < 20_000);
+    let module = &pages[&format!("modules/{component}/{nested}m.html")];
+    assert_eq!(
+        std::str::from_utf8(module)
+            .unwrap()
+            .matches(">a</a>")
+            .count(),
+        50_000
+    );
+    temp.close().unwrap();
+}
+
+#[test]
 fn annotation_warnings_escape_decoded_controls_in_both_clis() {
     let temp = qrate();
     let root = temp.path();
