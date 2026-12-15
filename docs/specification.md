@@ -417,11 +417,19 @@ files; it does not claim those files exist at the attempted destination.
 
 ## Lint settings and rules
 
+Standalone `qlilint` reports the captured manifest name in compiler
+diagnostics, including nested and legacy `Qargo.toml` files. Locations are
+relative to the source root, with inherited configuration labelled at the
+root. Managed linting checks manifest coordinates against the frozen TOML
+bytes and maps them back to their actual project paths.
+
 ### Selecting and scoping rules
 
 `qlilint` and `qlirgo lint` accept one explicit `--lint-config=PATH` or
 `--lint-config PATH`. Relative paths are resolved from the invocation
-directory. The file must contain a UTF-8 JSON object, with objects for each
+directory. Parent directory aliases such as `/tmp` are resolved before the
+directory is opened. The configuration file itself must be a regular file
+and cannot be a symlink. The file must contain a UTF-8 JSON object, with objects for each
 setting and scope. The tools capture its bytes
 once for the invocation. Neither a qrate manifest nor discovery supplies a lint
 configuration. Source-free qlilint commands take no lint arguments.
@@ -445,7 +453,10 @@ configuration. Source-free qlilint commands take no lint arguments.
 ```
 
 `settings` and `scopes` may be omitted at the top level. A scope names an exact
-source-relative `.qli` path and may add one exact declaration name. Its
+source-relative `.qli` path. The optional `function` key names one exact
+function or meaning declaration. Structs and enums are outside this key's
+scope. A selector naming only a type yields `missing_function` when reported.
+Use a module setting for findings in a type declaration. The scope's
 `reason` must contain non-whitespace text and its settings must be nonempty.
 A function scope covers findings contained in that declaration's span. Module
 imports are outside function scopes. Unmatched selectors apply nowhere.

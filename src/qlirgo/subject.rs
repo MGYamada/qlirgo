@@ -1,5 +1,7 @@
 //! Immutable subjects and their bound checking/reporting context.
 
+use std::collections::BTreeMap;
+
 use qleisli::interchange::native::Kernel;
 use serde_json::{Value, json};
 
@@ -17,6 +19,7 @@ pub(super) enum CapturedSubject {
         sources: FrozenSources,
         original_root: InputDirectory,
         configuration: Option<Files>,
+        manifest_paths: BTreeMap<String, String>,
     },
 }
 
@@ -33,6 +36,7 @@ impl CapturedSubject {
                     sources,
                     original_root,
                     configuration: None,
+                    manifest_paths: BTreeMap::new(),
                 })
             }
         }
@@ -44,12 +48,14 @@ impl CapturedSubject {
                 manifest.as_deref(),
             )?))),
             SourceSelection::Standalone(root) => {
-                let (sources, configuration, original_root) =
-                    adapter::CapturedCheckInput::capture(root)?.into_parts();
+                let input = adapter::CapturedCheckInput::capture(root)?;
+                let manifest_paths = input.manifest_paths().clone();
+                let (sources, configuration, original_root) = input.into_parts();
                 Ok(Self::Standalone {
                     sources,
                     original_root,
                     configuration: Some(configuration),
+                    manifest_paths,
                 })
             }
         }
@@ -95,6 +101,37 @@ impl CapturedSubject {
                 "qlirgo",
                 "Lint source configuration was not captured.",
             )),
+        }
+    }
+
+    /// Child coordinates have already been checked against the staged TOML bytes.
+    pub(super) fn remap_lint_manifests(&self, report: &mut Report, configuration: &Files) {
+        let managed;
+        let paths = match self {
+            Self::Qrate(qrate) => {
+                managed = qrate.configuration_paths(configuration);
+                &managed
+            }
+            Self::Standalone { manifest_paths, .. } => manifest_paths,
+        };
+        for diagnostic in &mut report.envelope.diagnostics {
+            let Some(location) = diagnostic.primary.as_mut() else {
+                continue;
+            };
+            let Some(actual) = paths.get(&location.path) else {
+                continue;
+            };
+            if let Some(message) = diagnostic
+                .message
+                .strip_prefix(&format!("{}: ", location.path))
+            {
+                let name = actual.rsplit('/').next().unwrap_or(actual);
+                diagnostic.message = format!(
+                    "{actual}: {}",
+                    message.replacen(crate::support::manifest::CANONICAL, name, 1)
+                );
+            }
+            location.path.clone_from(actual);
         }
     }
 

@@ -198,6 +198,7 @@ pub(crate) fn lint(
                 bytes,
                 status,
                 sources,
+                configuration,
                 digest,
                 deny_warnings,
                 policy.as_ref(),

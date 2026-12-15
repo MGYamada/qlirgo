@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report original manifest names and locations for lint failures. Accept
+  lint policy directory aliases while refusing symlinked files. Clarify
+  function selectors and standalone checker selection. Omit the suggested
+  rewrite for immediate consumption of a fresh Bit, which requires review.
+
 - Bind managed formatter settings to the frozen qrate, bound full and range
   layouts during emission and stabilize wrapping after block comments.
   Recheck sources after executable verification and backup sync. Refuse

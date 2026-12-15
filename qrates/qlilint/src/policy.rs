@@ -379,7 +379,26 @@ pub struct CapturedPolicy {
 
 impl CapturedPolicy {
     pub fn capture(path: &Path) -> Result<Self, Diagnostic> {
-        let bytes = read_regular(path).map_err(|error| invalid(error.message))?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| invalid("The lint configuration must name a file."))?;
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        // Resolve external directory aliases (for example /tmp on macOS).
+        // The anchored file reader still refuses a symlink at the leaf.
+        let directory = std::fs::canonicalize(parent).map_err(|error| {
+            invalid(format!(
+                "Cannot resolve lint configuration {path:?}: {error}"
+            ))
+        })?;
+        let bytes = read_regular(&directory.join(name)).map_err(|error| {
+            invalid(format!(
+                "Cannot read lint configuration {path:?}: {}",
+                error.message
+            ))
+        })?;
         let policy = Policy::parse(&bytes)?;
         let files = Files::from([(POLICY_FILE.to_owned(), bytes)]);
         let id = digest_files("qlirgo.lint-policy.v1", &files);

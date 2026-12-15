@@ -153,6 +153,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 *deny_warnings,
                 &orchestrator,
             )?;
+            subject.remap_lint_manifests(&mut report, &configuration);
             // The parent records only the configuration it actually staged;
             // this does not attest the child executable's bundled library.
             if let Some(result) = report.envelope.result.as_mut() {

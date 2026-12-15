@@ -18,6 +18,7 @@ use crate::support::snapshot::{
 pub struct CapturedCheckInput {
     sources: FrozenSources,
     configuration: Files,
+    manifest_paths: BTreeMap<String, String>,
     directory: InputDirectory,
 }
 
@@ -67,12 +68,14 @@ impl CapturedCheckInput {
                 "Source and raw configuration exceed capture limits.",
             ));
         }
-        let configuration = crate::support::manifest::normalize(&configuration)?;
+        let (configuration, manifest_paths) =
+            crate::support::manifest::normalize_with_paths(&configuration)?;
         snapshot::validate_source_configuration(&sources, &configuration)?;
         directory.verify()?;
         Ok(Self {
             sources,
             configuration,
+            manifest_paths,
             directory,
         })
     }
@@ -82,6 +85,9 @@ impl CapturedCheckInput {
     }
     pub fn configuration(&self) -> &Files {
         &self.configuration
+    }
+    pub fn manifest_paths(&self) -> &BTreeMap<String, String> {
+        &self.manifest_paths
     }
     pub fn into_parts(self) -> (FrozenSources, Files, InputDirectory) {
         (self.sources, self.configuration, self.directory)
@@ -321,9 +327,10 @@ fn compiler_diagnostic(
         let path = if let Ok(relative) = location.path.strip_prefix(root) {
             if crate::support::manifest::is_manifest(relative) {
                 manifest_path = manifest_paths.get(&portable_relative(relative).ok()?);
-                return None;
+                manifest_path?.clone()
+            } else {
+                portable_relative(relative).ok()?
             }
-            portable_relative(relative).ok()?
         } else if let Ok(relative) = location.path.strip_prefix("<bundled>/std") {
             format!("std://{}", portable_relative(relative).ok()?)
         } else {
