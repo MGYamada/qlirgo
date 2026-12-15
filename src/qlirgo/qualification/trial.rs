@@ -355,6 +355,139 @@ pub struct Evidence {
     pub check: Vec<u8>,
 }
 
+impl Evidence {
+    /// Verify the retained results before issuance or promotion. Supply the
+    /// independently authenticated receipt digest and the times and inputs
+    /// from this specific pass. This neither issues a record nor runs tools.
+    pub fn review<'a>(
+        &'a self,
+        receipt_sha256: &'a str,
+        trial: &Trial<'_>,
+        acquisition: &Acquisition<'_>,
+        records: PairRecords<'_>,
+    ) -> Result<Pin<'a>, Diagnostic> {
+        let receipt: Receipt = pinned(&self.receipt, receipt_sha256, "trial receipt")?;
+        receipt.validate()?;
+        let verified = verify_for(acquisition, records, Some(trial))?;
+        let snapshot = &verified.snapshot;
+        let scope = snapshot
+            .test_scope
+            .as_ref()
+            .ok_or_else(|| failure("missing test scope"))?;
+        let expected_run = match trial.pass {
+            Pass::Online => Run::Online,
+            Pass::FreshOffline => Run::FreshOffline,
+            Pass::Replay(pin) => {
+                let issued: Record = pinned(pin.bytes, pin.sha256, "issued stage")?;
+                if receipt.qrate_input_id != issued.online.qrate_input_id {
+                    return Err(failure("replay used a different qrate"));
+                }
+                Run::Replay(pin.sha256.into())
+            }
+        };
+        if receipt.subject != Subject::capture(snapshot, scope, acquisition)
+            || receipt.run != expected_run
+            || receipt.environment_id != trial.environment_id
+            || receipt.revocations_as_of != verified.revocations_as_of
+            || receipt.revocations_sha256 != acquisition.revocations_sha256
+            || receipt.acquired_at != acquisition.acquired_at
+            || receipt.verified_at != acquisition.verification_time
+        {
+            return Err(failure(
+                "receipt differs from the authenticated trial inputs",
+            ));
+        }
+        let doctor: serde_json::Value =
+            pinned(&self.doctor, &receipt.doctor_sha256, "doctor result")?;
+        let check: serde_json::Value = pinned(&self.check, &receipt.check_sha256, "check result")?;
+        for report in [&doctor, &check] {
+            let q = &report["qualification"];
+            if q["route"] != json!(snapshot.route)
+                || q["upstream_target"] != snapshot.target
+                || q["companion_target"] != snapshot.companion_target
+                || q["snapshot_sha256"] != acquisition.snapshot_sha256
+                || q["compatibility_sha256"] != snapshot.compatibility_id
+                || q["declared_rinfty_write_profile"]
+                    != json!(verified.declared_rinfty_write_profile)
+                || q["revocations_sha256"] != receipt.revocations_sha256
+                || q["revocations_as_of"] != receipt.revocations_as_of
+                || q["verification_time"] != receipt.verified_at
+                || q["checker_sha256"] != snapshot.executables.kernel.sha256
+                || q["native_requests"].as_u64().unwrap_or_default() == 0
+            {
+                return Err(failure("retained result differs from the qualified pair"));
+            }
+        }
+        let q = &check["qualification"];
+        let native = &check["native_decisions"];
+        if !matches_inventory(snapshot, &doctor)
+            || doctor["qualification"]["components"] != q["components"]
+            || doctor["qualification"]["checker_path"] != q["checker_path"]
+            || !q["checker_path"]
+                .as_str()
+                .is_some_and(|s| Path::new(s).is_absolute())
+            || check["input_id"] != receipt.qrate_input_id
+            || check["qleisli_check"]["status"] != "passed"
+            || native["complete"] != true
+            || native["requests_checked"] != q["native_requests"]
+            || native["checker_paths"] != json!([q["checker_path"]])
+            || check["source_count"].as_u64().unwrap_or_default() == 0
+        {
+            return Err(failure("missing or mismatched first-use evidence"));
+        }
+        Ok(Pin {
+            bytes: &self.receipt,
+            sha256: receipt_sha256,
+        })
+    }
+}
+
+fn matches_inventory(snapshot: &Snapshot, doctor: &serde_json::Value) -> bool {
+    let files = &snapshot.executables;
+    let q = &doctor["qualification"];
+    let Some(components) = q["components"].as_array() else {
+        return false;
+    };
+    let mut expected = vec![
+        ("qleisli-kernel", &files.kernel),
+        ("qleisli", &files.qleisli),
+        ("qlirgo", &files.qlirgo),
+        ("qlilint", &files.qlilint),
+        ("qlifmt", &files.qlifmt),
+        ("qlidoc", &files.qlidoc),
+    ];
+    if let Some(lib) = &snapshot.upstream_gmp {
+        expected.push((&lib.name, &lib.identity));
+    }
+    if components.len() != expected.len()
+        || components[0]["path"] != q["checker_path"]
+        || !components
+            .iter()
+            .zip(&expected)
+            .all(|(item, (name, file))| {
+                item["sha256"] == file.sha256
+                    && item["path"].as_str().is_some_and(|s| {
+                        let path = Path::new(s);
+                        path.is_absolute() && path.ends_with(name)
+                    })
+            })
+        || doctor["tool"]["executable_sha256"] != files.qlirgo.sha256
+    {
+        return false;
+    }
+    doctor["checks"].as_array().is_some_and(|checks| {
+        checks.len() == 4
+            && checks[3]["name"] == "native_checker"
+            && checks.iter().all(|check| check["status"] == "ready")
+            && checks[..3]
+                .iter()
+                .zip(&expected[3..6])
+                .all(|(check, (name, file))| {
+                    check["name"] == *name && check["tool"]["executable_sha256"] == file.sha256
+                })
+    })
+}
+
 fn result(report: Report) -> Result<serde_json::Value, Diagnostic> {
     if report.exit_code != 0 {
         return Err(report

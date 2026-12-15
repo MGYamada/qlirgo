@@ -166,8 +166,55 @@ pub(super) fn exercise(root: &Path, manifest: &Path, base: &Value, route: Route)
         }
         let a = hash(&online.receipt);
         let b = hash(&offline.receipt);
-        let online = pin(&online.receipt, &a);
-        let offline = pin(&offline.receipt, &b);
+        let review_at = |at| Acquisition {
+            verification_time: at + 1,
+            ..anchor(at)
+        };
+        let online_pass = test(Pass::Online, &online_id);
+        let inputs = review_at(start + 1);
+        for (field, changed) in [
+            ("/input_id", json!(hash(b"other project"))),
+            ("/source_count", json!(0)),
+            ("/native_decisions/complete", json!(false)),
+            ("/qualification/native_requests", json!(0)),
+            (
+                "/qualification/checker_sha256",
+                json!(hash(b"other checker")),
+            ),
+            ("/qualification/components", json!([])),
+        ] {
+            let mut result: Value = serde_json::from_slice(&online.check).unwrap();
+            *result.pointer_mut(field).unwrap() = changed;
+            let check = encode(&result);
+            let mut receipt: Value = serde_json::from_slice(&online.receipt).unwrap();
+            receipt["check_sha256"] = json!(hash(&check));
+            let bad = trial::Evidence {
+                receipt: encode(&receipt),
+                doctor: online.doctor.clone(),
+                check,
+            };
+            assert!(
+                bad.review(&hash(&bad.receipt), &online_pass, &inputs, f.records())
+                    .is_err(),
+                "{field}"
+            );
+        }
+        assert!(
+            offline
+                .review(&b, &online_pass, &inputs, f.records())
+                .is_err()
+        );
+        let online = online
+            .review(&a, &online_pass, &inputs, f.records())
+            .unwrap();
+        let offline = offline
+            .review(
+                &b,
+                &test(Pass::FreshOffline, &offline_id),
+                &review_at(start + 2),
+                f.records(),
+            )
+            .unwrap();
         assert!(trial::draft_record(online, online, start + 4).is_err());
         assert!(trial::draft_record(online, offline, start + 1).is_err());
         let issued = trial::draft_record(online, offline, start + 4).unwrap();
@@ -222,6 +269,14 @@ pub(super) fn exercise(root: &Path, manifest: &Path, base: &Value, route: Route)
             }
         }
         let replayed = run(replay, &replay_id, start + 5).unwrap();
+        replayed
+            .review(
+                &hash(&replayed.receipt),
+                &test(replay, &replay_id),
+                &review_at(start + 5),
+                f.records(),
+            )
+            .unwrap();
         if stage == Stage::Candidate {
             let path = manifest.parent().unwrap().join("src/main.qli");
             let original = fs::read(&path).unwrap();

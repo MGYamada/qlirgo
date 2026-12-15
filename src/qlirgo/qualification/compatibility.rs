@@ -26,6 +26,70 @@ struct Declaration {
     support_crate_sha256: String,
     native: NativeProtocol,
     rinfty: ScalarWire,
+    #[serde(default, deserialize_with = "runtime")]
+    runtime: Option<Runtime>,
+}
+
+// Schema 1 predates the matrix cutover. An explicit null must not be
+// interpreted as an omitted field in an archived declaration.
+fn runtime<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Runtime>, D::Error> {
+    Runtime::deserialize(d).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Runtime {
+    finite_matrix: MatrixWire,
+    gmp: GmpLinkage,
+    tooling_requires_gmp: bool,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum GmpLinkage {
+    Static,
+    Bundled,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MatrixWire {
+    format: String,
+    domain: String,
+    read: Vec<u32>,
+    write: u32,
+    max_dimension: u32,
+}
+
+impl Runtime {
+    fn verify(&self, snapshot: &Snapshot) -> Result<(), Diagnostic> {
+        let matrix = &self.finite_matrix;
+        if matrix.format != "qleisli.finite-matrix"
+            || matrix.domain != "rinfty-dyadic"
+            || matrix.read != [2]
+            || matrix.write != 2
+            || matrix.max_dimension != 256
+        {
+            return Err(failure(
+                "incompatible sparse finite matrix wire or dimension",
+            ));
+        }
+        let linkage_matches = match (&self.gmp, &snapshot.upstream_gmp) {
+            (GmpLinkage::Static, None) => true,
+            (GmpLinkage::Bundled, Some(library)) => matches!(
+                (snapshot.target.as_str(), library.name.as_str()),
+                (super::LINUX_GNU, "libgmp.so.10")
+                    | (super::MACOS_ARM | super::MACOS_INTEL, "libgmp.10.dylib")
+            ),
+            _ => false,
+        };
+        if self.tooling_requires_gmp || !linkage_matches {
+            return Err(failure(
+                "GMP linkage must match the upstream target and inventory with GMP-free tooling",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -48,7 +112,7 @@ struct ScalarWire {
 
 pub(super) fn verify(snapshot: &Snapshot, bytes: &[u8]) -> Result<RinfProfile, Diagnostic> {
     let declaration: Declaration = pinned(bytes, &snapshot.compatibility_id, "compatibility")?;
-    if declaration.format != "qlirgo.pair-compatibility" || declaration.schema != 1 {
+    if declaration.format != "qlirgo.pair-compatibility" {
         return Err(failure("unsupported pair compatibility declaration"));
     }
     if declaration.qleisli_version != snapshot.product_version
@@ -79,9 +143,20 @@ pub(super) fn verify(snapshot: &Snapshot, bytes: &[u8]) -> Result<RinfProfile, D
     }
 
     use RinfProfile::{WideGmp, WordU64};
-    let (reads, writes): (&[RinfProfile], _) = match snapshot.product_version.as_str() {
-        "0.3.1" => (&[WordU64], WordU64),
-        "0.3.2" => (&[WordU64, WideGmp], WideGmp),
+    let (reads, writes): (&[RinfProfile], _) = match (
+        snapshot.product_version.as_str(),
+        declaration.schema,
+        &declaration.runtime,
+    ) {
+        ("0.3.1", 1, None) => (&[WordU64], WordU64),
+        ("0.3.2", 1, None) => (&[WordU64, WideGmp], WideGmp),
+        ("0.3.3", 2, Some(runtime)) => {
+            runtime.verify(snapshot)?;
+            (&[WordU64, WideGmp], WideGmp)
+        }
+        ("0.3.1" | "0.3.2" | "0.3.3", _, _) => {
+            return Err(failure("unsupported pair compatibility declaration"));
+        }
         _ => {
             return Err(failure(
                 "no reviewed R∞ profile for the qualified product pair",

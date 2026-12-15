@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bind 0.3.3 pair declarations to the version-2 sparse finite matrix wire,
+  the wide scalar profile, upstream GMP linkage and GMP-free support crate.
+  Preserve the 0.3.1 and 0.3.2 declaration profiles.
+- Check retained doctor and nonempty qrate results against the receipt,
+  acquisition and installed inventory for each qualification pass.
+
 - Add ten opt-in qlilint advisories to catalog 12 for exact phase and
   Hadamard patterns, zero preparation, Z readout and Bit comparisons.
   The three default warnings are unchanged. Policies enabling the complexity
