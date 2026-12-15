@@ -821,4 +821,5 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
 }
 
 mod installed_cli;
+mod operator;
 mod trials;

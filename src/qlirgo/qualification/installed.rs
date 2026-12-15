@@ -34,8 +34,19 @@ struct Handoff {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Clock {
+pub(super) enum Clock {
     SystemUtc,
+}
+
+impl Clock {
+    pub(super) fn now(&self) -> Result<u64, Diagnostic> {
+        match self {
+            Self::SystemUtc => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| failure("cannot establish the verification time"))
+                .map(|time| time.as_secs()),
+        }
+    }
 }
 
 /// Provision a fresh tracked Cargo installation after the caller has
@@ -148,6 +159,81 @@ pub(in crate::qlirgo) fn qualified_cli() -> Result<bool, Diagnostic> {
     Ok(option_env!("QLIRGO_INSTALLED_PAIR").is_some() || installed_bin()?.is_some())
 }
 
+struct Selection {
+    route: Route,
+    directory: PathBuf,
+    bin: Option<PathBuf>,
+}
+
+fn selection(binding: Option<&str>) -> Result<Option<Selection>, Diagnostic> {
+    let (route, directory, bin) = if let Some(binding) = binding {
+        let (route, path) = match binding.split_once(':') {
+            Some(("candidate", path)) => (Route::Candidate, path),
+            Some(("crates_io", path)) => (Route::CratesIo, path),
+            Some(("prebuilt", path)) => (Route::Prebuilt, path),
+            _ => return Err(failure("invalid installed pair build configuration")),
+        };
+        (route, PathBuf::from(path), None)
+    } else {
+        let Some(bin) = installed_bin()? else {
+            return Ok(None);
+        };
+        let path = bin.with_file_name("share").join("qlirgo/crates-io");
+        (Route::CratesIo, path, Some(bin))
+    };
+    Ok(Some(Selection {
+        route,
+        directory,
+        bin,
+    }))
+}
+
+// A trial cannot choose a different installer route or take the place of
+// an ordinary handoff, including one with missing or unreadable records.
+pub(super) fn trial_route(route: Route, companion_bin: &Path) -> Result<(), Diagnostic> {
+    let Some(selected) = selection(option_env!("QLIRGO_INSTALLED_PAIR"))? else {
+        return if route == Route::CratesIo {
+            Err(failure("registry trial requires a tracked installation"))
+        } else {
+            Ok(())
+        };
+    };
+    if route != selected.route {
+        return Err(failure("trial route differs from the installed route"));
+    }
+    if let Some(bin) = selected.bin {
+        authority(&bin)?;
+        if companion_bin != bin
+            || ![".crates2.json", ".crates.toml"].iter().any(|name| {
+                bin.with_file_name(name)
+                    .symlink_metadata()
+                    .is_ok_and(|state| state.is_file())
+            })
+        {
+            return Err(failure("trial requires the tracked Cargo bin directory"));
+        }
+        // Provisioning creates this directory as one unit. A partial
+        // installation must not turn into a trial installation.
+        match selected.directory.symlink_metadata() {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            _ => return Err(failure("expected an unprovisioned Cargo installation")),
+        }
+    }
+    authority(&selected.directory)?;
+    for name in [
+        "acquisition.json",
+        "snapshot.json",
+        "revocations.json",
+        "compatibility.json",
+    ] {
+        match selected.directory.join(name).symlink_metadata() {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(failure("expected an unprovisioned installer binding")),
+        }
+    }
+    Ok(())
+}
+
 pub(in crate::qlirgo) fn execute(
     request: &Request,
     binding: Option<&str>,
@@ -164,7 +250,8 @@ pub(in crate::qlirgo) fn execute(
         }
         | Request::Lint { .. }
         | Request::DocumentTest(_) => false,
-        Request::Help
+        Request::QualificationTrial { .. }
+        | Request::Help
         | Request::Version
         | Request::Scaffold { .. }
         | Request::SetVersion { .. }
@@ -176,20 +263,13 @@ pub(in crate::qlirgo) fn execute(
             ..
         } => return operations::execute(request),
     };
-    let (route, directory, bin) = if let Some(binding) = binding {
-        let (route, path) = match binding.split_once(':') {
-            Some(("candidate", path)) => (Route::Candidate, path),
-            Some(("crates_io", path)) => (Route::CratesIo, path),
-            Some(("prebuilt", path)) => (Route::Prebuilt, path),
-            _ => return Err(failure("invalid installed pair build configuration")),
-        };
-        (route, PathBuf::from(path), None)
-    } else {
-        let Some(bin) = installed_bin()? else {
-            return operations::execute(request);
-        };
-        let path = bin.with_file_name("share").join("qlirgo/crates-io");
-        (Route::CratesIo, path, Some(bin))
+    let Some(Selection {
+        route,
+        directory,
+        bin,
+    }) = selection(binding)?
+    else {
+        return operations::execute(request);
     };
     if !supported {
         return Err(failure(
@@ -229,12 +309,7 @@ fn run(
     let snapshot = read(&directory, "snapshot.json")?;
     let revocations = read(&directory, "revocations.json")?;
     let compatibility = read(&directory, "compatibility.json")?;
-    let verification_time = match handoff.clock {
-        Clock::SystemUtc => SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| failure("cannot establish the verification time"))?
-            .as_secs(),
-    };
+    let verification_time = handoff.clock.now()?;
     let acquisition = Acquisition {
         route,
         target: &handoff.target,
@@ -263,7 +338,7 @@ fn run(
 
 // The installer/operator controls this hierarchy independently of the project.
 // Walk by handle so no symlink or intervening rename can redirect a child open.
-fn authority(path: &Path) -> Result<File, Diagnostic> {
+pub(super) fn authority(path: &Path) -> Result<File, Diagnostic> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let problem = |err| {
         failure(format!(
@@ -298,7 +373,7 @@ fn protected(file: &File, label: &str) -> Result<std::fs::Metadata, Diagnostic> 
     Ok(state)
 }
 
-fn read(directory: &File, name: &str) -> Result<Vec<u8>, Diagnostic> {
+pub(super) fn read(directory: &File, name: &str) -> Result<Vec<u8>, Diagnostic> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     let file = File::from(
         openat(directory, name, flags, Mode::empty())

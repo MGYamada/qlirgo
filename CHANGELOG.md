@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a Unix `qualification-trial` command for independent verifiers to
+  collect test receipts from the actual release executable. Keep ordinary
+  installed commands and issuance separate (#81, #176).
 - Add a development example for offline review of pinned pair trial
   receipts and their doctor and check results before drafting or replay.
 - Bind 0.3.3 pair declarations to the version-2 sparse finite matrix wire,
