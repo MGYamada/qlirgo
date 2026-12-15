@@ -19,6 +19,7 @@ from verify_release import QLEISLI_VERSION, expected_std, input_id, require, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "qrates/qlidoc/src/evidence"
+ALIGNED_RELEASES = ("0.3.1", "0.3.2", "0.3.3")
 OUTPUT_LIMIT = 1 << 20
 SOURCE_LIMIT = 1 << 20
 MANIFEST = (b'schema-version = 2\n[qrate]\nname = "stdlib-example"\nversion = "0.1.0"\n'
@@ -85,7 +86,7 @@ def distribution(result, qleisli_version):
     if qleisli_version == "0.3.0":
         require(set(result) == {"distribution"}, "Expected the Qleisli 0.3.0 distribution schema")
     else:
-        require(qleisli_version in {"0.3.1", "0.3.2"}
+        require(qleisli_version in ALIGNED_RELEASES
                 and set(result) == {"coefficient_paradigm", "distribution"}
                 and result["coefficient_paradigm"] == "R_infty",
                 "Expected the Qleisli R_infty distribution schema for the selected release")
@@ -255,7 +256,7 @@ def verify(args):
     selected = {name: digest(getattr(args, name)) for name in ("qleisli", "checker", "qlirgo")}
     require(selected["qleisli"] == args.qleisli_sha256 and selected["checker"] == args.checker_sha256,
             "Selected Qleisli runner or native checker differs from the expected executable")
-    if args.qleisli_version == "0.3.2" or args.qlirgo_sha256 is not None:
+    if args.qleisli_version != "0.3.1" or args.qlirgo_sha256 is not None:
         require(selected["qlirgo"] == args.qlirgo_sha256,
                 "Selected qlirgo differs from the expected executable")
     runtime_inputs = ("stdlib", "Cargo.toml", "src/frontend/source.rs")
@@ -321,11 +322,11 @@ def main():
                         help="Clean checkout of the proof commit pinned by the plan when it differs from --qleisli-source")
     parser.add_argument("--plan", type=lambda path: Path(path).resolve(strict=True),
                         help="Selected evidence plan for the exact candidate")
-    parser.add_argument("--qleisli-version", choices=("0.3.1", "0.3.2"), default=QLEISLI_VERSION,
+    parser.add_argument("--qleisli-version", choices=ALIGNED_RELEASES, default=QLEISLI_VERSION,
                         help="Expected aligned Qleisli and qlirgo release version")
     parser.add_argument("--qleisli-sha256", required=True)
     parser.add_argument("--checker-sha256", required=True)
-    parser.add_argument("--qlirgo-sha256", help="Expected qlirgo digest, required for 0.3.2")
+    parser.add_argument("--qlirgo-sha256", help="Expected qlirgo digest, required from 0.3.2")
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--check", type=Path)
