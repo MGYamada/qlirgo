@@ -17,7 +17,7 @@ from qleisli_dependency import check_product_pin, complete_qleisli_vendor, depen
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 ENGINE_PACKAGES = {name + "-engine" for name in QRATES}
 EXCLUDED = {"target", ".git", "__pycache__", ".DS_Store"}
-SCRIPTS = ("qleisli_dependency.py", "qrate_project.py", "verify_qrate.py", "capture_build.py")
+SCRIPTS = ("qleisli_dependency.py", "release_version.py", "qrate_project.py", "verify_qrate.py", "capture_build.py")
 CONFIG_NAMES = (".cargo/config", ".cargo/config.toml", "rust-toolchain", "rust-toolchain.toml")
 
 
@@ -105,12 +105,12 @@ def dependencies(data):
         yield from dependencies(target)
 
 
-def audit(root, components=QRATES, bundle=True):
+def audit(root, components=QRATES, bundle=True, *, versions=None):
     """Audit all declared edges, including inactive target/dev/build declarations."""
     support = root / "tool-support"
     if bundle:
         product = manifest(root / "Cargo.toml")
-        check_product_pin(product)
+        check_product_pin(product, versions)
 
     def contained(path, roots):
         require(any(path.resolve().is_relative_to(base.resolve()) for base in roots),
@@ -142,7 +142,7 @@ def audit(root, components=QRATES, bundle=True):
         require(package["edition"] == "2024" and package["rust-version"] == "1.85",
                 "Rust edition/MSRV changed")
         require(data["lints"]["rust"]["unsafe_code"] == "forbid", "Unsafe code must remain forbidden")
-        check_product_pin(data)
+        check_product_pin(data, versions)
         if bundle:
             require(package["version"] == product["package"]["version"], "Mixed bundle and engine versions")
         require(not any(isinstance(value, dict) and value.get("workspace")

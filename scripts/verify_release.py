@@ -12,14 +12,16 @@ import tempfile
 import tomllib
 
 from qrate_project import audit
-from release_version import qrate_version
+from qleisli_dependency import SUPPORT_VERSION
+from release_version import RegistryVersions, add_version_arguments, qrate_version
 
 
 QRATES = ("qlilint", "qlifmt", "qlidoc")
 TOOLS = ("qlirgo", *QRATES)
 # Release orchestration reads one authority; component declarations stay literal.
 PRODUCT_VERSION = tomllib.loads((Path(__file__).resolve().parents[1] / "Cargo.toml").read_text())["package"]["version"]
-QLEISLI_VERSION = PRODUCT_VERSION  # The 0.3.1 and 0.3.2 pairs use matching product versions.
+QLEISLI_VERSION = SUPPORT_VERSION
+DEFAULT_VERSIONS = RegistryVersions(PRODUCT_VERSION, QLEISLI_VERSION)
 
 QRATE_VERSION = qrate_version(PRODUCT_VERSION)
 DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
@@ -356,10 +358,10 @@ def require_no_environment(result, configuration=None):
                 "Parent lint configuration binding mismatch")
 
 
-def verify_build_record(record, name, expected_input_id, source_count, tool, result):
+def verify_build_record(record, name, expected_input_id, source_count, tool, result, versions=DEFAULT_VERSIONS):
     check = {"status": "passed", "reason": None} if source_count else {"status": "not_run", "reason": "no_sources"}
     expected = {"format": "qlirgo.build-record", "version": 2, "input_id": expected_input_id,
-                "qrate": {"name": name, "version": QRATE_VERSION}, "source_count": source_count,
+                "qrate": {"name": name, "version": versions.qrate}, "source_count": source_count,
                 "qleisli_check": check, "profile": "finite-v0", "tool": tool,
                 "effective_std": result["effective_std"], "source_configuration_id": result["source_configuration_id"],
                 "native_decisions": result["native_decisions"],
@@ -374,7 +376,7 @@ def verify_build_record(record, name, expected_input_id, source_count, tool, res
             "Stale, mixed, or incomplete build record")
 
 
-def qrate_inputs(qrate):
+def qrate_inputs(qrate, versions=DEFAULT_VERSIONS):
     expected = {name: (qrate / name).read_bytes() for name in ("Qlirgo.toml", "Qargo.toml")}
     require(expected["Qlirgo.toml"] == expected["Qargo.toml"], "Transitional manifest bytes differ")
     for root_name in ("src", "tests", "docs"):
@@ -384,7 +386,7 @@ def qrate_inputs(qrate):
     manifest = expected["Qlirgo.toml"].decode("utf-8")
     require(re.search(r'^schema-version\s*=\s*2\s*$', manifest, re.MULTILINE), "Incorrect qrate manifest schema")
     require(re.search(r'^name\s*=\s*"' + name + r'"\s*$', manifest, re.MULTILINE), "Incorrect qrate name")
-    require(re.search(r'^version\s*=\s*"' + re.escape(QRATE_VERSION) + r'"\s*$', manifest, re.MULTILINE), "Incorrect qrate version")
+    require(re.search(r'^version\s*=\s*"' + re.escape(versions.qrate) + r'"\s*$', manifest, re.MULTILINE), "Incorrect qrate version")
     require(re.search(r'^edition\s*=\s*"2026"\s*$', manifest, re.MULTILINE), "Qleisli edition must be explicit: " + name)
     for label in ("src/lib.rs", "src/bin/" + name + ".rs", "src/smoke.qli"):
         require(label in expected, "Missing qrate input: " + name + "/" + label)
@@ -426,8 +428,8 @@ def native_environment():
     return checker, dict(os.environ, QLEISLI_KERNEL=str(checker))
 
 
-def verify_qrate(qrate, binaries, tools, environment, std, checker):
-    expected, sources = qrate_inputs(qrate)
+def verify_qrate(qrate, binaries, tools, environment, std, checker, versions=DEFAULT_VERSIONS):
+    expected, sources = qrate_inputs(qrate, versions)
     expected_input_id = input_id("qlirgo.qrate.v1", expected)
     expected_source_id = input_id("qleisli.source.v1", sources)
     configuration = source_configuration(expected)
@@ -472,7 +474,7 @@ def verify_qrate(qrate, binaries, tools, environment, std, checker):
     module_index = json.loads((artifact / "module-index.json").read_bytes())
     require(module_index == [{"name": "smoke", "path": "smoke.qli", "declarations": [{"name": "identity", "kind": "unitary"}]}], "Incorrect public module index")
     record = json.loads((artifact / "build-record.json").read_bytes(), object_pairs_hook=unique_object)
-    verify_build_record(record, qrate.name, expected_input_id, 1, tools["qlirgo"], reports["build"]["result"])
+    verify_build_record(record, qrate.name, expected_input_id, 1, tools["qlirgo"], reports["build"]["result"], versions)
     require(reports["check"]["result"]["native_decisions"] == reports["build"]["result"]["native_decisions"],
             "Check/build native observation scopes differ")
     require(invoke(binaries["qlirgo"], ["build", manifest], environment, "qlirgo") == reports["build"], "Repeated build changed")
@@ -626,14 +628,14 @@ def verify_project_workflow(binary, environment):
                 require(len(completed["result"]["examples"]) == 1, "Starter example did not execute")
 
 
-def verify(source_root, bin_dir, qleisli_source_root=None):
+def verify(source_root, bin_dir, qleisli_source_root=None, versions=DEFAULT_VERSIONS):
     require(qleisli_source_root is not None, "Developer verification requires explicit --qleisli-source-root")
-    std, source_pins = expected_std(qleisli_source_root, expected_package="qleisli-tooling")
+    std, source_pins = expected_std(qleisli_source_root, expected_product=versions.support, expected_package="qleisli-tooling")
     checker, native_env = native_environment()
     source_root = source_root.resolve()
     bin_dir = bin_dir.resolve()
-    verify_versions(source_root, PRODUCT_VERSION)
-    audit(source_root)
+    verify_versions(source_root, versions.qlirgo)
+    audit(source_root, versions=versions)
     for label in (
         "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "NOTICE", "README.md", "README.crates.md",
         "CHANGELOG.md", "install.sh", "docs/specification.md", "docs/releasing.md",
@@ -644,7 +646,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
         require((source_root / label).is_file(), "Missing source-release input: " + label)
     for label in ("Cargo.toml", *["rust/" + name + "/Cargo.toml" for name in QRATES]):
         manifest = (source_root / label).read_text(encoding="utf-8")
-        require(re.search(r'^version\s*=\s*"' + re.escape(PRODUCT_VERSION) + r'"\s*$', manifest, re.MULTILINE), "Incorrect developer product version: " + label)
+        require(re.search(r'^version\s*=\s*"' + re.escape(versions.qlirgo) + r'"\s*$', manifest, re.MULTILINE), "Incorrect developer product version: " + label)
         require(re.search(r'^rust-version\s*=\s*"1\.85"\s*$', manifest, re.MULTILINE), "Incorrect MSRV: " + label)
         if label == "Cargo.toml":
             require(re.search(r'^name\s*=\s*"qlirgo"\s*$', manifest, re.MULTILINE), "Incorrect crates.io package name")
@@ -670,8 +672,8 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
             report = invoke(binary, ["--version"], environment, name)
             require(report["format"] == name + ".result" and report["command"] == "version", "Incorrect version envelope")
             tool = report["result"].get("tool", report["result"])
-            require(tool["name"] == name and tool["version"] == PRODUCT_VERSION, "Incorrect product version")
-            require(tool["qleisli_version"] == QLEISLI_VERSION and tool["profile"] == "finite-v0", "Incorrect compiler/profile")
+            require(tool["name"] == name and tool["version"] == versions.qlirgo, "Incorrect product version")
+            require(tool["qleisli_version"] == versions.support and tool["profile"] == "finite-v0", "Incorrect compiler/profile")
             require(tool["executable_sha256"] == sha256(binary.read_bytes()), "Incorrect executable identity")
             tools[name] = tool
         verify_project_workflow(binaries["qlirgo"], environment)
@@ -764,7 +766,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
                          or isinstance(explanation["corrected_example"], str) and explanation["corrected_example"]),
                     "Unexpected rule explanation")
         for name in QRATES:
-            verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker)
+            verify_qrate(source_root / "qrates" / name, binaries, tools, environment, std, checker, versions)
             require(not any(marker.exists() for marker in markers.values()), "Runtime invoked developer Cargo or Rustdoc")
         verify_buffer_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
         verify_editor_format(binaries["qlifmt"], explanation_environment, tools["qlifmt"])
@@ -779,7 +781,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
                 (root / name).mkdir()
             manifest = root / "Qlirgo.toml"
             manifest.write_text('schema-version = 2\n[qrate]\nname = "empty"\nversion = "'
-                                + QRATE_VERSION + '"\nedition = "2026"\n[source]\nroot = "src"\n'
+                                + versions.qrate + '"\nedition = "2026"\n[source]\nroot = "src"\n'
                                 '[tests]\nroot = "tests"\n[docs]\nroot = "docs"\n', encoding="utf-8")
             # A rejecting trap establishes no native invocation for valid empties;
             # it never supplies acceptance and is not used for nonempty inputs.
@@ -803,24 +805,26 @@ def verify(source_root, bin_dir, qleisli_source_root=None):
                     artifact = root / report["result"]["artifact_path"]
                     verify_snapshot(artifact / "snapshot", empty_inputs)
                     record = json.loads((artifact / "build-record.json").read_bytes(), object_pairs_hook=unique_object)
-                    verify_build_record(record, "empty", input_id("qlirgo.qrate.v1", empty_inputs), 0, tools["qlirgo"], report["result"])
+                    verify_build_record(record, "empty", input_id("qlirgo.qrate.v1", empty_inputs), 0, tools["qlirgo"], report["result"], versions)
                 require(not marker.exists(), "Empty input invoked the native checker")
             verify_empty_test(binaries["qlirgo"], manifest, empty_environment, marker)
             require(not any(marker.exists() for marker in markers.values()), "Empty runtime invoked Cargo or Rustdoc")
 
-    require(expected_std(qleisli_source_root, expected_package="qleisli-tooling") == (std, source_pins), "Intended Qleisli/std source inputs changed during verification")
+    require(expected_std(qleisli_source_root, expected_product=versions.support, expected_package="qleisli-tooling") == (std, source_pins), "Intended Qleisli/std source inputs changed during verification")
     print("Scope: developer comparison with the explicitly intended Qleisli/std sources; no binary-source attestation, child std attestation, registry resolution, or new release authorization.")
-    print(f"Source verification passed: four {PRODUCT_VERSION} executables, three complete qrates, advisory rule catalog, both path-option forms, checked smoke sources, stable snapshots/builds, canonical formatting, deterministic Markdown, bundled std Markdown and HTML, unavailable QLT, and no Cargo/Rustdoc invocation.")
+    print(f"Source verification passed: four {versions.qlirgo} executables, three complete qrates, advisory rule catalog, both path-option forms, checked smoke sources, stable snapshots/builds, canonical formatting, deterministic Markdown, bundled std Markdown and HTML, unavailable QLT, and no Cargo/Rustdoc invocation.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--qleisli-source-root", type=Path, required=True,
                         help="Explicit intended Qleisli dependency source distribution; not binary attestation")
     args = parser.parse_args()
-    verify(args.source_root, args.bin_dir, args.qleisli_source_root)
+    verify(args.source_root, args.bin_dir, args.qleisli_source_root,
+           RegistryVersions(args.qlirgo_version, args.support_version))
 
 
 if __name__ == "__main__":

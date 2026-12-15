@@ -2,7 +2,6 @@
 """Check the exact registry installation retained for later pair qualification."""
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import io
 import json
@@ -11,28 +10,12 @@ from pathlib import Path
 import tarfile
 import tempfile
 
-from qleisli_dependency import REGISTRY, SUPPORT_NAME, SUPPORT_VERSION, require, unique_object
-from release_version import release_order
-from verify_release import PRODUCT_VERSION, TOOLS
+from qleisli_dependency import REGISTRY, SUPPORT_NAME, require, unique_object
+from release_version import RegistryVersions, add_version_arguments
+from verify_release import DEFAULT_VERSIONS, TOOLS
 
 TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin")
 RECEIPT = "registry-build.json"
-
-
-@dataclass(frozen=True)
-class RegistryVersions:
-    qlirgo: str = PRODUCT_VERSION
-    support: str = SUPPORT_VERSION
-
-    def __post_init__(self):
-        for version in (self.qlirgo, self.support):
-            require(release_order(version) >= release_order("0.3.2"),
-                    "Registry builds require qlirgo and qleisli-tooling 0.3.2 or later")
-
-
-def add_version_arguments(parser):
-    parser.add_argument("--qlirgo-version", default=PRODUCT_VERSION, help="Exact qlirgo product version")
-    parser.add_argument("--support-version", default=SUPPORT_VERSION, help="Exact linked qleisli-tooling version")
 
 
 def payload_identities(receipt, target, versions):
@@ -59,7 +42,7 @@ def payload_identities(receipt, target, versions):
     return identities
 
 
-def check_handoff(path, expected_sha256, target, versions=RegistryVersions()):
+def check_handoff(path, expected_sha256, target, versions=DEFAULT_VERSIONS):
     """Authenticate the input separately. This checks its bytes without extracting or running tools."""
     require(path.is_file() and not path.is_symlink(), "Expected a regular registry handoff archive")
     with path.open("rb") as raw:
@@ -87,7 +70,7 @@ def check_handoff(path, expected_sha256, target, versions=RegistryVersions()):
     return receipt
 
 
-def retain_handoff(output, receipt, cache, bin_dir, versions=RegistryVersions()):
+def retain_handoff(output, receipt, cache, bin_dir, versions=DEFAULT_VERSIONS):
     """Stage and recheck the complete handoff before linking it into an unused destination."""
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         staged = Path(temporary) / "registry.tar"
@@ -116,7 +99,7 @@ def retain_handoff(output, receipt, cache, bin_dir, versions=RegistryVersions())
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    add_version_arguments(parser)
+    add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--sha256", required=True, help="Independently retained handoff archive SHA-256")
     parser.add_argument("--target", required=True, choices=TARGETS)

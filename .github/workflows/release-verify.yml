@@ -85,6 +85,9 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_TARGET: ${{ matrix.target }}
+      REGISTRY: ${{ needs.review.outputs.registry }}
+      SUPPORT_VERSION: ${{ needs.review.outputs.support_version }}
+      SUPPORT_SHA256: ${{ needs.review.outputs.support_sha256 }}
       RELEASE_COMMIT: ${{ needs.review.outputs.commit }}
       PREVIOUS_RELEASE_VERSION: ${{ needs.review.outputs.previous }}
       PREVIOUS_COMMIT: ${{ needs.review.outputs.previous_commit }}
@@ -96,8 +99,6 @@ jobs:
           persist-credentials: false
       - name: Export the reviewed release separately from the workflow code
         shell: bash
-        env:
-          REGISTRY: ${{ needs.review.outputs.registry }}
         run: |
           test "$(git rev-parse --verify "refs/tags/v$RELEASE_VERSION^{commit}")" = "$RELEASE_COMMIT"
           git merge-base --is-ancestor "$RELEASE_COMMIT" HEAD
@@ -136,7 +137,11 @@ jobs:
         shell: bash
         run: |
           assets="$RUNNER_TEMP/published-assets"
-          python3 "$VERIFIER/scripts/distribution.py" collect --source-root="$RELEASE_SOURCE" \
+          versions=()
+          if [[ "$REGISTRY" == true ]]; then
+            versions=(--qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION")
+          fi
+          python3 "$VERIFIER/scripts/distribution.py" collect "${versions[@]}" --source-root="$RELEASE_SOURCE" \
             --artifact-dir="$assets" --output-dir="$RUNNER_TEMP/validated-assets"
           cmp "$assets/SHA256SUMS" "$RUNNER_TEMP/validated-assets/SHA256SUMS"
           cmp "$assets/install.sh" "$RELEASE_SOURCE/install.sh"
@@ -155,7 +160,12 @@ jobs:
           manifest="$RELEASE_SOURCE/Cargo.toml"
           cargo "+$release_toolchain" fetch --locked --manifest-path="$manifest"
           cargo "+$release_toolchain" metadata --frozen --format-version=1 --manifest-path="$manifest" > "$RUNNER_TEMP/published-dependencies.json"
-          qleisli_source_root="$(python3 "$VERIFIER/scripts/qleisli_dependency.py" --metadata="$RUNNER_TEMP/published-dependencies.json" --manifest-path="$manifest")"
+          pins=()
+          if [[ "$REGISTRY" == true ]]; then
+            pins=(--qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION" --support-sha256="$SUPPORT_SHA256")
+          fi
+          qleisli_source_root="$(python3 "$VERIFIER/scripts/qleisli_dependency.py" "${pins[@]}" \
+            --metadata="$RUNNER_TEMP/published-dependencies.json" --manifest-path="$manifest")"
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
       - name: Prepare the historical Qleisli kernel
         if: needs.review.outputs.registry == 'false'
@@ -169,11 +179,19 @@ jobs:
         shell: bash
         run: |
           assets="$RUNNER_TEMP/published-assets"
-          python3 "$VERIFIER/scripts/distribution.py" verify --source-root="$RELEASE_SOURCE" \
+          versions=()
+          if [[ "$REGISTRY" == true ]]; then
+            versions=(--qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION")
+          fi
+          python3 "$VERIFIER/scripts/distribution.py" verify "${versions[@]}" --source-root="$RELEASE_SOURCE" \
             --archive="$assets/qlirgo-$RELEASE_VERSION-$RELEASE_TARGET.tar.gz" --target="$RELEASE_TARGET" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Verify pinned installation and formal-only latest behavior
         shell: bash
         run: |
+          versions=()
+          if [[ "$REGISTRY" == true ]]; then
+            versions=(--qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION")
+          fi
           traps="$RUNNER_TEMP/developer-traps"
           mkdir -p "$traps"
           for command in cargo rustc rustdoc python3 jq; do
@@ -183,14 +201,14 @@ jobs:
           PATH="$traps:$PATH" sh "$RUNNER_TEMP/published-assets/install.sh" --version "$RELEASE_VERSION" --prefix "$RUNNER_TEMP/versioned prefix"
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
           cmp "$RUNNER_TEMP/archive.sha256" "$RUNNER_TEMP/versioned prefix/lib/qlirgo/current/.archive-sha256"
-          python3 "$VERIFIER/scripts/verify_release.py" --source-root="$RELEASE_SOURCE" --bin-dir="$RUNNER_TEMP/versioned prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+          python3 "$VERIFIER/scripts/verify_release.py" "${versions[@]}" --source-root="$RELEASE_SOURCE" --bin-dir="$RUNNER_TEMP/versioned prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
           if [[ "$RELEASE_CHANNEL" == stable ]]; then
             curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" -o "$RUNNER_TEMP/latest-install.sh"
             cmp "$RUNNER_TEMP/latest-install.sh" "$RELEASE_SOURCE/install.sh"
             PATH="$traps:$PATH" sh "$RUNNER_TEMP/latest-install.sh" --prefix "$RUNNER_TEMP/latest prefix"
             test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
             cmp "$RUNNER_TEMP/archive.sha256" "$RUNNER_TEMP/latest prefix/lib/qlirgo/current/.archive-sha256"
-            python3 "$VERIFIER/scripts/verify_release.py" --source-root="$RELEASE_SOURCE" --bin-dir="$RUNNER_TEMP/latest prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+            python3 "$VERIFIER/scripts/verify_release.py" "${versions[@]}" --source-root="$RELEASE_SOURCE" --bin-dir="$RUNNER_TEMP/latest prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
           fi
           {
             printf '### Published release verification\n\n'
@@ -213,6 +231,10 @@ jobs:
         if: needs.review.outputs.previous != ''
         shell: bash
         run: |
+          versions=()
+          if [[ "$REGISTRY" == true ]]; then
+            versions=(--qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION")
+          fi
           python3 scripts/release_version.py \
             --check-upgrade "$PREVIOUS_RELEASE_VERSION" "$RELEASE_VERSION"
           previous_assets="$RUNNER_TEMP/previous-assets"
@@ -224,7 +246,7 @@ jobs:
           test "$(readlink "$prefix/lib/qlirgo/current")" = "releases/qlirgo-$RELEASE_VERSION-$RELEASE_TARGET"
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
           cmp "$RUNNER_TEMP/archive.sha256" "$prefix/lib/qlirgo/current/.archive-sha256"
-          python3 "$VERIFIER/scripts/verify_release.py" --source-root="$RELEASE_SOURCE" --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+          python3 "$VERIFIER/scripts/verify_release.py" "${versions[@]}" --source-root="$RELEASE_SOURCE" --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Retain published dependency and native preparation records
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -342,8 +342,14 @@ distribution host the workflow downloads all five public assets and
 checks their sizes and digests against GitHub, compares the approved
 checksum file with the reconstructed inventory, and compares `install.sh`
 with the tagged source, including the previous installer for upgrades.
-It selects the reviewed release checker for 0.3.2 and later.
-It checks the real versioned installer, the default installer
+The native verification jobs use the requested qlirgo version for archive
+names, companion tools and install paths. They derive the bundled qrate
+version from its three numeric components. They check the independently
+selected support version against the tagged manifests, Cargo metadata,
+lockfile, approved registry archive, bundled stdlib and tool identities.
+Use a verifier revision with the reviewed native checker for that support
+version. The local installation rehearsal uses the tagged installer.
+The workflow checks the real versioned installer, the default installer
 while the release is Latest, and the requested upgrade against the native
 archive. A prerelease must stay off Latest. Retain the metadata, checksums
 and native checker manifest from each job.

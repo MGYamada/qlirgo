@@ -12,8 +12,8 @@ from unittest.mock import call, patch
 
 from distribution import (TARGETS, archive_files, binary_platform, build, bundle_name,
                           collect, main, verify_archive, verify_published_assets)
-from release_version import is_prerelease
-from verify_release import PRODUCT_VERSION, TOOLS
+from release_version import RegistryVersions, is_prerelease
+from verify_release import DEFAULT_VERSIONS, PRODUCT_VERSION, TOOLS
 
 
 def executable(target, *, interpreter=False, dynamic=False, dependency=None, dependency_command=0xC, minimum=11):
@@ -102,7 +102,52 @@ class DistributionTests(unittest.TestCase):
                 with patch("sys.argv", args), patch("distribution.verify_archive") as operation:
                     main()
                     operation.assert_called_once_with(self.source.resolve(), self.root / "archive",
-                                                      TARGETS[0], self.qleisli_source.resolve())
+                                                      TARGETS[0], self.qleisli_source.resolve(), DEFAULT_VERSIONS)
+
+    def test_published_archive_and_fixture_follow_the_requested_product_and_support(self):
+        from unittest.mock import MagicMock
+        versions = RegistryVersions("0.3.3", "0.3.2")
+        inputs = self.root / "later"
+        inputs.mkdir()
+        for target in TARGETS:
+            original = self.bundle(target)
+            name = bundle_name(target, versions.qlirgo)
+            with tarfile.open(original) as old, tarfile.open(inputs / (name + ".tar.gz"), "w:gz") as new:
+                for item in old:
+                    data = old.extractfile(item)
+                    item.name = name + "/" + item.name.split("/", 1)[1]
+                    new.addfile(item, data)
+        args = ["--source-root", str(self.source), "--qlirgo-version", versions.qlirgo,
+                "--support-version", versions.support]
+        output = self.root / "collected"
+        with patch("sys.argv", ["distribution.py", "collect", *args, "--artifact-dir", str(inputs),
+                                "--output-dir", str(output)]):
+            main()
+        target = TARGETS[0]
+        name = bundle_name(target, versions.qlirgo)
+        path = output / (name + ".tar.gz")
+        self.assertTrue(path.is_file())
+        with self.assertRaisesRegex(RuntimeError, "unexpected archive path"):
+            archive_files(self.source, path, target, "0.3.2")
+        fixture = MagicMock()
+        fixture.__enter__.return_value = fixture
+        fixture.environment = {}
+        fixture.prefix = self.root / "installed"
+        link = fixture.prefix / "lib/qlirgo/current"
+        link.parent.mkdir(parents=True)
+        link.symlink_to("releases/" + name)
+        fixture.marker = self.root / "never-started"
+        fixture.run.return_value.returncode = 0
+        command = ["distribution.py", "verify", *args, "--target", target, "--archive", str(path),
+                   "--qleisli-source-root", str(self.qleisli_source)]
+        with patch("sys.argv", command), patch("distribution.verify") as check, \
+                patch("test_install.InstallerFixture", return_value=fixture) as installer:
+            main()
+        installer.assert_called_once_with(source_root=self.source.resolve())
+        self.assertEqual([c.args[3] for c in check.call_args_list], [versions, versions])
+        fixture.add_archive.assert_called_once_with(versions.qlirgo, target, path)
+        self.assertEqual(fixture.environment["QLIRGO_TEST_LATEST_TAG"], "v0.3.3")
+        self.assertEqual(fixture.run.call_args_list, [call("--version", "0.3.3"), call()])
 
     def test_archive_and_installed_runtime_checks_keep_the_same_explicit_source(self):
         # Transport mock only: no installer, native process or beta readiness.

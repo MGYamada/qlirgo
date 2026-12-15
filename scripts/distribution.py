@@ -10,8 +10,8 @@ import struct
 import tarfile
 import tempfile
 
-from verify_release import PRODUCT_VERSION, TOOLS, require, verify
-from release_version import is_prerelease, qrate_version
+from verify_release import DEFAULT_VERSIONS, PRODUCT_VERSION, TOOLS, require, verify
+from release_version import RegistryVersions, add_version_arguments, is_prerelease, qrate_version
 
 
 TARGETS = (
@@ -97,8 +97,8 @@ def binary_platform(content, target):
         require(minimum == 11 << 16, "macOS deployment target must be 11.0")
 
 
-def archive_files(source_root, archive_path, target):
-    root = bundle_name(target)
+def archive_files(source_root, archive_path, target, version=PRODUCT_VERSION):
+    root = bundle_name(target, version)
     expected = {f"{root}/bin/{tool}": 0o755 for tool in TOOLS}
     expected.update({f"{root}/{name}": 0o644 for name in ("LICENSE", "NOTICE")})
     files = {}
@@ -140,9 +140,9 @@ def build(source_root, bin_dir, target, output_dir, qleisli_source_root=None):
     print("Built " + str(path))
 
 
-def verify_archive(source_root, archive_path, target, qleisli_source_root=None):
+def verify_archive(source_root, archive_path, target, qleisli_source_root=None, versions=DEFAULT_VERSIONS):
     require(qleisli_source_root is not None, "Developer archive verification requires explicit --qleisli-source-root")
-    files = archive_files(source_root, archive_path, target)
+    files = archive_files(source_root, archive_path, target, versions.qlirgo)
     with tempfile.TemporaryDirectory(prefix="qlirgo-binary-verify-") as directory:
         root = Path(directory)
         for label, content in files.items():
@@ -150,31 +150,33 @@ def verify_archive(source_root, archive_path, target, qleisli_source_root=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
             path.chmod(0o755 if label.startswith("bin/") else 0o644)
-        verify(source_root, root / "bin", qleisli_source_root)
+        verify(source_root, root / "bin", qleisli_source_root, versions)
         # Exercise the real installer with local responses for the production URLs.
         from test_install import InstallerFixture
-        with InstallerFixture() as fixture:
-            fixture.add_archive(PRODUCT_VERSION, target, archive_path)
-            result = fixture.run("--version", PRODUCT_VERSION)
+        with InstallerFixture(source_root=source_root) as fixture:
+            fixture.add_archive(versions.qlirgo, target, archive_path)
+            result = fixture.run("--version", versions.qlirgo)
             require(result.returncode == 0, "Installer failed: " + result.stderr)
-            verify(source_root, fixture.prefix / "bin", qleisli_source_root)
-            repeat_args = ("--version", PRODUCT_VERSION) if is_prerelease(PRODUCT_VERSION) else ()
+            verify(source_root, fixture.prefix / "bin", qleisli_source_root, versions)
+            repeat_args = ("--version", versions.qlirgo) if is_prerelease(versions.qlirgo) else ()
+            if not repeat_args:
+                fixture.environment["QLIRGO_TEST_LATEST_TAG"] = "v" + versions.qlirgo
             repeated = fixture.run(*repeat_args)
             require(repeated.returncode == 0, "Repeated installation failed: " + repeated.stderr)
             require(not fixture.marker.exists(), "Installer invoked a developer tool or Python/jq")
             require((fixture.prefix / "lib/qlirgo/current").readlink().as_posix()
-                    == "releases/" + bundle_name(target), "Incorrect installed bundle link")
+                    == "releases/" + bundle_name(target, versions.qlirgo), "Incorrect installed bundle link")
     print("Binary archive and Cargo-free installation verification passed: " + target)
 
 
-def collect(source_root, artifact_dir, output_dir):
+def collect(source_root, artifact_dir, output_dir, version=PRODUCT_VERSION):
     """Only assemble the complete candidate set; never publish or replace assets."""
     candidates = {}
     for target in TARGETS:
-        name = bundle_name(target) + ".tar.gz"
+        name = bundle_name(target, version) + ".tar.gz"
         matches = list(artifact_dir.rglob(name))
         require(len(matches) == 1 and matches[0].is_file() and not matches[0].is_symlink(), "Missing or repeated asset: " + name)
-        archive_files(source_root, matches[0], target)
+        archive_files(source_root, matches[0], target, version)
         candidates[name] = matches[0].read_bytes()
     candidates["install.sh"] = (source_root / "install.sh").read_bytes()
     sums = "".join(hashlib.sha256(data).hexdigest() + "  " + name + "\n"
@@ -196,6 +198,8 @@ def main():
     for command in ("build", "verify", "collect"):
         child = commands.add_parser(command)
         child.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parent.parent)
+        if command != "build":
+            add_version_arguments(child, DEFAULT_VERSIONS)
         if command != "collect":
             child.add_argument("--target", choices=TARGETS, required=True)
             child.add_argument("--qleisli-source-root", type=Path, required=True,
@@ -213,10 +217,13 @@ def main():
         verify_published_assets(args.artifact_dir, args.version)
     elif args.command == "build":
         build(args.source_root.resolve(), args.bin_dir.resolve(), args.target, args.output_dir, args.qleisli_source_root.resolve())
-    elif args.command == "verify":
-        verify_archive(args.source_root.resolve(), args.archive, args.target, args.qleisli_source_root.resolve())
     else:
-        collect(args.source_root.resolve(), args.artifact_dir, args.output_dir)
+        versions = RegistryVersions(args.qlirgo_version, args.support_version)
+        if args.command == "verify":
+            verify_archive(args.source_root.resolve(), args.archive, args.target,
+                           args.qleisli_source_root.resolve(), versions)
+        else:
+            collect(args.source_root.resolve(), args.artifact_dir, args.output_dir, versions.qlirgo)
 
 
 if __name__ == "__main__":

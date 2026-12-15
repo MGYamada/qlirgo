@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 from qleisli_dependency import (check_product_pin, complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
-from registry_handoff import RECEIPT, RegistryVersions, check_handoff, main as handoff_main, retain_handoff
+from registry_handoff import RECEIPT, check_handoff, main as handoff_main, retain_handoff
+from release_version import RegistryVersions
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
 QLIRGO_CRATE = "qlirgo-0.3.2.crate"
@@ -365,6 +366,30 @@ class SupportRegistryTests(unittest.TestCase):
             (self.source / "NOTICE").write_text("changed")
             with self.assertRaisesRegex(RuntimeError, "Resolved support source differs"):
                 dependency_root(self.metadata, self.manifest)
+
+    def test_native_release_pins_the_tagged_product_and_support_independently(self):
+        for product, support in (("0.3.3", "0.3.2"), ("0.3.4-beta.2", "0.3.3")):
+            self.prepare_registry(product, support)
+            self.manifest.write_text(f'[package]\nname="qlirgo"\nversion="{product}"\n'
+                                     '[dependencies]\nqleisli={workspace=true}\n[workspace.dependencies]\n'
+                                     f'qleisli={{package="qleisli-tooling",version="={support}"}}\n')
+            metadata = self.manifest.with_name("metadata.json")
+            metadata.write_text(json.dumps(self.metadata))
+            args = ["qleisli_dependency.py", "--metadata", str(metadata), "--manifest-path", str(self.manifest),
+                    "--qlirgo-version", product, "--support-version", support, "--support-sha256", self.checksum]
+            with self.subTest(product=product, support=support), patch("sys.argv", args), patch("builtins.print") as out:
+                main()
+                out.assert_called_once_with(self.source)
+            for option, wrong in (("--qlirgo-version", "0.9.9"), ("--support-version", "0.9.9"),
+                                  ("--support-sha256", "f" * 64)):
+                changed = args.copy()
+                changed[changed.index(option) + 1] = wrong
+                with self.subTest(option=option), patch("sys.argv", changed), self.assertRaises(RuntimeError):
+                    main()
+            with self.assertRaisesRegex(RuntimeError, "approved support archive checksum"):
+                dependency_root(self.metadata, self.manifest, versions=self.versions)
+            with self.assertRaisesRegex(RuntimeError, "requires both reviewed versions"):
+                dependency_root(self.metadata, self.manifest, support_sha256=self.checksum)
 
     def test_support_registry_binds_the_alias_lock_archive_and_extracted_bytes(self):
         result = self.receipt()

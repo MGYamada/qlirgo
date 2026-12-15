@@ -16,8 +16,9 @@ from qleisli_dependency import (
     REGISTRY, SUPPORT_NAME, check_declaration, locked_checksum, require, support_registry_receipt, unique_object,
     verify_registry_archive,
 )
-from registry_handoff import TARGETS, RegistryVersions, add_version_arguments, retain_handoff
-from verify_release import TOOLS, files_under, invoke, sha256
+from registry_handoff import TARGETS, retain_handoff
+from release_version import RegistryVersions, add_version_arguments
+from verify_release import DEFAULT_VERSIONS, TOOLS, files_under, invoke, sha256
 
 RUST = "1.85.0"
 
@@ -49,7 +50,7 @@ def archive_inputs(source, expected_commit):
     return source / "Cargo.toml"
 
 
-def installed_tools(prefix, target, compiler, environment, versions=RegistryVersions()):
+def installed_tools(prefix, target, compiler, environment, versions=DEFAULT_VERSIONS):
     record = json.loads((prefix / ".crates2.json").read_bytes(), object_pairs_hook=unique_object)
     packages = record["installs"]
     key = f"qlirgo {versions.qlirgo} ({REGISTRY})"
@@ -76,7 +77,7 @@ def installed_tools(prefix, target, compiler, environment, versions=RegistryVers
     return result
 
 
-def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256, versions=RegistryVersions()):
+def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256, versions=DEFAULT_VERSIONS):
     require(target in TARGETS, "Expected one supported registry build target")
     require(re.fullmatch(r"[0-9a-f]{40}", qlirgo_commit), "Supply the reviewed qlirgo Git commit")
     require(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (qlirgo_sha256, support_sha256)),
@@ -137,7 +138,7 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256, versions=
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    add_version_arguments(parser)
+    add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--qlirgo-commit", required=True)
     parser.add_argument("--qlirgo-sha256", required=True)

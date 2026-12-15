@@ -11,9 +11,12 @@ import stat
 import tarfile
 import tomllib
 
+from release_version import RegistryVersions, add_version_arguments
+
 EXPECTED = "0.3.1"
 SUPPORT_NAME = "qleisli-tooling"
-SUPPORT_VERSION = "0.3.2"
+DEVELOPER_VERSIONS = RegistryVersions(qlirgo="0.3.2", support="0.3.2")
+SUPPORT_VERSION = DEVELOPER_VERSIONS.support
 SUPPORT_SHA256 = "7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93"
 ENGINE_NAMES = {"qlilint-engine", "qlifmt-engine", "qlidoc-engine"}
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
@@ -27,15 +30,22 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def check_product_pin(manifest):
+def check_product_pin(manifest, versions=None):
     """Check the literal linked dependency in a bundle or standalone engine."""
     version = manifest["package"]["version"]
-    require(version in (EXPECTED, SUPPORT_VERSION), "Unreviewed companion release")
+    if versions is None and version != EXPECTED:
+        require(version == DEVELOPER_VERSIONS.qlirgo, "Unreviewed companion release")
+        versions = DEVELOPER_VERSIONS
+    if versions is not None:
+        require(version == versions.qlirgo, "Unexpected companion release")
     declared = manifest["dependencies"]["qleisli"]
     inherited = isinstance(declared, dict) and "workspace" in declared
     require(inherited == (manifest["package"]["name"] == "qlirgo"), "Unexpected workspace inheritance")
     require("patch" not in manifest and "replace" not in manifest, "Unexpected Cargo override")
-    check_declaration(manifest, SUPPORT_NAME if version == SUPPORT_VERSION else "qleisli", version)
+    if versions is not None:
+        check_declaration(manifest, SUPPORT_NAME, versions.support)
+    else:
+        check_declaration(manifest, "qleisli", EXPECTED)
 
 
 def verify_lean_sources(source, version):
@@ -71,13 +81,18 @@ def verify_lean_sources(source, version):
                 f"{name} must declare and lock Mathlib v4.35.0 at {MATHLIB_031}")
 
 
-def check_declaration(manifest, name, version):
+def declared_dependency(manifest):
     declared = manifest["dependencies"]["qleisli"]
     if isinstance(declared, dict) and "workspace" in declared:
         require(set(declared) == {"workspace"} and declared["workspace"] is True,
                 "Unsupported Qleisli workspace inheritance")
         # Only this explicit manifest may supply the inherited pin; no ancestor lookup.
         declared = manifest.get("workspace", {}).get("dependencies", {}).get("qleisli")
+    return declared
+
+
+def check_declaration(manifest, name, version):
+    declared = declared_dependency(manifest)
     if name == SUPPORT_NAME:
         require(declared == {"package": name, "version": "=" + version},
                 "Caller must pin the exact registry support crate under the qleisli alias")
@@ -125,24 +140,40 @@ def registry_package(metadata, manifest_path, name, version, *, caller="qlirgo",
     return package, source
 
 
-def dependency_root(metadata, manifest_path, required_source=None, *, vendor_reference=None):
+def dependency_root(metadata, manifest_path, required_source=None, *, vendor_reference=None,
+                    versions=None, support_sha256=None):
     """Resolve the exact developer dependency, keeping the historical compiler path."""
     manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-    support = manifest.get("package", {}).get("version") == SUPPORT_VERSION
-    if support:
+    if versions is not None:
+        require(isinstance(support_sha256, str) and re.fullmatch("[0-9a-f]{64}", support_sha256),
+                "Supply the approved support archive checksum for the release pair")
+        require(manifest["package"]["name"] == "qlirgo", "Expected the tagged qlirgo release manifest")
+        check_product_pin(manifest, versions)
+    else:
+        require(support_sha256 is None, "A release checksum requires both reviewed versions")
+        declared = declared_dependency(manifest)
+        if isinstance(declared, dict) and declared.get("package") == SUPPORT_NAME:
+            versions = DEVELOPER_VERSIONS
+            support_sha256 = SUPPORT_SHA256
+        else:
+            require(manifest.get("package", {}).get("version") != DEVELOPER_VERSIONS.qlirgo,
+                    "The current developer release requires the registry support alias")
+    if versions is not None:
         caller = manifest["package"]["name"]
         require(caller in ENGINE_NAMES | {"qlirgo"}, "Unexpected support package caller")
-        package, source = registry_package(metadata, manifest_path, SUPPORT_NAME, SUPPORT_VERSION, caller=caller)
+        package, source = registry_package(metadata, manifest_path, SUPPORT_NAME, versions.support,
+                                           caller=caller, caller_version=versions.qlirgo)
         require([(t["name"], t["kind"]) for t in package["targets"]] == [("qleisli_tooling", ["lib"])],
                 "Expected only the support library")
-        require(locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, metadata=metadata,
-                                caller=caller) == SUPPORT_SHA256, "Unapproved support archive in Cargo.lock")
-        require(source.name == f"{SUPPORT_NAME}-{SUPPORT_VERSION}", "Unexpected support source directory")
+        require(locked_checksum(manifest_path, SUPPORT_NAME, versions.support, metadata=metadata, caller=caller,
+                                caller_version=versions.qlirgo) == support_sha256,
+                "Unapproved support archive in Cargo.lock")
+        require(source.name == f"{SUPPORT_NAME}-{versions.support}", "Unexpected support source directory")
         reference = source if vendor_reference is None else vendor_reference.resolve(strict=True)
         require(reference.parent.parent.name == "src" and reference.name == source.name,
                 "Expected the Cargo registry source")
         cache = reference.parents[2] / "cache" / reference.parent.name / (source.name + ".crate")
-        verify_registry_archive(cache, reference, SUPPORT_SHA256)
+        verify_registry_archive(cache, reference, support_sha256)
         if vendor_reference is not None:
             require(package_files(source) == package_files(reference), "Vendored support differs from the archive")
     else:
@@ -152,7 +183,7 @@ def dependency_root(metadata, manifest_path, required_source=None, *, vendor_ref
     text = str(source)
     text.encode("utf-8")
     require("\n" not in text and "\r" not in text, "Source directory cannot be exported as one CI environment value")
-    if support:
+    if versions is not None:
         return source
     # Source availability only; the caller still builds/audits the official kernel.
     for label in ("stdlib/Qlirgo.toml", "src/frontend/source.rs", "lean-kernel/Main.lean", "lean-kernel/Audit.lean",
@@ -250,7 +281,7 @@ def verify_registry_archive(archive, source, expected_checksum, *, package="supp
 
 
 def support_registry_receipt(metadata, manifest_path, cargo_home, checksum, *,
-                             qlirgo_version=None, support_version=SUPPORT_VERSION):
+                             qlirgo_version=DEVELOPER_VERSIONS.qlirgo, support_version=SUPPORT_VERSION):
     require(re.fullmatch(r"[0-9a-f]{64}", checksum), "Supply the approved registry archive checksum")
     manifest_path = manifest_path.resolve(strict=True)
     original = manifest_path.with_name("Cargo.toml.orig")
@@ -283,8 +314,9 @@ def support_registry_receipt(metadata, manifest_path, cargo_home, checksum, *,
 
 def developer_checksum(manifest_path):
     product = tomllib.loads(manifest_path.read_text(encoding="utf-8")).get("package", {})
-    if product.get("version") == SUPPORT_VERSION:
-        checksum = locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, caller=product["name"])
+    if product.get("version") == DEVELOPER_VERSIONS.qlirgo:
+        checksum = locked_checksum(manifest_path, SUPPORT_NAME, SUPPORT_VERSION, caller=product["name"],
+                                   caller_version=DEVELOPER_VERSIONS.qlirgo)
         require(checksum == SUPPORT_SHA256, "Unapproved support archive in Cargo.lock")
         return checksum
     return locked_checksum(manifest_path)
@@ -363,12 +395,13 @@ def unique_object(pairs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_arguments(parser)
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--manifest-path", type=Path)
     parser.add_argument("--v031-lean-source", type=Path,
                         help="Validate the Lean and Mathlib pins of an explicit Qleisli 0.3.1 candidate source")
     parser.add_argument("--require-source-root", type=Path)
-    parser.add_argument("--support-sha256", help="Approved crates.io archive checksum for qleisli-tooling 0.3.2")
+    parser.add_argument("--support-sha256", help="Approved crates.io archive checksum for qleisli-tooling")
     parser.add_argument("--cargo-home", type=Path, help="Clean Cargo home used for the support registry build")
     parser.add_argument("--same-package-source-root", type=Path,
                         help="Explicit registry source to compare with a complete vendored copy")
@@ -377,7 +410,7 @@ def main():
     args = parser.parse_args()
     metadata_options = (args.metadata, args.manifest_path, args.require_source_root,
                         args.same_package_source_root, args.same_package_manifest_path,
-                        args.support_sha256, args.cargo_home)
+                        args.support_sha256, args.cargo_home, args.qlirgo_version, args.support_version)
     if args.v031_lean_source is not None:
         if any(option is not None for option in metadata_options):
             parser.error("--v031-lean-source is a separate check from Cargo metadata validation")
@@ -387,6 +420,15 @@ def main():
     if args.metadata is None or args.manifest_path is None:
         parser.error("Cargo metadata validation requires --metadata and --manifest-path")
     metadata = json.loads(args.metadata.read_bytes(), object_pairs_hook=unique_object)
+    if args.qlirgo_version is not None or args.support_version is not None:
+        if (not args.qlirgo_version or not args.support_version or not args.support_sha256
+                or args.cargo_home is not None or args.same_package_source_root is not None
+                or args.same_package_manifest_path is not None):
+            parser.error("Native release verification requires both versions and the approved support checksum")
+        versions = RegistryVersions(args.qlirgo_version, args.support_version)
+        print(dependency_root(metadata, args.manifest_path, args.require_source_root, versions=versions,
+                              support_sha256=args.support_sha256))
+        return
     if args.support_sha256 is not None or args.cargo_home is not None:
         if (args.support_sha256 is None or args.cargo_home is None or args.require_source_root is not None
                 or args.same_package_source_root is not None or args.same_package_manifest_path is not None):
