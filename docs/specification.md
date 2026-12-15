@@ -266,7 +266,10 @@ and uses the example's own source modules and bundled std. The managed form
 also follows imports, reexports and qualified names from the example modules
 into captured `.qli` modules under `[source].root`. It follows those
 references transitively and retains the selected modules' original names,
-visibility and manifest configuration. The linked loader resolves and checks
+visibility and manifest configuration. The linked syntax distinguishes enum
+members from calls, types and operation arguments. The named-entry budgets
+count the module that owns a referenced name, excluding unrelated parent
+modules and similarly named files. The linked loader resolves and checks
 the selected modules.
 The two input forms are mutually exclusive. `--test` has no rendering options.
 

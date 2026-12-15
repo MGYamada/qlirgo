@@ -1023,6 +1023,19 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
     let root = qrate();
     let path = root.path();
     fs::write(path.join("src/options.qli"), "pub enum Choice { Off, On }").unwrap();
+    fs::create_dir(path.join("src/options")).unwrap();
+    fs::create_dir(path.join("src/m")).unwrap();
+    let unrelated = format!(
+        "pub classical fn other() -> Bit {{ 0 }}\n//{}",
+        "x".repeat(65_536)
+    );
+    fs::write(path.join("src/options/Choice.qli"), &unrelated).unwrap();
+    fs::write(path.join("src/m.qli"), &unrelated).unwrap();
+    fs::write(
+        path.join("src/m/sub.qli"),
+        "pub unitary fn ident(q: Q<Bit>) -> Q<Bit> { q }",
+    )
+    .unwrap();
     let case = example(
         "qualified",
         "\"bits\":\"1\"",
@@ -1031,10 +1044,34 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
             match choice { options::Choice::Off => 0, options::Choice::On => 1 }
         }",
     );
-    fs::write(path.join("handbook/Guide.md"), case).unwrap();
+    let valued = example(
+        "passed-as-value",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { measure_z(adjoint(m::sub::ident)(init0())) }",
+    );
+    fs::write(path.join("handbook/Guide.md"), format!("{case}{valued}")).unwrap();
     let (output, report) = document_test(path, &["doc", "--test"], true);
     assert!(output.status.success(), "{report}");
-    assert_eq!(report["result"]["examples"][0]["observed"]["1"], 1.0);
+    let rows = &report["result"]["examples"];
+    assert_eq!(rows[0]["observed"]["1"], 1.0);
+    assert_eq!(rows[1]["observed"]["0"], 1.0);
+
+    fs::write(
+        path.join("src/options.qli"),
+        format!("pub enum Choice {{ Off, On }}\n//{}", "x".repeat(65_536)),
+    )
+    .unwrap();
+    let (output, report) = document_test(path, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "doc_test_limit", "{report}");
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("src/options.qli")
+    );
+    assert_eq!(report["result"]["examples"][1]["comparison"], "matched");
 }
 
 #[cfg(unix)]

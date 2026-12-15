@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select executable example dependencies by their parsed roles. Exclude
+  unrelated lookalike and parent modules from named-entry budgets.
+
 - Report original manifest names and locations for lint failures. Accept
   lint policy directory aliases while refusing symlinked files. Clarify
   function selectors and standalone checker selection. Omit the suggested
