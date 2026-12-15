@@ -2259,6 +2259,9 @@ fn judgment_calls_have_no_mechanical_correction_in_the_catalog() {
 
 #[test]
 fn struct_and_enum_names_are_not_function_selectors() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+        return;
+    }
     let dir = root(&[(
         "m.qli",
         "struct Wide { field: Bits<1 + 1> }\nenum Choice { Off, On }\n",

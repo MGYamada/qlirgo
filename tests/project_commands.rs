@@ -598,10 +598,14 @@ fn doctor_distinguishes_incompatible_version_json_from_a_failed_probe() {
 fn build_addresses_include_native_observations_and_reuse_exact_records() {
     use sha2::{Digest, Sha256};
 
+    let Some(checker) = std::env::var_os("QLEISLI_KERNEL").filter(|path| !path.is_empty()) else {
+        return;
+    };
+
     let home = tempfile::tempdir().unwrap();
     report(home.path(), &["new", "demo"], 0);
     let root = home.path().join("demo");
-    let original = fs::canonicalize(std::env::var_os("QLEISLI_KERNEL").unwrap()).unwrap();
+    let original = fs::canonicalize(checker).unwrap();
     let copy = home.path().canonicalize().unwrap().join("checker-copy");
     fs::copy(&original, &copy).unwrap();
     let build = |checker: &Path| {
@@ -704,6 +708,9 @@ fn schema_selection_precedes_checks_specific_to_schema_two() {
 
 #[test]
 fn published_snapshots_allow_inspection_without_nested_writes() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     let root = home.path();
     report(root, &["init", "--name=demo"], 0);

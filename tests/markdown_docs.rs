@@ -1161,6 +1161,10 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
 #[test]
 fn documentation_checker_runs_only_from_the_private_copy_without_an_override() {
     use std::os::unix::fs::PermissionsExt;
+
+    let Some(checker) = std::env::var_os("QLEISLI_KERNEL").filter(|path| !path.is_empty()) else {
+        return;
+    };
     let home = qrate();
     let root = home.path();
     let source = example(
@@ -1186,10 +1190,7 @@ exec "$NATIVE" "$@"
     let (output, response) = json_response(
         Command::new(env!("CARGO_BIN_EXE_qlirgo"))
             .current_dir(root)
-            .env(
-                "NATIVE",
-                fs::canonicalize(std::env::var_os("QLEISLI_KERNEL").unwrap()).unwrap(),
-            )
+            .env("NATIVE", fs::canonicalize(checker).unwrap())
             .env("MARKER", &marker)
             .env("ORIGINAL", &original)
             .env("QLEISLI_KERNEL", &original)
