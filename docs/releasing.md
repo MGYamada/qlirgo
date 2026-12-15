@@ -267,6 +267,20 @@ version, including any beta suffix. Other versions and an `Unreleased`
 section for future work are allowed. Native distribution CI applies this
 check on manual runs and release tags, and verifies tag versions against Cargo.toml.
 
+### Keep the current documentation aligned
+
+For each version bump, compare the manual introduction (`manual/src/index.md`)
+with the root package version and check all four Cargo manifests against
+the pins in `docs/specification.md`, `docs/qlilint-clippy-compatibility.md`,
+`docs/adoption-plan.md`, `docs/qrate-development.md` and
+`docs/qrate-extraction-plan.md`. Check the
+extraction plan and `docs/naming-migration.md` against the current parent,
+build-record and child protocols. Keep historical release and baseline
+references attached to their original versions. Compare archive names,
+the linter executable and install paths with `scripts/distribution.py` and
+`install.sh`. Run `python3 -B scripts/test_documented_release.py` in the
+repository before staging the candidate.
+
 ### Registry support crate for 0.3.2
 
 All four workspaces pin [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2)
@@ -299,21 +313,67 @@ python3 "$release_tools/qleisli_dependency.py" --metadata "$metadata" \
 rustup run 1.99.1 cargo build --frozen --release --bins
 ```
 
-After qlirgo 0.3.2 is published, run **Verify published release** at the reviewed
-verifier ref with `version` set to `0.3.2`. Supply the reviewed qlirgo commit
-and both approved crate SHA-256 digests as `qlirgo_commit`, `qlirgo_sha256` and
-`support_sha256`. The native Rust 1.85 jobs check the acquired registry packages,
+Run **Verify published release** from a reviewed verifier ref after
+publication. For 0.3.2 the workflow includes the reviewed release record and
+defaults to upgrading from 0.3.1. Any explicit review inputs must agree with
+that record. Run the verifier from the updated branch, since the immutable
+0.3.2 tag contains the earlier workflow.
+
+```sh
+gh workflow run release-verify.yml --ref main -f version=0.3.2 -f previous_version=0.3.1
+```
+
+For later releases, supply the full source commit (`qlirgo_commit`),
+the two approved crates.io archive digests (`qlirgo_sha256` and
+`support_sha256`), and the SHA-256 of the verified candidate's
+`SHA256SUMS` file (`checksums_sha256`) in lowercase hexadecimal. Take
+all four values from the same pre-publication review. Set `previous_version`
+for each required upgrade.
+
+Run from the reviewed workflow revision for the release pair, with the
+release and upgrade source tags in its Git history. The workflow reads
+the tagged manifest without switching the verifier checkout, checks the
+commit and package version, and exports the source into a separate
+directory. Both native matrices use that same commit. The actions and the
+registry verification scripts come from the workflow revision. Only the
+historical 0.3.0 and 0.3.1 protocols use verification scripts from the
+fixed release commits in `scripts/verify_publication.py`. On each
+distribution host the workflow downloads all five public assets and
+checks their sizes and digests against GitHub, compares the approved
+checksum file with the reconstructed inventory, and compares `install.sh`
+with the tagged source, including the previous installer for upgrades.
+The native verification jobs use the requested qlirgo version for archive
+names, companion tools and install paths. They derive the bundled qrate
+version from its three numeric components. They check the independently
+selected support version against the tagged manifests, Cargo metadata,
+lockfile, approved registry archive, bundled stdlib and tool identities.
+Use a verifier revision with the reviewed native checker for that support
+version. The local installation rehearsal uses the tagged installer.
+The workflow checks the real versioned installer, the default installer
+while the release is Latest, and the requested upgrade against the native
+archive. A prerelease must stay off Latest. Retain the metadata, checksums
+and native checker manifest from each job.
+
+The native Rust 1.85 jobs check the acquired registry packages,
 the exact support alias and lock, and the installed four executable identities.
+They select the qlirgo crate by the requested product version and read the
+linked `qleisli-tooling` version independently from the exact `qleisli`
+alias in the tagged root manifest. The registry verifier checks those
+two versions against the normalized crate, its lock and the installed tools.
 Each target's Actions artifact contains the JSON build record and a tar file
 for use in the separate installed-pair rehearsal. Retain the record with the
 authorized acquisition inputs. The registry build uses the published crate
 and lock without Cargo overrides.
 
 To verify the same registry acquisition and install on a supported native host,
-run the workflow command from the trusted verifier checkout.
+run the workflow command from the trusted verifier checkout. Set
+`qlirgo_version` to the release version without the tag's `v` and
+`support_version` to the exact linked version without the leading `=`.
+For v0.3.2 both values are `0.3.2`.
 
 ```sh
 python3 scripts/verify_published_registry.py \
+  --qlirgo-version "$qlirgo_version" --support-version "$support_version" \
   --target "$native_target" --qlirgo-commit "$approved_qlirgo_commit" \
   --qlirgo-sha256 "$approved_qlirgo_sha256" --support-sha256 "$approved_support_sha256" \
   --retain-archive "$handoff" > "$build_record"
@@ -332,6 +392,7 @@ check the retained bytes offline on the acquisition host.
 
 ```sh
 python3 scripts/registry_handoff.py --archive "$handoff" \
+  --qlirgo-version "$qlirgo_version" --support-version "$support_version" \
   --sha256 "$approved_handoff_sha256" --target "$native_target"
 ```
 

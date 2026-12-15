@@ -2,6 +2,7 @@
 """Product release spelling and its explicit bundled-qrate base version."""
 
 import argparse
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 import re
@@ -36,6 +37,29 @@ def release_order(product):
         ("alpha", "beta", "stable").index(release_channel(product)),
         int(version["revision"] or 0),
     )
+
+
+@dataclass(frozen=True)
+class RegistryVersions:
+    """The product and its independently pinned support dependency."""
+    qlirgo: str
+    support: str
+
+    def __post_init__(self):
+        for version in (self.qlirgo, self.support):
+            if release_order(version) < release_order("0.3.2"):
+                raise ValueError("Registry builds require qlirgo and qleisli-tooling 0.3.2 or later")
+
+    @property
+    def qrate(self):
+        return qrate_version(self.qlirgo)
+
+
+def add_version_arguments(parser, defaults=None):
+    parser.add_argument("--qlirgo-version", default=defaults.qlirgo if defaults else None,
+                        help="Exact qlirgo product version")
+    parser.add_argument("--support-version", default=defaults.support if defaults else None,
+                        help="Exact linked qleisli-tooling version")
 
 
 def check_changelog(root, expected=None):

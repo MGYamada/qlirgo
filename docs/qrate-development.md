@@ -48,12 +48,12 @@ presence. Its framed SHA-256 identity excludes its own record, checkout paths,
 timestamps, caches, Git state and build outputs. Qrate inputs and this complete
 Rust project are separate artifacts. No qlirgo result schema is extended.
 
-On Linux x86_64 and macOS ARM64, CI selects the native checker archive from
-the matching published Qleisli release.
-It checks the archive SHA-256, the release commit recorded by the registry
-crate, the full-replay manifest, its source hashes against the selected
-dependency, and its installed payload. The Intel macOS distribution job builds
-and audits the native checker from that crate with its pinned Lean toolchain.
+On Linux x86_64 and both Intel and ARM64 macOS, CI selects the native
+checker from the Qleisli release matching the `qleisli-tooling` pin
+`=0.3.2`. The `release-kernel` action checks the SHA-256 of both the
+downloaded archive or package and the extracted checker. It also verifies
+the code signature on macOS. The historical `beta-kernel` action handles
+Qleisli 0.3.0 and 0.3.1, including their Intel Mac source builds.
 
 Extraction admits each engine’s own local Cargo package and its locked
 crates.io dependencies. Git dependencies and custom Cargo configuration fail until
@@ -104,9 +104,13 @@ control. Formatter and documentation comparisons select an absent checker and re
 On macOS the Cargo commands run in a dedicated Seatbelt sandbox that permits
 reads from captured inputs and writes only to fresh build/test state. On Linux,
 `strace` is required to audit successful file-content opens and executable launches against
-the admitted paths. Directory-only descriptors permit path traversal; subsequent
-file-content opens remain audited. Failed executable probes supply no executable
-bytes, and interleaved syscall entries/returns are matched by process identity.
+the admitted paths. For `open`, `openat` and `openat2`, the audit reads flags
+after the complete quoted path and checks the resolved return descriptor.
+Directory-only descriptors permit traversal. Every subsequent file-content
+open is checked separately. Both `execve` and `execveat` are traced,
+including descriptor-based launches. Failed probes supply no bytes. The
+audit joins split observations by process and syscall and rejects incomplete
+calls or successful calls without a usable path.
 Observed unrecorded file-content opens and launches in the guarded Linux Cargo
 stages fail verification. Metadata and existence queries, symlink-target
 lookups, and directory enumeration are outside that audit. The guard covers

@@ -144,7 +144,10 @@ fn oversized_html_report_is_rejected_before_publication() {
     assert_eq!(report.exit_code, 1);
     let diagnostic = &report.envelope.diagnostics[0];
     assert_eq!(diagnostic.id, "limit");
-    assert!(diagnostic.message.contains("deployment report"), "{diagnostic}");
+    assert!(
+        diagnostic.message.contains("deployment report"),
+        "{diagnostic}"
+    );
     let result = report.envelope.result.unwrap();
     assert!(result["artifact_path"].is_null());
     assert!(result["files"].as_array().unwrap().is_empty());
@@ -399,7 +402,10 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
 fn large_first_lines_do_not_expand_into_repeated_module_urls() {
     for (depth, length, link, count) in [(4, 200, "[a]()", 20_000), (16, 250, "[a](b)", 50_000)] {
         let base = format!("{}/", "!".repeat(length)).repeat(depth);
-        let input = sources(&format!("{base}m.qli"), &format!("//! {}\n", link.repeat(count)));
+        let input = sources(
+            &format!("{base}m.qli"),
+            &format!("//! {}\n", link.repeat(count)),
+        );
         for format in [OutputFormat::Html, OutputFormat::Both] {
             let rendered = render_files_with_format(&input, false, format).unwrap();
             assert!(rendered["index.html"].len() < 20_000);
@@ -413,7 +419,10 @@ fn large_first_lines_do_not_expand_into_repeated_module_urls() {
 #[test]
 fn short_previews_and_source_listings_stop_while_writing() {
     let base = format!("{}/", "!".repeat(250)).repeat(16);
-    let input = sources(&format!("{base}m.qli"), &format!("//! {}\n", "[a]()".repeat(800)));
+    let input = sources(
+        &format!("{base}m.qli"),
+        &format!("//! {}\n", "[a]()".repeat(800)),
+    );
     for format in [OutputFormat::Html, OutputFormat::Both] {
         let diagnostic = render_files_with_format(&input, false, format).unwrap_err();
         assert_eq!(diagnostic.id, "limit");
@@ -423,7 +432,11 @@ fn short_previews_and_source_listings_stop_while_writing() {
             &source,
             false,
             format,
-            &HtmlInputs { qlt: &Files::new(), proofs: None, include_source: true },
+            &HtmlInputs {
+                qlt: &Files::new(),
+                proofs: None,
+                include_source: true,
+            },
         )
         .unwrap_err();
         assert_eq!(diagnostic.id, "limit");

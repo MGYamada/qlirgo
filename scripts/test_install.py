@@ -37,7 +37,8 @@ def host_target():
 
 
 class InstallerFixture:
-    def __init__(self):
+    def __init__(self, *, source_root=ROOT):
+        self.installer = source_root / "install.sh"
         self.temporary = tempfile.TemporaryDirectory(prefix="qlirgo-installer-test-")
         self.root = Path(self.temporary.name)
         self.prefix = self.root / "prefix with spaces"
@@ -172,9 +173,9 @@ exec {real_mv} "$@"
         prefix_args = [] if use_default_prefix else ["--prefix", str(self.prefix)]
         if stdin:
             command = ["/bin/sh", "-s", "--", *prefix_args, *args]
-            source = (ROOT / "install.sh").read_text()
+            source = self.installer.read_text()
         else:
-            command = ["/bin/sh", str(ROOT / "install.sh"), *prefix_args, *args]
+            command = ["/bin/sh", str(self.installer), *prefix_args, *args]
             source = None
         return subprocess.run(command, env=env, input=source, text=True,
                               capture_output=True, timeout=30)

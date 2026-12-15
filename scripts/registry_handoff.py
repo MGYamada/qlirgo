@@ -10,16 +10,15 @@ from pathlib import Path
 import tarfile
 import tempfile
 
-from qleisli_dependency import REGISTRY, SUPPORT_NAME, SUPPORT_VERSION, require, unique_object
-from verify_release import TOOLS
+from qleisli_dependency import REGISTRY, SUPPORT_NAME, require, unique_object
+from release_version import RegistryVersions, add_version_arguments
+from verify_release import DEFAULT_VERSIONS, TOOLS
 
 TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin")
 RECEIPT = "registry-build.json"
-QLIRGO_CRATE = f"qlirgo-{SUPPORT_VERSION}.crate"
-SUPPORT_CRATE = f"{SUPPORT_NAME}-{SUPPORT_VERSION}.crate"
 
 
-def payload_identities(receipt, target):
+def payload_identities(receipt, target, versions):
     support = receipt["support"]
     require(receipt["format"] == "qlirgo.published-registry-build"
             and type(receipt["version"]) is int and receipt["version"] == 1
@@ -27,13 +26,13 @@ def payload_identities(receipt, target):
             and type(support["version"]) is int and support["version"] == 1
             and receipt["target"] == target and target in TARGETS
             and receipt["registry"] == support["source"] == REGISTRY
-            and receipt["qlirgo_version"] == support["package_version"] == SUPPORT_VERSION
+            and receipt["qlirgo_version"] == versions.qlirgo and support["package_version"] == versions.support
             and support["package"] == SUPPORT_NAME and set(receipt["installed"]) == set(TOOLS),
             "Registry handoff has the wrong build, packages, tools or target")
     qlirgo = receipt["qlirgo_archive"]
     identities = {
-        QLIRGO_CRATE: (qlirgo["sha256"], qlirgo["size"]),
-        SUPPORT_CRATE: (support["archive_sha256"], support["archive_size"]),
+        f"qlirgo-{versions.qlirgo}.crate": (qlirgo["sha256"], qlirgo["size"]),
+        f"{SUPPORT_NAME}-{versions.support}.crate": (support["archive_sha256"], support["archive_size"]),
     }
     for name in TOOLS:
         tool = receipt["installed"][name]
@@ -43,7 +42,7 @@ def payload_identities(receipt, target):
     return identities
 
 
-def check_handoff(path, expected_sha256, target):
+def check_handoff(path, expected_sha256, target, versions=DEFAULT_VERSIONS):
     """Authenticate the input separately. This checks its bytes without extracting or running tools."""
     require(path.is_file() and not path.is_symlink(), "Expected a regular registry handoff archive")
     with path.open("rb") as raw:
@@ -59,7 +58,7 @@ def check_handoff(path, expected_sha256, target):
                         "Invalid registry handoff entry type or mode: " + entry.name)
             with archive.extractfile(members[0]) as content:
                 receipt = json.load(content, object_pairs_hook=unique_object)
-            identities = payload_identities(receipt, target)
+            identities = payload_identities(receipt, target, versions)
             require([entry.name for entry in members[1:]] == list(identities),
                     "Unexpected registry handoff inventory")
             for entry in members[1:]:
@@ -71,7 +70,7 @@ def check_handoff(path, expected_sha256, target):
     return receipt
 
 
-def retain_handoff(output, receipt, cache, bin_dir):
+def retain_handoff(output, receipt, cache, bin_dir, versions=DEFAULT_VERSIONS):
     """Stage and recheck the complete handoff before linking it into an unused destination."""
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         staged = Path(temporary) / "registry.tar"
@@ -80,7 +79,7 @@ def retain_handoff(output, receipt, cache, bin_dir):
             entry = tarfile.TarInfo(RECEIPT)
             entry.size = len(data)
             archive.addfile(entry, io.BytesIO(data))
-            for name in payload_identities(receipt, receipt["target"]):
+            for name in payload_identities(receipt, receipt["target"], versions):
                 binary = name.startswith("bin/")
                 source = bin_dir / Path(name).name if binary else cache / name
                 require(source.is_file() and not source.is_symlink(), "Invalid handoff input: " + name)
@@ -91,7 +90,7 @@ def retain_handoff(output, receipt, cache, bin_dir):
                     archive.addfile(entry, content)
         with staged.open("rb") as content:
             digest = hashlib.file_digest(content, "sha256").hexdigest()
-        require(check_handoff(staged, digest, receipt["target"]) == receipt,
+        require(check_handoff(staged, digest, receipt["target"], versions) == receipt,
                 "Registry handoff does not contain the verified receipt")
         size = staged.stat().st_size
         os.link(staged, output)
@@ -100,12 +99,14 @@ def retain_handoff(output, receipt, cache, bin_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--sha256", required=True, help="Independently retained handoff archive SHA-256")
     parser.add_argument("--target", required=True, choices=TARGETS)
     args = parser.parse_args()
     try:
-        report = check_handoff(args.archive, args.sha256, args.target)
+        versions = RegistryVersions(args.qlirgo_version, args.support_version)
+        report = check_handoff(args.archive, args.sha256, args.target, versions)
     except (KeyError, OSError, RuntimeError, TypeError, ValueError, tarfile.TarError) as error:
         parser.exit(1, f"Registry handoff verification failed: {error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))

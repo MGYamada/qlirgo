@@ -13,6 +13,21 @@ fn quote(path: &Path) -> String {
     format!("'{}'", path.to_str().unwrap().replace('\'', "'\\''"))
 }
 
+fn copy_executable(source: &str, destination: &Path) {
+    // Other tests fork concurrently. Keep the writable descriptor in a separate
+    // process so Linux cannot see a pending writer when the fixture starts.
+    let status = Command::new("/bin/cp")
+        .arg(source)
+        .arg(destination)
+        .status()
+        .unwrap();
+    assert!(
+        status.success(),
+        "copy to {}: {status}",
+        destination.display()
+    );
+}
+
 fn empty_qrate(root: &Path) {
     for name in ["src", "tests", "docs"] {
         fs::create_dir(root.join(name)).unwrap();
@@ -36,13 +51,13 @@ fn explicit_sibling_and_path_selection_share_the_same_captured_object_contract()
             fs::create_dir(&tools).unwrap();
         }
         let qlirgo = host.join("qlirgo");
-        fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo).unwrap();
+        copy_executable(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo);
         for (name, binary) in [
             ("qlilint", env!("CARGO_BIN_EXE_qlilint")),
             ("qlifmt", env!("CARGO_BIN_EXE_qlifmt")),
             ("qlidoc", env!("CARGO_BIN_EXE_qlidoc")),
         ] {
-            fs::copy(binary, tools.join(name)).unwrap();
+            copy_executable(binary, &tools.join(name));
             let target = format!("{name}.binary");
             fs::rename(tools.join(name), tools.join(&target)).unwrap();
             symlink(target, tools.join(name)).unwrap();
@@ -86,7 +101,7 @@ fn replacing_the_host_path_never_reports_the_replacement_digest() {
     fs::create_dir(&sources).unwrap();
     let qlirgo = root.path().join("qlirgo");
     let original = root.path().join("running-qlirgo");
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo).unwrap();
+    copy_executable(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo);
     let expected = digest_path(&qlirgo).unwrap();
     let tool = root.path().join("tool");
     let response = root.path().join("response.json");
@@ -148,7 +163,7 @@ fn a_rejected_host_identity_prevents_an_otherwise_valid_format_write() {
     fs::write(&candidate, &formatted["module.qli"]).unwrap();
 
     let qlirgo = root.path().join("qlirgo");
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo).unwrap();
+    copy_executable(env!("CARGO_BIN_EXE_qlirgo"), &qlirgo);
     let tool = root.path().join("formatter");
     let response = root.path().join("response.json");
     fs::write(&tool, format!(
@@ -208,7 +223,7 @@ fn automatic_lookup_skips_empty_and_relative_search_paths() {
         fs::create_dir(root.join(dir)).unwrap();
     }
     let host = root.join("host/qlirgo");
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &host).unwrap();
+    copy_executable(env!("CARGO_BIN_EXE_qlirgo"), &host);
     let marker = root.join("picked");
     for (command, name) in [("fmt", "qlifmt"), ("lint", "qlilint"), ("doc", "qlidoc")] {
         marker_tool(&root.join(name), &marker, "cwd");
@@ -248,7 +263,7 @@ fn a_symlink_launch_uses_bundle_then_verified_launch_directory() {
     fs::create_dir(&bundle).unwrap();
     fs::create_dir(&launch).unwrap();
     empty_qrate(root.path());
-    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), bundle.join("qlirgo")).unwrap();
+    copy_executable(env!("CARGO_BIN_EXE_qlirgo"), &bundle.join("qlirgo"));
     symlink("../bundle/qlirgo", launch.join("qlirgo")).unwrap();
     let marker = root.path().join("picked");
     let run = |expected| {

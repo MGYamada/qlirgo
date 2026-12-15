@@ -15,7 +15,7 @@ runs:
           *) echo 'No supported Qleisli kernel for this host' >&2; exit 1 ;;
         esac
         bash "$GITHUB_ACTION_PATH/fetch.sh" \
-          "$QLEISLI_SOURCE_ROOT" Cargo.lock "$RUNNER_TEMP/beta-kernel" "$target"
+          "$QLEISLI_SOURCE_ROOT" "${QLIRGO_LOCKFILE:-Cargo.lock}" "$RUNNER_TEMP/beta-kernel" "$target"
     - name: Copy Intel Mac toolchain configuration outside the bound sources
       if: runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the published qlirgo 0.3.2 registry build from approved archive identities."""
+"""Verify a published qlirgo registry build from independently approved package identities."""
 
 import argparse
 import json
@@ -13,11 +13,12 @@ import tempfile
 import tomllib
 
 from qleisli_dependency import (
-    REGISTRY, SUPPORT_NAME, SUPPORT_VERSION, locked_checksum, require, support_registry_receipt, unique_object,
+    REGISTRY, SUPPORT_NAME, check_declaration, locked_checksum, require, support_registry_receipt, unique_object,
     verify_registry_archive,
 )
 from registry_handoff import TARGETS, retain_handoff
-from verify_release import TOOLS, files_under, invoke, sha256
+from release_version import RegistryVersions, add_version_arguments
+from verify_release import DEFAULT_VERSIONS, TOOLS, files_under, invoke, sha256
 
 RUST = "1.85.0"
 
@@ -32,9 +33,9 @@ def cargo_toolchain():
     return cargo, rustc
 
 
-def cached_qlirgo(cargo_home):
+def cached_qlirgo(cargo_home, versions):
     registry = cargo_home / "registry"
-    basename = f"qlirgo-{SUPPORT_VERSION}"
+    basename = f"qlirgo-{versions.qlirgo}"
     archives = sorted((registry / "cache").glob(f"*/{basename}.crate"))
     require(len(archives) == 1, "Expected exactly one cached registry qlirgo archive")
     archive = archives[0]
@@ -49,14 +50,14 @@ def archive_inputs(source, expected_commit):
     return source / "Cargo.toml"
 
 
-def installed_tools(prefix, target, compiler, environment):
+def installed_tools(prefix, target, compiler, environment, versions=DEFAULT_VERSIONS):
     record = json.loads((prefix / ".crates2.json").read_bytes(), object_pairs_hook=unique_object)
     packages = record["installs"]
-    key = f"qlirgo {SUPPORT_VERSION} ({REGISTRY})"
+    key = f"qlirgo {versions.qlirgo} ({REGISTRY})"
     require(set(packages) == {key}, "Expected one exact crates.io qlirgo installation")
     install = packages[key]
     require(install["target"] == target and install["rustc"] == compiler
-            and install["profile"] == "release" and install["version_req"] == "=" + SUPPORT_VERSION
+            and install["profile"] == "release" and install["version_req"] == "=" + versions.qlirgo
             and sorted(install["bins"]) == sorted(TOOLS),
             "Cargo installation recorded a different version, build or binary set")
     bin_dir = prefix / "bin"
@@ -68,15 +69,15 @@ def installed_tools(prefix, target, compiler, environment):
         report = envelope["result"]
         identity = report.get("tool", report)
         digest = sha256(files[name])
-        require(envelope["command"] == "version" and (identity["name"], identity["version"]) == (name, SUPPORT_VERSION)
-                and identity["qleisli_version"] == SUPPORT_VERSION and identity["executable_sha256"] == digest,
-                f"{name} does not report the exact executable and aligned release")
+        require(envelope["command"] == "version" and (identity["name"], identity["version"]) == (name, versions.qlirgo)
+                and identity["qleisli_version"] == versions.support and identity["executable_sha256"] == digest,
+                f"{name} does not report the expected executable, product and linked Qleisli version")
         result[name] = dict(sha256=digest, size=len(files[name]))
     require(files_under(bin_dir) == files, "Installed tools changed during identity checks")
     return result
 
 
-def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256):
+def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256, versions=DEFAULT_VERSIONS):
     require(target in TARGETS, "Expected one supported registry build target")
     require(re.fullmatch(r"[0-9a-f]{40}", qlirgo_commit), "Supply the reviewed qlirgo Git commit")
     require(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (qlirgo_sha256, support_sha256)),
@@ -102,26 +103,33 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256):
     def run(*args):
         return subprocess.check_output([cargo, *args], env=environment, cwd=work)
 
-    run("info", "--registry", "crates-io", f"qlirgo@{SUPPORT_VERSION}")
-    archive, source = cached_qlirgo(cargo_home)
+    run("info", "--registry", "crates-io", f"qlirgo@{versions.qlirgo}")
+    archive, source = cached_qlirgo(cargo_home, versions)
     files = verify_registry_archive(archive, source, qlirgo_sha256, package="qlirgo crate")
     manifest = archive_inputs(source, qlirgo_commit)
     configuration = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    require("patch" not in configuration and "replace" not in configuration,
-            "Published qlirgo manifest must use unmodified registry dependencies")
-    require(locked_checksum(manifest, SUPPORT_NAME, SUPPORT_VERSION) == support_sha256,
+    package = configuration["package"]
+    require((package["name"], package["version"]) == ("qlirgo", versions.qlirgo),
+            "The registry package does not match the requested qlirgo release")
+    check_declaration(configuration, SUPPORT_NAME, versions.support)
+    require(locked_checksum(manifest, SUPPORT_NAME, versions.support, caller_version=versions.qlirgo) == support_sha256,
             "Support lock checksum differs from the approved registry archive")
     run("fetch", "--locked", "--target", target, "--manifest-path", manifest)
     metadata = json.loads(run("metadata", "--frozen", "--format-version=1", "--filter-platform", target,
                               "--manifest-path", manifest), object_pairs_hook=unique_object)
-    support = support_registry_receipt(metadata, manifest, cargo_home, support_sha256)
-    run("install", "qlirgo", "--registry", "crates-io", "--version", f"={SUPPORT_VERSION}",
+
+    def support_receipt():
+        return support_registry_receipt(metadata, manifest, cargo_home, support_sha256,
+                                        qlirgo_version=versions.qlirgo, support_version=versions.support)
+
+    support = support_receipt()
+    run("install", "qlirgo", "--registry", "crates-io", "--version", f"={versions.qlirgo}",
         "--locked", "--bins", "--target", target, "--root", prefix)
-    tools = installed_tools(prefix, target, compiler, environment)
+    tools = installed_tools(prefix, target, compiler, environment, versions)
     require(verify_registry_archive(archive, source, qlirgo_sha256, package="qlirgo crate") == files
-            and support_registry_receipt(metadata, manifest, cargo_home, support_sha256) == support,
+            and support_receipt() == support,
             "Registry build inputs changed during installation")
-    return dict(format="qlirgo.published-registry-build", version=1, qlirgo_version=SUPPORT_VERSION,
+    return dict(format="qlirgo.published-registry-build", version=1, qlirgo_version=versions.qlirgo,
                 registry=REGISTRY, target=target, rustc=compiler,
                 host=platform.platform(), qlirgo_commit=qlirgo_commit,
                 qlirgo_archive=dict(sha256=qlirgo_sha256, size=archive.stat().st_size),
@@ -130,6 +138,7 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--qlirgo-commit", required=True)
     parser.add_argument("--qlirgo-sha256", required=True)
@@ -140,15 +149,17 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="qlirgo-published-registry-") as directory:
             work = Path(directory).resolve()
-            report = verify(work, args.target, args.qlirgo_commit, args.qlirgo_sha256, args.support_sha256)
+            versions = RegistryVersions(args.qlirgo_version, args.support_version)
+            report = verify(work, args.target, args.qlirgo_commit, args.qlirgo_sha256, args.support_sha256, versions)
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 report["producer"] = dict(workflow_ref=os.environ["GITHUB_WORKFLOW_REF"],
                                           workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"],
                                           run_id=int(os.environ["GITHUB_RUN_ID"]),
                                           attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
             if args.retain_archive is not None:
-                archive, _ = cached_qlirgo(work / "cargo")
-                report["handoff"] = retain_handoff(args.retain_archive, report, archive.parent, work / "installed/bin")
+                archive, _ = cached_qlirgo(work / "cargo", versions)
+                report["handoff"] = retain_handoff(args.retain_archive, report, archive.parent,
+                                                    work / "installed/bin", versions)
     except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.exit(1, f"Published registry build verification failed: {error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))

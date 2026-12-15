@@ -79,6 +79,15 @@ reference verifies its explicit standard mode on the shared fixtures. The
 comparison runs both qlifmt and qlirgo fmt and checks exit status,
 diagnostics, diffs, snapshot identity and the resulting file bytes. Tool
 identities are validated against their respective executables before comparison.
+The 0.2.3 baseline and 0.2.5 reference both link Qleisli 0.3.0. The candidate
+must report its own pinned Qleisli release.
+
+Since [0.3.1](https://github.com/MGYamada/qlirgo/commit/a25a9c7ea071107bf4302d0e4477e6d15c3bc454),
+a grouped import keeps an inline block comment beside its neighbors in both
+styles. The `comments_crlf` fixture checks the exact old and new byte digests,
+diffs and source identities. It records both observations in
+`known_layout_changes` for each entry point and selected reference. All
+remaining fields must agree, and other layout differences fail the comparison.
 The editor probe replays edits using UTF-16 positions and compares the configured
 candidate across editor, file preview and check modes. The CI probe distinguishes
 formatting changes, syntax failures and configuration failures by diagnostic ID.

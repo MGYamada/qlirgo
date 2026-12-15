@@ -5,10 +5,12 @@ This is a developer observation, not a reproducible-build or sandbox attestation
 Only the prescribed native Linux/GCC and macOS/CLT environments are admitted.
 """
 
+import codecs
 import hashlib
 import os
 from pathlib import Path
 import platform
+import re
 import stat
 import subprocess
 import tempfile
@@ -219,7 +221,7 @@ class BuildGuard:
         with tempfile.TemporaryFile(dir=self.work.parent) as trace:
             destination = f"/proc/{os.getpid()}/fd/{trace.fileno()}"
             result = subprocess.run(["/usr/bin/strace", "-f", "-qq", "-yy", "-s", "8192",
-                                     "-e", "trace=open,openat,openat2,execve", "-o", destination,
+                                     "-e", "trace=open,openat,openat2,execve,execveat", "-o", destination,
                                      *map(str, command)], **kwargs)
             trace.seek(0)
             captured = trace.read()
@@ -233,12 +235,35 @@ class BuildGuard:
         return result
 
 
+# -yy annotates file descriptors independently from quoted pathname arguments.
+# Parse only the traced calls, after joining interleaved entry and return lines.
+_SYSCALL = r"openat2|openat|open|execveat|execve"
+_ENTRY = re.compile(rf"({_SYSCALL})\(")
+_RESUMED = re.compile(rf"<\.\.\. ({_SYSCALL}) resumed>\s*")
+_PID = re.compile(r"(?:\[pid\s+(\d+)\]|(\d+))\s+")
+_DIRFD = re.compile(r"(?:AT_FDCWD|-?\d+)(?:<([^<>]*)(?:<[^<>]*>)?>)?\s*,\s*")
+_PATH = re.compile(r'"((?:[^"\\]|\\.)*)"\s*,\s*')
+_FLAGS = re.compile(r"(?:\{flags=)?([A-Z0-9_|]+)(?=[,\s)}])")
+_OPENED = re.compile(r"\)\s*=\s*\d+<(/(?:[^<>\\]|\\.)*)(?:<(?:char|block) \d+:\d+>)?>$")
+_FAILED = re.compile(r'\)\s*=\s*-1\s+[A-Z0-9_]+(?:\s+\([^()"\n]*\))?$')
+
+
+def trace_path(text):
+    """Decode only unambiguous strace C escapes, including octal filename bytes."""
+    require(re.fullmatch(r'(?:[^\\]|\\(?:[abfnrtv"\\]|[0-7]{1,3}|x[0-9a-fA-F]{2}))*', text),
+            "Unsupported path escape in build trace")
+    try:
+        label = os.fsdecode(codecs.escape_decode(text.encode())[0])
+    except ValueError as error:
+        raise RuntimeError("Invalid path escape in build trace") from error
+    require("\0" not in label, "Invalid NUL in build trace path")
+    return label
+
+
 def audit_linux_access(trace, roots):
     """Reject unrecorded file opens and executable launches in the trace."""
-    import re
     violations = set()
     pending = {}
-    pending_opens = {}
 
     def check_executable(label):
         path = Path(label)
@@ -247,46 +272,66 @@ def audit_linux_access(trace, roots):
         elif not any(path.resolve().is_relative_to(root) for root in roots):
             violations.add("Unrecorded build executable: " + str(path))
 
-    for line in trace.splitlines():
-        pid = re.match(r"\s*(?:\[pid\s+(\d+)\]|(\d+))", line)
-        pid = next((value for value in pid.groups() if value), "main") if pid else "main"
-        if re.search(r"\bopen(?:at2?)?\(", line) and "<unfinished ...>" in line:
-            require(pid not in pending_opens, "Overlapping open trace entries")
-            pending_opens[pid] = line
+    for raw in trace.split("\n"):
+        line = raw.strip()
+        pid = _PID.match(line)
+        if pid:
+            line = line[pid.end():]
+        task = (pid[1] or pid[2]) if pid else "main"
+        resumed = _RESUMED.match(line)
+        if resumed:
+            call = resumed[1]
+            kind = "Open" if call.startswith("open") else "Executable"
+            require(task in pending and pending[task][0] == call, f"{kind} trace resumed without its entry")
+            args = pending.pop(task)[1] + line[resumed.end():]
+        else:
+            entry = _ENTRY.match(line)
+            if not entry:
+                continue
+            call = entry[1]
+            args = line[entry.end():]
+        if args.endswith("<unfinished ...>"):
+            require(task not in pending, "Overlapping build trace entries")
+            pending[task] = call, args.removesuffix("<unfinished ...>").rstrip()
             continue
-        if re.search(r"<\.\.\. open(?:at2?)? resumed>", line):
-            require(pid in pending_opens, "Open trace resumed without its entry")
-            line = pending_opens.pop(pid) + " " + line
-        # -yy annotates successful opened descriptors with resolved paths.
-        # Failed probes cannot supply compilation bytes.
-        opened = re.search(r"= \d+<(/[^>]*)>", line)
-        flags = re.search(r'"\s*,\s*(?:\{flags=)?([A-Z0-9_|]+)', line)
-        directory_only = flags and "O_DIRECTORY" in flags[1].split("|")
-        # Directory capabilities support path traversal but supply no file
-        # contents. Every later content open is independently traced.
-        if opened and not directory_only:
-            path = Path(opened[1].removesuffix(" (deleted)"))
-            if not (any(path.is_relative_to(root) for root in roots)
-                    or path.is_relative_to("/proc") or path.is_relative_to("/dev")):
+        # A failed probe supplied no bytes. Only the actual syscall suffix
+        # can establish failure, never text in a pathname or argv string.
+        if _FAILED.search(args):
+            continue
+
+        directory = None
+        if call in ("openat", "openat2", "execveat"):
+            descriptor = _DIRFD.match(args)
+            require(descriptor, f"Unrecognized {call} directory descriptor")
+            directory = descriptor[1]
+            args = args[descriptor.end():]
+        pathname = _PATH.match(args)
+        require(pathname, f"Missing or truncated {call} pathname in build trace")
+        tail = args[pathname.end():]
+        if call.startswith("open"):
+            flags = _FLAGS.match(tail)
+            opened = _OPENED.search(tail)
+            require(flags and opened, f"Missing flags or resolved {call} result in build trace")
+            if "O_DIRECTORY" in flags[1].split("|"):
+                continue
+            path = Path(trace_path(opened[1]).removesuffix(" (deleted)"))
+            if ".." in path.parts or not (any(path.is_relative_to(root) for root in roots)
+                                          or path.is_relative_to("/proc") or path.is_relative_to("/dev")):
                 violations.add("Unrecorded native/project read: " + str(path))
-        # Failed flavor probes (for example emcc) execute no bytes. Match
-        # unfinished/resumed syscalls by PID so successful launches stay audited.
-        executed = re.search(r'execve\("([^"]+)"', line)
-        if executed:
-            label = executed[1]
-            if "<unfinished ...>" in line:
-                require(pid not in pending, "Overlapping executable trace entries")
-                pending[pid] = label
-            elif not re.search(r"= -1 ", line):
-                check_executable(label)
-        elif "<... execve resumed>" in line:
-            require(pid in pending, "Executable trace resumed without its entry")
-            label = pending.pop(pid)
-            if not re.search(r"= -1 ", line):
-                check_executable(label)
-    # An incomplete trace cannot excuse an unrecorded launch attempt.
-    for label in pending.values():
-        check_executable(label)
+        else:
+            require(re.search(r"\)\s*=\s*0$", tail), f"Unrecognized {call} result in build trace")
+            label = trace_path(pathname[1])
+            if call == "execveat" and not Path(label).is_absolute():
+                require(directory, "Missing resolved execveat descriptor")
+                if not label:
+                    require(re.search(r",\s*(?:[A-Z0-9_]+\|)*AT_EMPTY_PATH(?:\|[A-Z0-9_]+)*\)\s*=", tail),
+                            "Expected AT_EMPTY_PATH for an empty execveat path")
+                label = str(Path(trace_path(directory)) / label)
+            check_executable(label)
+    for call, args in pending.values():
+        if call == "execve" and (path := _PATH.match(args)):
+            check_executable(trace_path(path[1]))
+        violations.add(f"Incomplete {call} observation in build trace")
     require(not violations, "\n".join(sorted(violations)))
 
 

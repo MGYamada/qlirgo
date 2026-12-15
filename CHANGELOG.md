@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Verify published GitHub assets, real installer upgrades and registry
+  builds against the same reviewed tag and checksums for 0.3.2 and later.
+
+- Parse Linux build trace arguments separately from resolved file
+  descriptors. Audit `execveat` launches and reject incomplete calls.
+
+- Align the manual, compatibility and extraction guides with the current
+  dependency pin, schemas, binary names and installation layout. Check
+  these references during release preparation.
+
+- Compare historical formatter releases using their linked Qleisli 0.3.0
+  identities and verify the intentional 0.3.1 grouped import layout change.
+
 - Bound Markdown and HTML pages during generation and managed validation.
   Stream rewritten links and omit oversized module previews on the index.
 
