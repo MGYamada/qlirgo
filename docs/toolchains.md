@@ -23,13 +23,19 @@ Mathlib-free. The Lean CI job exercises the pinned compiler and Mathlib
 import, while release qualification checks the actual paired kernel and
 proof workspaces.
 
-From 0.3.1 through 0.4.x, align the official Qleisli and qlirgo product
-versions by default and review exceptions. Compatibility requires evidence
-from the exact library, std, checker, and tools. qleisliup has its own version
-and release approval. The v0.4.x work exercises explicit version-topology
-resolution before independent pairing, with delivery due by v0.5.0. Follow
-the [release checklist](releasing.md#qlirgo-031-preparation) and
-[#81](https://github.com/MGYamada/qlirgo/issues/81).
+From 0.3.1 through 0.4.4 align the official Qleisli and qlirgo product
+versions by default and review exceptions. Keep the four qlirgo commands
+on the same release during that period. qleisliup retains its own version
+and approval. The [0.3.3 qualification](pair-trials.md) requires exact
+artifacts on each route. Equality of versions conveys no compatibility.
+
+[Issue #81](https://github.com/MGYamada/qlirgo/issues/81) schedules locked
+local checking with Qleisli #107 for 0.4.0. Exercise aligned, approved
+differing-version and incompatible pairs before the 0.4.5 independent
+release cutover. Require verified offline reuse, explicit atomic updates,
+algorithm-tagged Git SHA-256 identities and separately qualified tool
+inventories before enabling independent selection. The project resolver
+and independent distribution remain future work.
 
 ## Native checker on Intel macOS
 

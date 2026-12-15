@@ -7,6 +7,11 @@ authenticated records and selected installation. The ordinary Cargo install
 and explicitly bound builds use this same verification path. Production
 authentication and rollout remain under review.
 
+Use the separate [release trials](pair-trials.md) to exercise qualification
+before a stage record exists. The installed verifier rejects those inputs.
+It checks the acquired revocation list for the snapshot, compatibility
+declaration, std, assets and installed file digests as well as qualification IDs.
+
 The acquisition verifier supplies two independently authenticated SHA-256
 pins, one for the qualification snapshot and one for the required revocation
 record. It also supplies the reviewed route, upstream and companion targets,

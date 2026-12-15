@@ -591,6 +591,7 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
             }
         }
 
+        trials::exercise(&root, &manifest, &snapshot, route);
         fs::remove_file(qrate.join("src/main.qli")).unwrap();
         let empty = run_qualified(&check, &anchor, fixture.records(), layout(&root));
         assert_eq!(empty.exit_code, 0, "{:?}", empty.envelope.diagnostics);
@@ -715,3 +716,4 @@ fn rehearse_qualified_pair(route: Route, test_name: &str) {
 }
 
 mod installed_cli;
+mod trials;
