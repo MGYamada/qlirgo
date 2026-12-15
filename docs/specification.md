@@ -23,6 +23,13 @@ selection. Success adds
 operations (`build`, `lint`, `doc --test`) fail until qualified. The ordinary
 source and published 0.3.1 contracts remain unchanged.
 
+The Unix [`qualification-trial` command](qualification-trial-command.md)
+lets an independent release verifier collect test evidence from the actual
+qlirgo executable before provisioning. It requires an explicit control
+directory, an independently authenticated digest and JSON output. Its
+result has no release authority. Ordinary `doctor` and `check` reject
+test snapshots and never dispatch this operation.
+
 ## Historical published qargo 0.1.9 distribution contract
 
 The following distribution description records the old names and immutable

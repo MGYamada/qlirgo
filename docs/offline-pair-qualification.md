@@ -8,7 +8,9 @@ and explicitly bound builds use this same verification path. Production
 authentication and rollout remain under review.
 
 Use the separate [release trials](pair-trials.md) to exercise qualification
-before a stage record exists. The installed verifier rejects those inputs.
+before a stage record exists. Ordinary installed commands reject those inputs.
+Only the explicit [trial command](qualification-trial-command.md) accepts
+them in a verifier-controlled rehearsal before provisioning.
 It checks the acquired revocation list for the snapshot, compatibility
 declaration, std, assets and installed file digests as well as qualification IDs.
 

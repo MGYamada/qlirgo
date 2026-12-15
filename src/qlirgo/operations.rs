@@ -123,6 +123,10 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             tool_info("qlirgo", crate::VERSION)?,
         )),
         Request::Doctor => doctor::inspect(),
+        #[cfg(unix)]
+        Request::QualificationTrial { .. } => Err(super::qualification::failure(
+            "qualification-trial requires the qlirgo executable",
+        )),
         Request::SetVersion {
             manifest,
             version,

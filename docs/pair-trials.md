@@ -7,9 +7,11 @@ and issued records for each stage. The development API
 order with the exact linked product. A run with a 0.3.2 checker cannot
 qualify v0.3.3. Use the [0.3.3 declaration](offline-pair-qualification.md#compatibility-declarations-for-033)
 for the version-2 matrix wire and the exact upstream GMP inventory.
-The [installed CLI](offline-pair-qualification.md) continues to accept only
-its original schema-1 records. It refuses a test snapshot, even on the
+Ordinary [installed commands](offline-pair-qualification.md) accept only
+the original schema-1 records. They refuse a test snapshot, even on the
 candidate route. No qrate, flag or environment variable selects a trial.
+Use the [verifier command](qualification-trial-command.md) on the exact
+unprovisioned image to produce evidence for the offline review below.
 
 ## Inputs approved before acquisition
 
@@ -153,6 +155,26 @@ cargo test --frozen --lib qualification::
 cargo test --frozen --example review_pair_trial
 cargo test --frozen --lib doctor_and_nonempty_qrate_use_the_qualified_checker -- --ignored
 ```
+
+To exercise the actual CLI and offline reviewer together, set
+`QLEISLI_KERNEL` for the test harness and run the following in a source
+checkout on a supported host. Use a protected home directory. The harness
+clears the checker override before every trial.
+
+```sh
+cargo build --frozen --bins --example review_pair_trial
+python3 -B scripts/rehearse_qualification_trial.py --bin-dir=target/debug \
+    --target="$(rustc -vV | sed -n 's/^host: //p')" --route=candidate
+```
+
+Distribution CI uses `--route=prebuilt` on each native release target
+to include the pair stage. To test a separate tracked Cargo installation
+before provisioning, pass `--route=crates_io --registry-bin="$prefix/bin"`
+with `--bin-dir` still pointing to the source build and reviewer. The
+harness checks that ordinary commands still reject the unprovisioned
+installation after the trial. The script compares the reviewed replay
+receipt byte for byte. Archive, identity and issuer fixtures are synthetic.
+This test cannot establish offline isolation or approve distribution.
 
 Use a matching native checker for the harness. Distribution CI runs
 `doctor_and_nonempty_qrate_use_the_prebuilt_pair` on each native bundle

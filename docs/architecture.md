@@ -13,6 +13,14 @@ boundary: it validates correspondence between inputs, executables, responses,
 and effects. Publisher authentication belongs to distribution policy and
 qleisliup. A digest is neither authentication nor mathematical evidence.
 
+The [release verifier](qualification-trial-command.md) enters through a
+dedicated process request. It authenticates the control bytes against the
+supplied pin before using selectors, then uses the existing trial,
+installed-image and ordinary checker boundaries. The external verifier
+owns the pin, host isolation and issuance. Only independent review can
+advance a stage. Ordinary installed operations retain a separate input
+schema and acquisition path.
+
 ## Principles and consequences
 
 The [qrate boundary policy](../QRATEBOUNDARY.md) applies the Independent principle
