@@ -156,12 +156,13 @@ fn encode(value: &Value) -> Vec<u8> {
 }
 
 fn declaration(snapshot: &Value) -> Value {
-    let (read, write) = if snapshot["product_version"] == "0.3.2" {
+    let v033 = snapshot["product_version"] == "0.3.3";
+    let (read, write) = if snapshot["product_version"] == "0.3.2" || v033 {
         (json!(["word_u64", "wide_gmp"]), "wide_gmp")
     } else {
         (json!(["word_u64"]), "word_u64")
     };
-    json!({
+    let mut result = json!({
         "format": "qlirgo.pair-compatibility", "schema": 1,
         "qleisli_version": snapshot["product_version"], "qlirgo_version": snapshot["product_version"],
         "edition": snapshot["edition"], "qrate_schema": snapshot["qrate_schema"], "profile": snapshot["profile"],
@@ -169,7 +170,17 @@ fn declaration(snapshot: &Value) -> Value {
         "native": {"request": "QLR1", "response": "qleisli.native-result 4"},
         "rinfty": {"format": "rinfty-sparse-v1", "read": read, "write": write,
             "max_wire_bytes": 256 * 1024, "max_terms": 4096, "max_exponent": 1_000_000}
-    })
+    });
+    if v033 {
+        result["schema"] = json!(2);
+        result["runtime"] = json!({
+            "finite_matrix": {"format": "qleisli.finite-matrix", "domain": "rinfty-dyadic",
+                "read": [2], "write": 2, "max_dimension": 256},
+            "gmp": if snapshot.get("upstream_gmp").is_some() { "bundled" } else { "static" },
+            "tooling_requires_gmp": false,
+        });
+    }
+    result
 }
 
 struct FixtureRecords {
@@ -346,7 +357,7 @@ fn pinned_compatibility_must_match_the_pair_and_supported_protocols() {
     let (snapshot, revocations) = records(Route::CratesIo);
     let original = declaration(&snapshot);
     for (pointer, value, diagnostic) in [
-        ("/schema", json!(2), "unsupported pair compatibility"),
+        ("/schema", json!(99), "unsupported pair compatibility"),
         ("/qleisli_version", json!("0.3.0"), "qualified product pair"),
         ("/qlirgo_version", json!("0.3.0"), "qualified product pair"),
         ("/edition", json!("2030"), "qualified product pair"),
@@ -425,6 +436,100 @@ fn v032_requires_wide_writes_and_both_wide_and_legacy_reads() {
                 .contains("R∞ wire format")
         );
     }
+}
+
+fn verify_profile(snapshot: &Value, profile: &Value) -> Result<RinfProfile, Diagnostic> {
+    let fixture = FixtureRecords::with_declaration(snapshot, &json!({}), profile);
+    let parsed: Snapshot = serde_json::from_slice(&fixture.snapshot).unwrap();
+    compatibility::verify(&parsed, &fixture.compatibility)
+}
+
+#[test]
+fn v033_pins_the_matrix_cutover_independently_of_the_scalar_wire() {
+    let (mut snapshot, _) = records(Route::Candidate);
+    snapshot["product_version"] = json!("0.3.3");
+    let profile = declaration(&snapshot);
+    assert_eq!(
+        verify_profile(&snapshot, &profile).unwrap(),
+        RinfProfile::WideGmp
+    );
+    for (pointer, bad) in [
+        ("/schema", json!(1)),
+        ("/runtime", Value::Null),
+        ("/runtime/finite_matrix/format", json!("rinfty-sparse-v1")),
+        ("/runtime/finite_matrix/domain", json!("zeta8-dyadic-v1")),
+        ("/runtime/finite_matrix/read", json!([1, 2])),
+        ("/runtime/finite_matrix/read", json!([2, 2])),
+        ("/runtime/finite_matrix/write", json!(1)),
+        ("/runtime/finite_matrix/max_dimension", json!(257)),
+        ("/runtime/gmp", json!("bundled")),
+        ("/runtime/gmp", json!("system")),
+        ("/runtime/tooling_requires_gmp", json!(true)),
+        ("/rinfty/read", json!(["wide_gmp"])),
+        ("/rinfty/write", json!("word_u64")),
+    ] {
+        let mut changed = profile.clone();
+        *changed.pointer_mut(pointer).unwrap() = bad;
+        assert!(verify_profile(&snapshot, &changed).is_err(), "{pointer}");
+    }
+    let mut absent = profile;
+    absent.as_object_mut().unwrap().remove("runtime");
+    for schema in [1, 2] {
+        absent["schema"] = json!(schema);
+        assert!(verify_profile(&snapshot, &absent).is_err());
+    }
+}
+
+#[test]
+fn v033_bundled_gmp_must_match_the_upstream_platform() {
+    let (mut snapshot, _) = records(Route::CratesIo);
+    snapshot["product_version"] = json!("0.3.3");
+    for (target, name) in [
+        (LINUX_GNU, "libgmp.so.10"),
+        (MACOS_ARM, "libgmp.10.dylib"),
+        (MACOS_INTEL, "libgmp.10.dylib"),
+    ] {
+        snapshot["target"] = json!(target);
+        snapshot["upstream_gmp"] = json!({"name":name,"identity":id(b"gmp")});
+        let mut profile = declaration(&snapshot);
+        assert!(verify_profile(&snapshot, &profile).is_ok());
+        profile["runtime"]["gmp"] = json!("static");
+        assert!(verify_profile(&snapshot, &profile).is_err());
+        snapshot["upstream_gmp"]["name"] = json!(if target == LINUX_GNU {
+            "libgmp.10.dylib"
+        } else {
+            "libgmp.so.10"
+        });
+        assert!(verify_profile(&snapshot, &declaration(&snapshot)).is_err());
+    }
+}
+
+#[test]
+fn schema_one_is_closed_and_future_versions_cannot_inherit_a_profile() {
+    let (mut snapshot, _) = records(Route::Candidate);
+    snapshot["product_version"] = json!("0.3.3");
+    let runtime = declaration(&snapshot)["runtime"].clone();
+    for version in ["0.3.1", "0.3.2"] {
+        snapshot["product_version"] = json!(version);
+        let mut profile = declaration(&snapshot);
+        assert!(verify_profile(&snapshot, &profile).is_ok());
+        for field in [Value::Null, runtime.clone()] {
+            profile["runtime"] = field;
+            assert!(verify_profile(&snapshot, &profile).is_err());
+        }
+        profile["schema"] = json!(2);
+        assert!(verify_profile(&snapshot, &profile).is_err());
+    }
+    snapshot["product_version"] = json!("0.3.4");
+    let mut future = declaration(&snapshot);
+    future["schema"] = json!(2);
+    future["runtime"] = runtime;
+    assert!(
+        verify_profile(&snapshot, &future)
+            .unwrap_err()
+            .message
+            .contains("no reviewed")
+    );
 }
 
 fn layout(root: &Path) -> Installed<'_> {

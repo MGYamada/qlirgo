@@ -1,6 +1,6 @@
 # Offline qualification of an installed pair
 
-The v0.3.2 qualification code verifies an installed Qleisli and qlirgo pair
+The qualification code verifies an installed Qleisli and qlirgo pair
 against route-specific records. `qlirgo::qualification::run_qualified` lets the
 acquisition verifier run the regular `doctor` and `check` commands with its
 authenticated records and selected installation. The ordinary Cargo install
@@ -29,7 +29,7 @@ architecture. Offline verification compares the running qlirgo target with
 the companion target before checking installed files. The snapshot names the
 OS and ABI baseline, aligned product version, edition, qrate schema, linked profile,
 standard library content identity and reviewed compatibility record. The
-compatibility record covers the native protocol and R∞ wire range for the
+compatibility record covers the native protocol and scalar and matrix formats for the
 exact pair. The qualification snapshot also binds the upstream installer,
 companion payload and support crate by hash and length. It records the
 installed CLI, kernel and four companion executables, and the installed GMP
@@ -40,17 +40,49 @@ files and retained records.
 Keep the compatibility declaration with the two authenticated records. The
 snapshot's `compatibility_id` pins its exact bytes. Both acquisition and offline
 verification check this binding before accepting the package or invoking the
-checker. The declaration has format `qlirgo.pair-compatibility` and schema `1`.
+checker. The declaration has format `qlirgo.pair-compatibility`.
 It names `qleisli_version`, `qlirgo_version`, `edition`, `qrate_schema`, `profile`,
 `std_content_id` and `support_crate_sha256`, which must match the snapshot.
 `native.request` is `QLR1` and `native.response` is `qleisli.native-result 4`
 for ordinary verification. `rinfty.format` is `rinfty-sparse-v1`.
-For 0.3.2, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
+For 0.3.2 and 0.3.3, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
 `rinfty.write` is `wide_gmp`. The 0.3.1 rehearsal reads and writes `word_u64`.
-Both declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
+All three declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
 `max_exponent` of 1000000 in `rinfty`.
 Each declaration describes a reviewed profile. The separate wide fixture and
 package tests establish the behavior of the exact runtime on each host.
+
+### Compatibility declarations for 0.3.3
+
+The [finite matrix cutover](https://github.com/MGYamada/Qleisli/issues/458)
+requires declaration schema 2 and a `runtime` object. The independently
+versioned acquisition snapshot keeps its own schema. The historical 0.3.1
+and 0.3.2 declarations require schema 1 and omit `runtime`. Version matching
+also checks the linked product, so a 0.3.2 executable cannot qualify 0.3.3.
+
+```json
+{
+  "finite_matrix": {
+    "format": "qleisli.finite-matrix",
+    "domain": "rinfty-dyadic",
+    "read": [2],
+    "write": 2,
+    "max_dimension": 256
+  },
+  "gmp": "static",
+  "tooling_requires_gmp": false
+}
+```
+
+Matrix readers reject version 1, including a declaration offering both
+versions. The scalar wire has a separate range. Use `static` with no
+`upstream_gmp` inventory entry, or `bundled` with an exact library identity
+for `libgmp.so.10` on Linux or `libgmp.10.dylib` on either Mac architecture.
+The support crate must be GMP-free. The declaration binds these choices to
+the authenticated snapshot. Each host also needs the actual linkage audit,
+wide phase test and negative matrix fixtures on the final bytes. Repeat
+first use for the candidate, public download and each advertised companion
+route. A passing declaration check cannot issue a qualification.
 
 A candidate snapshot names its candidate qualification. The distinct
 `crates_io` and `prebuilt` snapshots each name their candidate, public and exact

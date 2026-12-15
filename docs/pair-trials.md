@@ -4,7 +4,9 @@
 [#176](https://github.com/MGYamada/qlirgo/issues/176) require separate tests
 and issued records for each stage. The development API
 [`qualification::trial`](../src/qlirgo/qualification/trial.rs) rehearses this
-order on the existing 0.3.2 checker profile. It cannot qualify v0.3.3.
+order with the exact linked product. A run with a 0.3.2 checker cannot
+qualify v0.3.3. Use the [0.3.3 declaration](offline-pair-qualification.md#compatibility-declarations-for-033)
+for the version-2 matrix wire and the exact upstream GMP inventory.
 The [installed CLI](offline-pair-qualification.md) continues to accept only
 its original schema-1 records. It refuses a test snapshot, even on the
 candidate route. No qrate, flag or environment variable selects a trial.
@@ -61,7 +63,13 @@ produced, including during replay. A registry result cannot cover a bundle.
    native decisions. Refuse an empty qrate even though normal checking skips
    it. Never download, rebuild or fall back during first use.
 3. Authenticate both receipts against the actual runs and their result bytes.
-   Supply these pins to `draft_record`. Review the resulting stage summary
+   For each pass, call `Evidence::review` on the retained receipt, doctor
+   and check bytes. Supply the independently authenticated receipt digest,
+   trial, acquisition with the observed verification time, and pair records.
+   The reviewer checks stage, environment, clock, revocations, installed
+   inventory, checker, source identity and positive native decisions. It
+   refuses a changed result even when the receipt itself is intact.
+   Supply the two reviewed pins to `draft_record`. Review the stage summary
    together with platform and acquisition evidence. The responsible issuer
    can now authenticate the exact summary. Its digest identifies the issued
    qualification for this exercise.
@@ -70,7 +78,9 @@ produced, including during replay. A registry result cannot cover a bundle.
    Keep the original test input and the same or a newer authenticated
    revocation list. Reject a time rollback, a revoked record or component,
    altered bytes, mixed lineage or a different qrate. Retain the successful
-   replay receipt as a separate output. It can only be used by a later stage.
+   replay receipt and both command results as separate outputs. Run
+   `Evidence::review` with the replay inputs before using the receipt in
+   a later stage.
    A failed replay blocks the applicable exposure or promotion.
 
 The operator attests distinct environment IDs, network isolation, approved
