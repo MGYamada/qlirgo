@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Parse Linux build trace arguments separately from resolved file
+  descriptors. Audit `execveat` launches and reject incomplete calls.
+
 - Align the manual, compatibility and extraction guides with the current
   dependency pin, schemas, binary names and installation layout. Check
   these references during release preparation.

@@ -110,6 +110,15 @@ jobs:
       - name: Check formatting
         if: matrix.toolchain == '1.99.1'
         run: cargo +${{ matrix.toolchain }} fmt --all --check
+      - name: Exercise the Linux build audit with real file and launch traces
+        if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
+        run: |
+          if ! test -x /usr/bin/strace; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+          test -x /usr/bin/strace
+          python3 -B scripts/test_qrate_project.py -v -k linux_strace
       - name: Test Cargo-free installation boundaries
         run: |
           python3 scripts/test_install.py

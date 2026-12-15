@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -50,6 +51,7 @@ class ProjectBoundaryTests(unittest.TestCase):
         result = SimpleNamespace(check_returncode=lambda: None)
 
         def trace_command(args, **kwargs):
+            self.assertIn("trace=open,openat,openat2,execve,execveat", args)
             destination = args[args.index("-o") + 1]
             self.assertTrue(destination.startswith(f"/proc/{os.getpid()}/fd/"))
             descriptor = int(destination.rsplit("/", 1)[1])
@@ -105,6 +107,74 @@ class ProjectBoundaryTests(unittest.TestCase):
         self.assertIn("Unrecorded build executable: /unrecorded/compiler", str(rejected.exception))
         with self.assertRaisesRegex(RuntimeError, "Relative build executable"):
             audit_linux_access('execve("compiler", [], []) = 0', [self.root])
+
+    def test_linux_open_result_and_flags_are_outside_the_quoted_path(self):
+        for name in (f"label = 1<{self.root}>/file", 'label", O_DIRECTORY', 'a\\b", O_DIRECTORY'):
+            quoted = json.dumps(name)
+            for arguments in (f'open({quoted}, O_RDONLY)',
+                              f'openat(AT_FDCWD</tmp>, {quoted}, O_RDONLY|O_CLOEXEC)',
+                              f'openat2(3</tmp>, {quoted}, {{flags=O_RDONLY, resolve=0}}, 24)'):
+                with self.subTest(arguments=arguments):
+                    with self.assertRaisesRegex(RuntimeError, "Unrecorded native/project read: /outside"):
+                        audit_linux_access(f'[pid 12] {arguments} = 4</outside>\n', [self.root])
+                    audit_linux_access(f'12 {arguments} = 4<{self.root}/file>\n', [self.root])
+        audit_linux_access('open("/dev/null", O_RDWR) = 3</dev/null<char 1:3>>', [self.root])
+        with self.assertRaisesRegex(RuntimeError, "resolved openat result"):
+            audit_linux_access('openat(AT_FDCWD, "x", O_RDONLY) = 3', [self.root])
+        with self.assertRaisesRegex(RuntimeError, "Incomplete open"):
+            audit_linux_access('open("file", O_RDONLY <unfinished ...>', [self.root])
+
+    def test_linux_execveat_checks_descriptors_and_rejects_unbound_launches(self):
+        trace = (
+            f'12 execveat(3<{self.root}/compiler>, "", [], [], AT_EMPTY_PATH <unfinished ...>\n'
+            f'13 execveat(4<{self.root}>, "compiler", [], [], 0) = 0\n'
+            '14 execveat(AT_FDCWD, "/absent/tool", [], [], 0) = -1 ENOENT (No such file)\n'
+            '12 <... execveat resumed>) = 0\n'
+        )
+        audit_linux_access(trace, [self.root])
+        for command in (
+            'execveat(3</unrecorded/compiler>, "", [], [], AT_EMPTY_PATH)',
+            'execveat(AT_FDCWD, "/unrecorded/compiler", [], [], 0)',
+            'execveat(4</unrecorded>, "compiler", [], [], 0)',
+            'execve("/unrecorded/compiler", ["= -1 ENOENT (No such file)"], [])',
+        ):
+            with self.subTest(command=command), self.assertRaisesRegex(RuntimeError, "Unrecorded build executable"):
+                audit_linux_access(command + " = 0", [self.root])
+        with self.assertRaisesRegex(RuntimeError, "Missing resolved execveat descriptor"):
+            audit_linux_access('execveat(3, "", [], [], AT_EMPTY_PATH) = 0', [self.root])
+
+    @unittest.skipUnless(sys.platform == "linux" and Path("/usr/bin/strace").is_file(),
+                         "requires Linux strace")
+    def test_linux_strace_file_arguments_and_descriptor_launch(self):
+        # Use only disposable input data and a known system no-op. The trace
+        # must identify the opened file, regardless of its link's spelling.
+        outside = self.root.parent / "fixture-data"
+        outside.write_bytes(b"guard fixture\n")
+        trace = self.root.parent / "trace"
+        command = ["/usr/bin/strace", "-f", "-qq", "-yy", "-s", "8192", "-o", str(trace)]
+        for name in (f"label = 1<{self.root}>/file", 'name", O_DIRECTORY'):
+            link = self.root / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(outside)
+            result = subprocess.check_output([*command, "-e", "trace=open,openat,openat2", "/usr/bin/cat", link],
+                                             env={"LC_ALL": "C"})
+            self.assertEqual(result, outside.read_bytes())
+            lines = [line for line in trace.read_text().splitlines() if f"<{outside}>" in line]
+            self.assertEqual(len(lines), 1, lines)
+            with self.assertRaisesRegex(RuntimeError, "Unrecorded native/project read"):
+                audit_linux_access(lines[0], [self.root])
+            audit_linux_access(lines[0], [outside])
+
+        binary = Path("/usr/bin/true").resolve()
+        subprocess.run([*command, "-e", "trace=execve,execveat", sys.executable, "-I", "-c",
+                        "import os, sys; os.execve(os.open(sys.argv[1], os.O_RDONLY), ['true'], {})",
+                        binary], check=True)
+        launches = trace.read_text()
+        self.assertIn("execveat(", launches)
+        interpreter = Path(sys.executable).resolve()
+        with self.assertRaisesRegex(RuntimeError, "Unrecorded build executable"):
+            audit_linux_access(launches, [interpreter])
+        audit_linux_access(launches, [interpreter, binary])
 
     def test_linux_resource_capture_includes_the_process_cgroup_and_ancestors(self):
         cgroup = self.root / "proc-cgroup"

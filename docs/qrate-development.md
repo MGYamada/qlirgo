@@ -104,9 +104,13 @@ control. Formatter and documentation comparisons select an absent checker and re
 On macOS the Cargo commands run in a dedicated Seatbelt sandbox that permits
 reads from captured inputs and writes only to fresh build/test state. On Linux,
 `strace` is required to audit successful file-content opens and executable launches against
-the admitted paths. Directory-only descriptors permit path traversal; subsequent
-file-content opens remain audited. Failed executable probes supply no executable
-bytes, and interleaved syscall entries/returns are matched by process identity.
+the admitted paths. For `open`, `openat` and `openat2`, the audit reads flags
+after the complete quoted path and checks the resolved return descriptor.
+Directory-only descriptors permit traversal. Every subsequent file-content
+open is checked separately. Both `execve` and `execveat` are traced,
+including descriptor-based launches. Failed probes supply no bytes. The
+audit joins split observations by process and syscall and rejects incomplete
+calls or successful calls without a usable path.
 Observed unrecorded file-content opens and launches in the guarded Linux Cargo
 stages fail verification. Metadata and existence queries, symlink-target
 lookups, and directory enumeration are outside that audit. The guard covers
