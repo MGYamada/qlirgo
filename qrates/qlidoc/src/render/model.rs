@@ -1,7 +1,7 @@
 //! A shared, syntax-derived inventory for both documentation formats.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use qleisli::frontend::ast::{Decl, FnBody, TypeDeclKind};
@@ -17,7 +17,7 @@ use super::super::output_error;
 
 pub(super) struct Document<'a> {
     pub modules: Vec<Module<'a>>,
-    declarations: BTreeMap<String, Option<(usize, usize)>>,
+    declarations: HashMap<String, Option<(usize, usize)>>,
 }
 
 pub(super) struct Module<'a> {
@@ -67,7 +67,7 @@ impl Item<'_> {
 impl<'a> Document<'a> {
     pub fn parse(files: &'a Files, include_private: bool) -> Result<Self, Diagnostic> {
         let mut modules = Vec::new();
-        let mut declarations = BTreeMap::new();
+        let mut declarations = HashMap::new();
         for (label, bytes) in files {
             let mut module = Module::parse(label, bytes, include_private)?;
             let mut anchor_counts = BTreeMap::<String, usize>::new();
@@ -84,24 +84,47 @@ impl<'a> Document<'a> {
             }
             modules.push(module);
         }
+        // Compress each reexport chain once. A temporarily empty slot
+        // breaks cycles, just like a missing or ambiguous declaration.
+        // Every alias is traversed at most once, even for unresolved chains.
+        for module in &modules {
+            for item in &module.items {
+                if !matches!(item.declaration, Declaration::Reexport(_)) {
+                    continue;
+                }
+                let root = format!("{}::{}", module.name, item.name);
+                let mut name = root.as_str();
+                let mut chain = Vec::new();
+                let target = loop {
+                    let Some(slot) = declarations.get_mut(name) else {
+                        break None;
+                    };
+                    let Some((owner, index)) = *slot else {
+                        break None;
+                    };
+                    let Declaration::Reexport(next) = &modules[owner].items[index].declaration
+                    else {
+                        break *slot;
+                    };
+                    *slot = None;
+                    chain.push(name);
+                    name = next;
+                };
+                for alias in chain {
+                    *declarations.get_mut(alias).expect("visited alias") = target;
+                }
+            }
+        }
         Ok(Self {
             modules,
             declarations,
         })
     }
 
-    pub fn resolve<'d>(&'d self, mut name: &'d str) -> Option<(&'d Module<'a>, &'d Item<'a>)> {
-        let mut seen = BTreeSet::new();
-        while seen.insert(name) {
-            let (module, item) = self.declarations.get(name).copied().flatten()?;
-            let module = &self.modules[module];
-            let item = &module.items[item];
-            match &item.declaration {
-                Declaration::Reexport(target) => name = target,
-                _ => return Some((module, item)),
-            }
-        }
-        None
+    pub fn resolve(&self, name: &str) -> Option<(&Module<'a>, &Item<'a>)> {
+        let (module, item) = self.declarations.get(name).copied().flatten()?;
+        let module = &self.modules[module];
+        Some((module, &module.items[item]))
     }
 }
 
@@ -281,4 +304,41 @@ fn signature<'a>(source: &'a str, declaration: &Decl, tokens: &[Token]) -> &'a s
         }
     };
     &source[declaration.span.start..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_reexport_chains_are_flattened_including_cycles_and_unknown_targets() {
+        let mut files = Files::new();
+        for i in 0..3200 {
+            files.insert(
+                format!("m{i:04}.qli"),
+                format!(
+                    "pub use m{:04}::{{item, looped, unknown, duplicate}};",
+                    i + 1
+                )
+                .into_bytes(),
+            );
+        }
+        files.insert(
+            "m3200.qli".into(),
+            b"pub classical fn item() -> Bit { 0 } pub use m0000::looped;
+              pub use absent::unknown; pub use a::duplicate; pub use b::duplicate;"
+                .to_vec(),
+        );
+        let document = Document::parse(&files, false).unwrap();
+        let target = document.declarations["m3200::item"];
+        assert!(target.is_some());
+        for i in 0..3200 {
+            let name = format!("m{i:04}::item");
+            assert_eq!(document.declarations[&name], target);
+            assert_eq!(document.resolve(&name).unwrap().0.name, "m3200");
+            for key in ["looped", "unknown", "duplicate"] {
+                assert!(document.declarations[&format!("m{i:04}::{key}")].is_none());
+            }
+        }
+    }
 }

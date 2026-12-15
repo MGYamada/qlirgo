@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resolve reexport chains once for documentation pages and search, including
+  cycles and unresolved targets.
+
 - Check block-quoted documentation examples and escape terminal control
   characters in human diagnostics, including annotation warnings.
 

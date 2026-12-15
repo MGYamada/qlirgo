@@ -965,7 +965,9 @@ declaration signatures, reexports, and attached doc comments.
 `--document-private-items` includes nonpublic declarations. Handwritten Markdown
 has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
-format leaves example execution and Qleisli verification unrun.
+format leaves example execution and Qleisli verification unrun. Reexport
+chains are resolved once per qualified name for search and cross-links.
+Missing, ambiguous and cyclic targets remain unresolved.
 
 ### Prepare documentation for GitHub Pages
 
