@@ -13,6 +13,14 @@ from distribution import verify_published_assets
 from release_version import is_prerelease, release_order
 
 
+# Only these pre-registry releases need their own historical verification code.
+HISTORICAL_COMMITS = {
+    "0.3.0-alpha": "39c150e3bd088a988f2074f39b9f9a03c0be4b3d",
+    "0.3.0-beta": "f4a82e76ea59433bf63e2d6d701515114e410de5",
+    "0.3.0": "9cd03f101bd00eb159b81f325d6bdf198c57f85e",
+    "0.3.1": "6a66ec45a68c20a87d29519c982871e09457dd51",
+}
+
 # Recorded at publication. SHA256SUMS covers the three archives and install.sh.
 REVIEWED_032 = {
     "qlirgo_commit": "1c9d0e07290b3e7f1694e2d09518eae8199f451c",
@@ -20,6 +28,25 @@ REVIEWED_032 = {
     "support_sha256": "7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93",
     "checksums_sha256": "80aa2bbd9840a41ef4c628ec6d62c379770421fc5d00b25715c5c733152aeb12",
 }
+
+
+def release_commit(repository, version):
+    """Read the tagged manifest without checking out or importing tagged code."""
+    release_order(version)
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", f"refs/tags/v{version}^{{commit}}"],
+        cwd=repository, text=True,
+    ).strip()
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=repository).returncode:
+        raise ValueError("The release tag is outside the verifier's history")
+    expected = REVIEWED_032["qlirgo_commit"] if version == "0.3.2" else HISTORICAL_COMMITS.get(version)
+    if expected and commit != expected:
+        raise ValueError("The release tag differs from the recorded publication")
+    manifest = subprocess.check_output(["git", "show", f"{commit}:Cargo.toml"], cwd=repository, text=True)
+    package = tomllib.loads(manifest)["package"]
+    if package["name"] != "qlirgo" or package["version"] != version:
+        raise ValueError("Tagged Cargo.toml differs from the requested qlirgo version")
+    return commit
 
 
 def bind_tag(version, previous, commit, supplied):
@@ -30,6 +57,8 @@ def bind_tag(version, previous, commit, supplied):
         raise ValueError("The previous release must be older than the target release.")
     outputs = dict(registry="true" if registry else "false", previous=previous, commit=commit)
     if not registry:
+        if HISTORICAL_COMMITS.get(version) != commit:
+            raise ValueError("Historical verification requires a recorded release commit")
         if any(supplied.values()):
             raise ValueError("Registry review inputs require qlirgo 0.3.2 or later")
         return outputs
@@ -90,12 +119,12 @@ def main():
     assets.add_argument("--checksums-sha256", required=True)
     args = parser.parse_args()
     if args.command == "tag":
-        package = tomllib.loads((args.source / "Cargo.toml").read_text(encoding="utf-8"))["package"]
-        if package["name"] != "qlirgo" or package["version"] != args.version:
-            parser.error("Tagged Cargo.toml differs from the requested qlirgo version")
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.source, text=True).strip()
+        commit = release_commit(args.source, args.version)
         reviewed = {key: getattr(args, key) for key in REVIEWED_032}
-        for key, value in bind_tag(args.version, args.previous, commit, reviewed).items():
+        outputs = bind_tag(args.version, args.previous, commit, reviewed)
+        if outputs["previous"]:
+            outputs["previous_commit"] = release_commit(args.source, outputs["previous"])
+        for key, value in outputs.items():
             print(f"{key}={value}")
     else:
         verify_downloads(args.version, json.loads(args.metadata.read_bytes()), args.directory, args.checksums_sha256)

@@ -330,13 +330,20 @@ the two approved crates.io archive digests (`qlirgo_sha256` and
 all four values from the same pre-publication review. Set `previous_version`
 for each required upgrade.
 
-The workflow checks out the exact tag and matches its commit and package
-version to the review. Both native matrices use that commit. On each
+Run from the reviewed workflow revision for the release pair, with the
+release and upgrade source tags in its Git history. The workflow reads
+the tagged manifest without switching the verifier checkout, checks the
+commit and package version, and exports the source into a separate
+directory. Both native matrices use that same commit. The actions and the
+registry verification scripts come from the workflow revision. Only the
+historical 0.3.0 and 0.3.1 protocols use verification scripts from the
+fixed release commits in `scripts/verify_publication.py`. On each
 distribution host the workflow downloads all five public assets and
 checks their sizes and digests against GitHub, compares the approved
 checksum file with the reconstructed inventory, and compares `install.sh`
-with the tagged source. It selects the tagged release checker for 0.3.2
-and later. It checks the real versioned installer, the default installer
+with the tagged source, including the previous installer for upgrades.
+It selects the reviewed release checker for 0.3.2 and later.
+It checks the real versioned installer, the default installer
 while the release is Latest, and the requested upgrade against the native
 archive. A prerelease must stay off Latest. Retain the metadata, checksums
 and native checker manifest from each job.

@@ -4,14 +4,50 @@ import contextlib
 import hashlib
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
 from distribution import TARGETS, bundle_name
-from verify_publication import REVIEWED_032, bind_tag, verify_downloads
+from verify_publication import HISTORICAL_COMMITS, REVIEWED_032, bind_tag, release_commit, verify_downloads
 
 
 class PublicationTests(unittest.TestCase):
+    def test_only_a_matching_tag_in_verifier_history_is_accepted(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args,
+                ], cwd=root, text=True).strip()
+
+            git("init", "-q", "-b", "reviewed")
+            manifest = root / "Cargo.toml"
+            manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.3"\n')
+            git("add", "Cargo.toml")
+            git("commit", "-qm", "released")
+            first = git("rev-parse", "HEAD")
+            git("tag", "-a", "v0.3.3", "-m", "release")
+            git("tag", "v0.3.5")
+            git("tag", "v0.3.1")
+            git("checkout", "-qb", "other")
+            manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.4"\n')
+            git("commit", "-qam", "other")
+            git("tag", "v0.3.4")
+            git("checkout", "-q", "reviewed")
+            manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.6"\n')
+            git("commit", "-qam", "verifier")
+            head = git("rev-parse", "HEAD")
+            self.assertEqual(release_commit(root, "0.3.3"), first)
+            for version, reason in (("0.3.1", "recorded publication"), ("0.3.4", "history"),
+                                    ("0.3.5", "Tagged Cargo.toml"), ("0.3.3^", "canonical")):
+                with self.subTest(version=version), self.assertRaisesRegex(ValueError, reason):
+                    release_commit(root, version)
+            self.assertEqual(git("rev-parse", "HEAD"), head)
+            self.assertEqual(git("status", "--porcelain"), "")
+
     def test_release_and_upgrade_share_the_reviewed_tag(self):
         commit = REVIEWED_032["qlirgo_commit"]
         outputs = bind_tag("0.3.2", "", commit, {})
@@ -40,7 +76,10 @@ class PublicationTests(unittest.TestCase):
                     bind_tag(version, "", commit, {**supplied, key: ""})
             with self.assertRaisesRegex(ValueError, "release tag"):
                 bind_tag(version, "", "b" * 40, supplied)
-        self.assertEqual(bind_tag("0.3.1", "0.3.0", commit, {})["registry"], "false")
+        for version, recorded in HISTORICAL_COMMITS.items():
+            self.assertEqual(bind_tag(version, "", recorded, {})["registry"], "false")
+            with self.assertRaisesRegex(ValueError, "recorded release commit"):
+                bind_tag(version, "", commit, {})
 
     def test_all_five_downloads_match_metadata_and_reviewed_inventory(self):
         version = "0.3.2"
