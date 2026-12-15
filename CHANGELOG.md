@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pin rustix 1.1.6, libc 0.2.191 and qleisli-tooling 0.3.3 across the
+  bundle and all three engines. Remove the temporary rustix advisory
+  exception, and exercise aligned installer upgrades and rollback.
+
 - Bind 0.3.3 pair declarations to the version-2 sparse finite matrix wire,
   the wide scalar profile, upstream GMP linkage and GMP-free support crate.
   Preserve the 0.3.1 and 0.3.2 declaration profiles.

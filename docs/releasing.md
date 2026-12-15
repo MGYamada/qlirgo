@@ -2,6 +2,27 @@
 
 ## Preparing the v0.3.3 official pair
 
+### Reproduce the source rehearsal
+
+The dedicated `ci/v033-source-qualified` branch is a non-publishable
+input for Qleisli's pre-publication check. Its source jobs verify the
+reviewed upstream commit and tree, the staged archive and four original
+locks before using a temporary Cargo patch. The audit uses those same
+inputs. The support package is built with Cargo 1.99.1 and consumed with
+both supported toolchains. The checker comes from the same upstream
+commit. See [the preparation script](../.github/actions/source-pair/prepare.py)
+for the exact identifiers. The ordinary Qleisli build independently
+stages its own support package and links this companion from a clean copy.
+
+Keep this branch out of `main`. The registry release starts from the
+reviewed development branch. It requires the actual published support
+checksum and the approved native checker profile. Run the ordinary
+registry and distribution workflows with all four registry locks. The
+staged source digest and the results of tests with fixture authorities
+cannot authorize a registry release.
+
+### Qualify the published routes
+
 Follow [the stage procedure](pair-trials.md) and
 [Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858).
 Keep v0.3.2 records and all published assets intact. Repeat on the final

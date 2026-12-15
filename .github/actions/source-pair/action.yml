@@ -1,0 +1,28 @@
+name: Prepare the exact 0.3.3 source pair
+description: Verify the normalized source archive and all four independent Cargo resolutions
+inputs:
+  toolchain:
+    description: Rust toolchain for resolving the companion
+    default: '1.99.1'
+  audit:
+    description: Put the ephemeral patch in the container workspace
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: MGYamada/Qleisli
+        ref: 8bb367def720ff1365769667aea0fd0382720be2
+        path: .upstream-033
+        persist-credentials: false
+    - name: Verify the staged source archive and the four locks
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        AUDIT: ${{ inputs.audit }}
+      run: |
+        rustup toolchain install 1.99.1 --profile minimal
+        args=()
+        if [[ "$AUDIT" == true ]]; then args+=(--audit); fi
+        python3 -B "$GITHUB_ACTION_PATH/prepare.py" --toolchain "$TOOLCHAIN" "${args[@]}"
