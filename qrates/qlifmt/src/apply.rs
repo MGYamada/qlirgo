@@ -296,27 +296,60 @@ fn apply_inner(
         )
     };
 
-    fn current(directory: &File, name: &str, label: &str) -> Result<Vec<u8>, Diagnostic> {
+    fn current(
+        directory: &File,
+        name: &str,
+        label: &str,
+        replacing: bool,
+        expected: &[u8],
+        staged_from: Option<&std::fs::Metadata>,
+    ) -> Result<(), Diagnostic> {
+        use crate::support::executable::same_file_state;
+        use std::os::unix::fs::MetadataExt;
+
+        // Opening an update target without truncation also checks ACL access.
+        let access = if replacing {
+            OFlags::RDWR
+        } else {
+            OFlags::RDONLY
+        };
         let fd = openat(
             directory,
             name,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            access | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
             Mode::empty(),
         )
         .map_err(|error| io_error(label, error))?;
         let file = File::from(fd);
-        if !file
-            .metadata()
-            .map_err(|error| io_error(label, error))?
-            .is_file()
-        {
+        let stat = file.metadata().map_err(|error| io_error(label, error))?;
+        if !stat.is_file() {
             return Err(io_error(label, "Source must be an ordinary file."));
         }
+        if replacing
+            && (stat.nlink() != 1
+                || stat.uid() != rustix::process::geteuid().as_raw()
+                || stat.mode() & 0o200 == 0)
+        {
+            return Err(io_error(
+                label,
+                "Replacing a source requires a single hard link, effective-user ownership and owner write permission.",
+            ));
+        }
         let mut bytes = Vec::new();
-        file.take(crate::support::snapshot::FILE_BYTES + 1)
+        (&file)
+            .take(crate::support::snapshot::FILE_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| io_error(label, error))?;
-        Ok(bytes)
+        let after = file.metadata().map_err(|error| io_error(label, error))?;
+        if bytes != expected
+            || !same_file_state(&stat, &after)
+            || staged_from.is_some_and(|captured| !same_file_state(captured, &after))
+            || !crate::support::snapshot::still_named(directory, name.as_ref(), &file)
+                .map_err(|error| io_error(label, error))?
+        {
+            return Err(changed(label));
+        }
+        Ok(())
     }
 
     // Explicit file lists and standalone roots can span an output tree.
@@ -324,14 +357,14 @@ fn apply_inner(
     // All selected source paths are checked, including files with no changes.
     for (label, expected) in original {
         let (directory, name) = open_parent(label).map_err(|error| failure(error, &[]))?;
-        if current(&directory, &name, label).map_err(|error| failure(error, &[]))? != *expected {
-            return Err(failure(changed(label), &[]));
-        }
-        if original[label] != formatted[label] {
+        let replacing = original[label] != formatted[label];
+        current(&directory, &name, label, replacing, expected, None)
+            .map_err(|error| failure(error, &[]))?;
+        if replacing {
             crate::support::snapshot::require_editable_path(&editable_root.join(label))
                 .map_err(|error| failure(error, &[]))?;
         }
-        if backup && original[label] != formatted[label] {
+        if backup && replacing {
             let backup_name = format!("{name}.bk");
             match statat(&directory, backup_name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
                 Err(rustix::io::Errno::NOENT) => {}
@@ -368,7 +401,8 @@ fn apply_inner(
                 &updated,
             ));
         }
-        let permissions = metadata.permissions();
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = std::fs::Permissions::from_mode(metadata.permissions().mode() & 0o777);
         let stage = StageDirectory::create(directory)
             .map_err(|error| failure(io_error(&label, error), &updated))?;
         let temporary = "candidate.tmp".to_owned();
@@ -395,29 +429,37 @@ fn apply_inner(
             .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
 
         before_replace(&candidate.label, updated.len());
-        root.verify().map_err(|error| failure(error, &updated))?;
-        let (fresh_parent, _) =
-            open_parent(&candidate.label).map_err(|error| failure(error, &updated))?;
-        let old_parent = fstat(&candidate.stage.parent)
-            .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
-        let new_parent = fstat(&fresh_parent)
-            .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
-        if old_parent.st_dev != new_parent.st_dev || old_parent.st_ino != new_parent.st_ino {
-            return Err(failure(changed(&candidate.label), &updated));
-        }
-        if current(&candidate.stage.parent, &candidate.name, &candidate.label)
-            .map_err(|error| failure(error, &updated))?
-            != original[&candidate.label]
-        {
-            return Err(failure(changed(&candidate.label), &updated));
-        }
+        let revalidate = || -> Result<(), ApplyFailure> {
+            root.verify().map_err(|error| failure(error, &updated))?;
+            let (fresh_parent, _) =
+                open_parent(&candidate.label).map_err(|error| failure(error, &updated))?;
+            let old_parent = fstat(&candidate.stage.parent)
+                .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
+            let new_parent = fstat(&fresh_parent)
+                .map_err(|error| failure(io_error(&candidate.label, error), &updated))?;
+            if old_parent.st_dev != new_parent.st_dev || old_parent.st_ino != new_parent.st_ino {
+                return Err(failure(changed(&candidate.label), &updated));
+            }
+            current(
+                &candidate.stage.parent,
+                &candidate.name,
+                &candidate.label,
+                true,
+                &original[&candidate.label],
+                Some(&metadata),
+            )
+            .map_err(|error| failure(error, &updated))
+        };
         if let Some(verify) = verify.take() {
             verify().map_err(|error| failure(error, &updated))?;
         }
         if backup {
+            revalidate()?;
             backup_original(&candidate, &original[&candidate.label], permissions)
                 .map_err(|error| failure(error, &updated))?;
         }
+        // Reopen and compare after both the executable hash and backup fsync.
+        revalidate()?;
         candidate
             .install()
             .map_err(|error| failure(error, &updated))?;
@@ -479,6 +521,37 @@ fn backup_original(
 mod tests {
     use super::super::format_files;
     use super::*;
+
+    #[test]
+    fn saves_during_executable_verification_survive_with_or_without_backup() {
+        use std::fs;
+        for backup in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let source = home.path().join("edited.qli");
+            fs::write(&source, "fn f(b:Bit)->Bit{b}").unwrap();
+            let root = InputDirectory::open(home.path()).unwrap();
+            let original = root.collect(Some("qli")).unwrap();
+            let formatted = format_files(&original).unwrap();
+            let edit = "fn saved(b:Bit)->Bit{b}";
+            let failed = apply_inner(
+                &root,
+                &original,
+                &formatted,
+                None,
+                backup,
+                |_, _| {},
+                || {
+                    fs::write(&source, edit).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+            assert_eq!(failed.diagnostic.id, "source_changed");
+            assert!(failed.updated_files.is_empty());
+            assert_eq!(fs::read_to_string(source).unwrap(), edit);
+            assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1);
+        }
+    }
 
     #[test]
     fn explicit_file_updates_reject_replaced_directory_ancestry() {

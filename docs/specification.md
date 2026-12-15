@@ -765,7 +765,8 @@ A nested block uses one indentation level for its body, including inside a
 tuple or call. Trailing comments stay with their preceding code. After a
 block-opening brace or a semicolon, the next statement starts on a new line
 even when a block comment follows the delimiter. Other inline block comments
-between tokens stay on the same line.
+between tokens stay on the same line when they fit. A token wrapped just
+after an inline block comment uses the normal line-start indentation.
 
 Standalone `qlifmt` accepts one directory, one or more regular `.qli`
 files, or one input `-` for stdin. Explicit file lists accept up to 4096
@@ -773,7 +774,8 @@ distinct files, with labels relative to their common parent. Multiple paths
 to the same file are rejected. Each source
 and candidate has a 1 MiB limit. The combined limit is 16 MiB. Exceeding
 the input limit produces `limit` and exceeding the candidate limit
-produces `format_candidate_limit`. The formatter parses every file and
+produces `format_candidate_limit`. Layout enforces the limits before each
+append, including the intermediate layout for line selections. The formatter parses every file and
 validates all candidates before performing writes. Syntax-valid code can
 be formatted independently of type or ownership checking.
 
@@ -783,6 +785,14 @@ be formatted independently of type or ownership checking.
   A preexisting backup for any changed file aborts before the first write.
   If source replacement fails after a backup was created, the backup may
   remain and the file is omitted from `updated_files`.
+  Replacement requires a single hard link and a writable regular file
+  owned by the effective user with owner write permission. The formatter
+  checks all changed files before writing and revalidates the source bytes,
+  file state and ancestry after executable verification and backup sync,
+  immediately before replacing each file. A concurrent write in the final
+  check-to-rename interval remains possible. Atomic replacement preserves
+  read, write and execute bits, uses normal group and ACL inheritance, and
+  discards file-specific ACLs and extended attributes.
 - `--emit=stdout` prints the validated bytes for one file or buffer. Stdin
   uses raw stdout by default. The synthetic label `stdin.qli` names the
   buffer in diagnostics and identities. Stdin performs no source discovery.
@@ -814,7 +824,9 @@ Use `--config=PATH` to select an explicit UTF-8 TOML file up to 64 KiB.
 Without it, `qlifmt` looks for `qlifmt.toml` or `.qlifmt.toml` in the
 selected directory, a single file's parent, or the common parent of
 explicit inputs. `qlirgo fmt` discovers settings at its selected source
-root. Discovery stops at that directory. Two configuration files there
+root. Discovery stops at that directory. Managed discovery uses the captured
+qrate files and their absences. An explicit config inside a declared root
+also uses the captured bytes. External config files are captured separately. Two configuration files there
 are an error. Stdin uses an explicit file if requested.
 
 The built-in defaults are applied first, followed by the captured TOML file

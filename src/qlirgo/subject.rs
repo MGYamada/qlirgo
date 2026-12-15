@@ -55,6 +55,34 @@ impl CapturedSubject {
         }
     }
 
+    pub(super) fn format_configuration(
+        &self,
+        path: Option<&std::path::Path>,
+        overrides: &[String],
+        style: Option<crate::qlifmt_engine::FormatStyle>,
+    ) -> Result<crate::qlifmt_engine::FormatConfiguration, Diagnostic> {
+        use crate::qlifmt_engine::FormatConfiguration;
+        match (self, path) {
+            (Self::Qrate(qrate), None) => FormatConfiguration::from_snapshot(
+                qrate.files(),
+                &qrate.manifest().source.root,
+                overrides,
+                style,
+            ),
+            (Self::Qrate(qrate), Some(path)) => {
+                match qrate.declared_input(path).map_err(|failure| {
+                    Diagnostic::error("invalid_format_config", "qlifmt", failure.message)
+                })? {
+                    Some(bytes) => FormatConfiguration::from_bytes(bytes, overrides, style),
+                    None => FormatConfiguration::capture(Some(path), None, overrides, style),
+                }
+            }
+            (Self::Standalone { .. }, _) => {
+                FormatConfiguration::capture(path, Some(self.original_root()), overrides, style)
+            }
+        }
+    }
+
     pub(super) fn lint_configuration(&self) -> Result<Files, Diagnostic> {
         match self {
             Self::Qrate(qrate) => Ok(qrate.source_configuration()),
@@ -166,6 +194,81 @@ impl CheckedQrate<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatter_discovery_keeps_captured_bytes_and_absences() {
+        use std::fs;
+        for name in ["qlifmt.toml", ".qlifmt.toml"] {
+            let home = tempfile::tempdir().unwrap();
+            let root = home.path();
+            for dir in ["src", "tests", "docs"] {
+                fs::create_dir(root.join(dir)).unwrap();
+            }
+            let manifest = root.join("Qlirgo.toml");
+            fs::write(&manifest, super::super::project::manifest_bytes("example")).unwrap();
+            let input = SourceSelection::Qrate {
+                manifest: Some(manifest),
+            };
+            let absent = CapturedSubject::capture(&input).unwrap();
+            let path = root.join("src").join(name);
+            fs::write(&path, b"max_width = 100\n").unwrap();
+            let first = CapturedSubject::capture(&input).unwrap();
+            let initial = first.format_configuration(None, &[], None).unwrap();
+            fs::write(&path, b"max_width = 99\n").unwrap();
+            let second = CapturedSubject::capture(&input).unwrap();
+            assert!(absent.format_configuration(Some(&path), &[], None).is_err());
+            assert_eq!(
+                first
+                    .format_configuration(Some(&path), &[], None)
+                    .unwrap()
+                    .metadata(),
+                initial.metadata()
+            );
+            let external = root.join("elsewhere.toml");
+            fs::write(&external, b"max_width = 103\n").unwrap();
+            assert_eq!(
+                first
+                    .format_configuration(Some(&external), &[], None)
+                    .unwrap()
+                    .file_bytes(),
+                Some(b"max_width = 103\n".as_slice())
+            );
+            let current = second.format_configuration(None, &[], None).unwrap();
+            assert_ne!(
+                current.metadata()["config_id"],
+                initial.metadata()["config_id"]
+            );
+            fs::write(root.join("src/qlifmt.toml"), b"invalid").unwrap();
+            fs::write(root.join("src/.qlifmt.toml"), b"invalid").unwrap();
+            assert!(
+                absent
+                    .format_configuration(None, &[], None)
+                    .unwrap()
+                    .file_bytes()
+                    .is_none()
+            );
+            assert_eq!(
+                first
+                    .format_configuration(None, &[], None)
+                    .unwrap()
+                    .metadata(),
+                initial.metadata()
+            );
+            assert_eq!(
+                second
+                    .format_configuration(None, &[], None)
+                    .unwrap()
+                    .metadata(),
+                current.metadata()
+            );
+            assert!(
+                CapturedSubject::capture(&input)
+                    .unwrap()
+                    .format_configuration(None, &[], None)
+                    .is_err()
+            );
+        }
+    }
 
     #[test]
     fn unrelated_configuration_cannot_be_checked_under_the_qrate_input_id() {

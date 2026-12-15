@@ -183,6 +183,31 @@ impl FileSet {
     }
 }
 
+/// Charge each layout fragment before appending it, including temporary
+/// whole-file layouts used to identify a line selection.
+struct Candidate<'a> {
+    label: &'a str,
+    preceding: usize,
+    text: String,
+}
+
+impl<'a> Candidate<'a> {
+    fn new(label: &'a str, preceding: usize) -> Self {
+        Self {
+            label,
+            preceding,
+            text: String::new(),
+        }
+    }
+
+    fn push_str(&mut self, fragment: &str) -> Result<(), Diagnostic> {
+        let mut total = self.preceding;
+        FileSet::Candidate.account(self.label, self.text.len() + fragment.len(), &mut total)?;
+        self.text.push_str(fragment);
+        Ok(())
+    }
+}
+
 fn validate_file_set(files: &Files, side: FileSet) -> Result<(), Diagnostic> {
     let mut total = 0;
     if files.len() > 4096 {
@@ -254,8 +279,14 @@ pub(super) fn format_files_with_settings(
             (pieces(layout_source)?, rewritten_ast)
         };
 
-        let candidate = layout::format(&layout_pieces, &layout_ast.syntax, settings, newline);
-        FileSet::Candidate.account(label, candidate.len(), &mut candidate_total)?;
+        let candidate = layout::format(
+            &layout_pieces,
+            &layout_ast.syntax,
+            settings,
+            newline,
+            Candidate::new(label, candidate_total),
+        )?;
+        candidate_total += candidate.len();
         validate_layout_candidate(label, &layout_ast, &layout_pieces, &candidate, newline)?;
         formatted.insert(label.clone(), candidate.into_bytes());
     }
@@ -346,12 +377,18 @@ fn format_parsed_selection(
     let end = original
         .items
         .partition_point(|item| item.start < selected.end);
-    let mut candidate = String::with_capacity(source.len());
-    candidate.push_str(&source[..selected.start]);
+    let mut candidate = Candidate::new(label, 0);
+    candidate.push_str(&source[..selected.start])?;
 
     if first != end {
         let newline = settings.newline_style.select(original.layout_newline());
-        let complete = layout::format(&original, &parsed.syntax, settings, newline);
+        let complete = layout::format(
+            &original,
+            &parsed.syntax,
+            settings,
+            newline,
+            Candidate::new(label, 0),
+        )?;
         let formatted = pieces(&complete)?;
         if !same_pieces(&original.items, &formatted.items) {
             return Err(error(format!(
@@ -369,8 +406,8 @@ fn format_parsed_selection(
             let original_start = original.items[first].start;
             if let Some((blank_lines, _)) = source[selected.start..original_start].rsplit_once('\n')
             {
-                candidate.push_str(blank_lines);
-                candidate.push('\n');
+                candidate.push_str(blank_lines)?;
+                candidate.push_str("\n")?;
             }
         }
         let indent = if first == 0 {
@@ -380,33 +417,31 @@ fn format_parsed_selection(
                 .rsplit_once('\n')
                 .map_or("", |(_, indent)| indent)
         };
-        candidate.push_str(indent);
+        candidate.push_str(indent)?;
         if selected.end == source.len() {
-            candidate.push_str(&complete[first_start..]);
+            candidate.push_str(&complete[first_start..])?;
         } else {
-            candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end]);
-            candidate.push_str(newline);
+            candidate.push_str(&complete[first_start..formatted.items[end - 1].span().end])?;
+            candidate.push_str(newline)?;
             if settings.style == FormatStyle::Standard {
                 let original_end = original.items[end - 1].span().end;
                 if let Some((_, blank_lines)) = source[original_end..selected.end].split_once('\n')
                 {
-                    candidate.push_str(blank_lines);
+                    candidate.push_str(blank_lines)?;
                 }
             }
         }
     } else if settings.style == FormatStyle::Standard {
-        candidate.push_str(&source[selected.clone()]);
+        candidate.push_str(&source[selected.clone()])?;
     }
-    candidate.push_str(&source[selected.end..]);
-    let mut candidate_total = 0;
-    FileSet::Candidate.account(label, candidate.len() + suffix.len(), &mut candidate_total)?;
+    candidate.push_str(&source[selected.end..])?;
     // Untouched lines can retain mixed line endings. Only the selected bytes
     // come from the canonical layout or its line-ending convention.
-    if candidate != source {
-        validate_source_candidate(label, parsed, &original.items, &candidate)?;
+    if candidate.text != source {
+        validate_source_candidate(label, parsed, &original.items, &candidate.text)?;
     }
-    candidate.push_str(suffix);
-    Ok((candidate, expanded))
+    candidate.push_str(suffix)?;
+    Ok((candidate.text, expanded))
 }
 
 fn recover_selection(

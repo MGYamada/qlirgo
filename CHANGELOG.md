@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bind managed formatter settings to the frozen qrate, bound full and range
+  layouts during emission and stabilize wrapping after block comments.
+  Recheck sources after executable verification and backup sync. Refuse
+  in-place edits of read-only, multiply linked or differently owned sources.
+
 - Prefer resolved bundle companions, verify the launch directory and skip
   relative PATH entries. Clean up selected-tool groups and their private
   temporary files on interrupt or timeout. Isolate qualified checker and

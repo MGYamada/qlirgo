@@ -39,19 +39,25 @@ characters. Long indivisible tokens and comments may exceed that target. All
 syntax token spellings, comment bodies and comment order are preserved. The
 first newline in layout whitespace selects LF or CRLF for the formatted
 layout. If there is no layout newline, formatting uses LF.
-The default `legacy` style reproduces v0.2.3 layout. The opt-in `standard`
-style keeps short, uncommented grouped imports together and gives nominal
-members, record fields and coherent arms their own lines. Choose it for managed
-sources with `qlirgo fmt --style=standard`.
+The default `standard` style keeps short, uncommented grouped imports
+together and gives nominal members, record fields and coherent arms their own
+lines. Use `--style=legacy` with `qlifmt` or `qlirgo fmt` for compatibility with
+the v0.2.3 layout.
 
-Formatting parses Qleisli 0.3.0 syntax and validates token/comment preservation
+Formatting parses the linked Qleisli syntax and validates token/comment preservation
 and documentation attachment. It does not require or imply type, ownership,
 contract or quantum verification. Qlirgo freezes inputs and validates the child
 formatter response before applying it. Direct qlifmt invocations likewise check
 that every current input still matches the captured bytes before the first
-write. Changes use a same-directory atomic rename per file, preserving file
-permissions. An I/O failure can leave a reported prefix of files updated; no
-multi-file transaction is claimed. Symlinks and nonregular sources are rejected.
+write. Each replacement requires a writable regular file owned by the effective
+user, with owner write permission and a single hard link. After executable
+verification and optional backup sync, the formatter rechecks the source bytes,
+metadata and directory before each atomic rename. Concurrent writes are still
+possible between the last check and the rename. Permission bits for reading,
+writing and execution are preserved. The new file inherits normal group and ACL
+settings from the filesystem. File-specific ACLs and extended attributes are
+discarded. A failure reports the prefix of files already updated. Symlinks and
+nonregular sources are rejected.
 
 The qrate contains the formatter engine, CLI and Rust tests, plus a small
 `smoke.qli` management sample. Developer Cargo manifests are outside this qrate.

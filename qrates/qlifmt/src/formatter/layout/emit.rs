@@ -3,30 +3,36 @@
 use qleisli::frontend::lexer::TokenKind;
 
 use super::{
-    Boundary, Delimiter, Edge, Form, FormatStyle, Gap, Piece, Rule, Settings, Signature, Tape,
-    token,
+    Boundary, Candidate, Delimiter, Diagnostic, Edge, Form, FormatStyle, Gap, Piece, Rule,
+    Settings, Signature, Tape, token,
 };
 
-pub(super) fn render(tape: &Tape<'_>, rules: &[Rule], settings: Settings, newline: &str) -> String {
+pub(super) fn render(
+    tape: &Tape<'_>,
+    rules: &[Rule],
+    settings: Settings,
+    newline: &str,
+    output: Candidate<'_>,
+) -> Result<String, Diagnostic> {
     let mut renderer = Renderer {
         tape,
         rules,
         settings,
-        writer: Writer::new(newline, settings),
+        writer: Writer::new(newline, settings, output),
         frames: Vec::new(),
         inline_until: 0,
         clause_until: 0,
         line_after_comments: false,
     };
     for index in 0..tape.items.len() {
-        renderer.emit(index);
+        renderer.emit(index)?;
     }
-    renderer.writer.line();
-    renderer.writer.output
+    renderer.writer.line()?;
+    Ok(renderer.writer.output.text)
 }
 
 struct Writer<'a> {
-    output: String,
+    output: Candidate<'a>,
     newline: &'a str,
     column: Option<usize>,
     indent: String,
@@ -34,9 +40,9 @@ struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    fn new(newline: &'a str, settings: Settings) -> Self {
+    fn new(newline: &'a str, settings: Settings, output: Candidate<'a>) -> Self {
         Self {
-            output: String::new(),
+            output,
             newline,
             column: None,
             indent: if settings.hard_tabs {
@@ -48,15 +54,17 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn line(&mut self) {
+    fn line(&mut self) -> Result<(), Diagnostic> {
         if self.column.take().is_some() {
-            self.output.push_str(self.newline);
+            self.output.push_str(self.newline)?;
         }
+        Ok(())
     }
 
-    fn blank_line(&mut self) {
-        self.line();
-        self.output.push_str(self.newline);
+    fn blank_line(&mut self) -> Result<(), Diagnostic> {
+        self.line()?;
+        self.output.push_str(self.newline)?;
+        Ok(())
     }
 
     fn occupied(&self) -> bool {
@@ -69,21 +77,22 @@ impl<'a> Writer<'a> {
         })
     }
 
-    fn write(&mut self, text: &str, indentation: usize, space: bool) {
+    fn write(&mut self, text: &str, indentation: usize, space: bool) -> Result<(), Diagnostic> {
         let column = self.position(indentation, space);
         if !self.occupied() {
             for _ in 0..indentation {
-                self.output.push_str(&self.indent);
+                self.output.push_str(&self.indent)?;
             }
         } else if space {
-            self.output.push(' ');
+            self.output.push_str(" ")?;
         }
-        self.output.push_str(text);
+        self.output.push_str(text)?;
         self.column = match text.rsplit_once('\n') {
             Some((_, "")) => None,
             Some((_, last)) => Some(last.chars().count()),
             None => Some(column + text.chars().count()),
         };
+        Ok(())
     }
 }
 
@@ -148,24 +157,24 @@ impl Renderer<'_, '_> {
             .map_or(Indentation::default(), |frame| frame.indent)
     }
 
-    fn emit(&mut self, index: usize) {
+    fn emit(&mut self, index: usize) -> Result<(), Diagnostic> {
         let item = &self.tape.items[index];
         let slot = self.tape.slots[index];
         if self.settings.style == FormatStyle::Standard
             && slot.gap == Gap::Blank
             && self.paragraph_boundary(index)
         {
-            self.writer.blank_line();
+            self.writer.blank_line()?;
         }
         match &item.piece {
-            Piece::Token(kind, spelling) => self.emit_token(index, kind, spelling),
+            Piece::Token(kind, spelling) => self.emit_token(index, kind, spelling)?,
             Piece::Comment(text) => {
                 if slot.gap != Gap::Adjacent {
-                    self.writer.line();
+                    self.writer.line()?;
                 }
                 let indent = self.indentation();
                 self.writer
-                    .write(text, indent.blocks + indent.lists, slot.space);
+                    .write(text, indent.blocks + indent.lists, slot.space)?;
                 let inline_right = text.starts_with("/*")
                     && !text.contains('\n')
                     && self.tape.items.get(index + 1).is_some_and(|next| {
@@ -175,10 +184,11 @@ impl Renderer<'_, '_> {
                     });
                 if !inline_right {
                     self.line_after_comments = false;
-                    self.writer.line();
+                    self.writer.line()?;
                 }
             }
         }
+        Ok(())
     }
 
     fn paragraph_boundary(&self, index: usize) -> bool {
@@ -200,16 +210,21 @@ impl Renderer<'_, '_> {
                 || token(after).is_none())
     }
 
-    fn emit_token(&mut self, index: usize, kind: &TokenKind, spelling: &str) {
+    fn emit_token(
+        &mut self,
+        index: usize,
+        kind: &TokenKind,
+        spelling: &str,
+    ) -> Result<(), Diagnostic> {
         use TokenKind::*;
         let rule = self.rules[index];
         let slot = self.tape.slots[index];
-        self.choose_inline(index, rule);
+        self.choose_inline(index, rule)?;
 
         match rule.signature {
             Signature::ClauseStart { end, width } if !self.fits(width, slot.space) => {
                 self.clause_until = end;
-                self.writer.line();
+                self.writer.line()?;
             }
             _ => {}
         }
@@ -229,7 +244,7 @@ impl Renderer<'_, '_> {
             || expanded && matches!(rule.before, Boundary::Line | Boundary::Indented)
             || index < self.clause_until && rule.signature == Signature::ClauseItem
         {
-            self.writer.line();
+            self.writer.line()?;
         }
 
         let space = if rule.form == Form::PackedImport {
@@ -247,12 +262,16 @@ impl Renderer<'_, '_> {
             _ => false,
         };
         if soft_wrap || return_wrap {
-            self.writer.line();
+            self.writer.line()?;
         }
         let current = self.indentation();
+        // A wrapped inline comment ends the line on the next pass too.
+        // Use the same line-start indentation in both representations.
+        let follows_comment =
+            index > 0 && matches!(self.tape.items[index - 1].piece, Piece::Comment(_));
         let continuation = usize::from(
             rule.before == Boundary::Indented
-                || soft_wrap
+                || soft_wrap && !follows_comment
                 || !self.writer.occupied() && current.in_delimiter && *kind != RBrace,
         );
         let signature_indent = if !self.writer.occupied()
@@ -277,7 +296,7 @@ impl Renderer<'_, '_> {
                         }))
             })
             .map_or(0, |list| list.continuation);
-        self.writer.write(spelling, indentation, space);
+        self.writer.write(spelling, indentation, space)?;
 
         let opened = match slot.edge {
             Some(Edge::Open(Delimiter::Brace)) if expanded && rule.form == Form::Flow => {
@@ -313,14 +332,15 @@ impl Renderer<'_, '_> {
             // Defer statement breaks until after their attached comments.
             self.line_after_comments = ends_statement_line && trailing_comment;
             if !trailing_comment {
-                self.writer.line();
+                self.writer.line()?;
             }
         }
+        Ok(())
     }
 
-    fn choose_inline(&mut self, index: usize, rule: Rule) {
+    fn choose_inline(&mut self, index: usize, rule: Rule) -> Result<(), Diagnostic> {
         let Some(inline) = rule.inline.filter(|_| index >= self.inline_until) else {
-            return;
+            return Ok(());
         };
         let fits_here =
             self.writer.occupied() && self.fits(Some(inline.width), self.tape.slots[index].space);
@@ -330,10 +350,11 @@ impl Renderer<'_, '_> {
                 <= self.settings.max_width;
         if fits_here || fits_next {
             if !fits_here {
-                self.writer.line();
+                self.writer.line()?;
             }
             self.inline_until = inline.end;
         }
+        Ok(())
     }
 
     fn fits(&self, width: Option<usize>, space: bool) -> bool {

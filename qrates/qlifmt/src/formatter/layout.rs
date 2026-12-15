@@ -8,21 +8,22 @@ use std::ops::Range;
 use qleisli::frontend::ast::Module;
 use qleisli::frontend::lexer::TokenKind;
 
-use super::{FormatStyle, Piece, Settings, SourcePieces, SpannedPiece};
+use super::{Candidate, Diagnostic, FormatStyle, Piece, Settings, SourcePieces, SpannedPiece};
 
 pub(super) fn format(
     source: &SourcePieces<'_>,
     module: &Module,
     settings: Settings,
     newline: &str,
-) -> String {
+    output: Candidate<'_>,
+) -> Result<String, Diagnostic> {
     let tape = Tape::new(source, settings.style);
     let rules = if settings.style == FormatStyle::Standard {
         syntax::plan(&tape, module, settings)
     } else {
         vec![Rule::default(); tape.items.len()]
     };
-    emit::render(&tape, &rules, settings, newline)
+    emit::render(&tape, &rules, settings, newline, output)
 }
 
 #[derive(Clone, Copy, Default)]

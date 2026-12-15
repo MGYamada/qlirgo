@@ -41,6 +41,7 @@ pub(super) struct Root {
 }
 
 pub(super) struct CapturedQrate {
+    directory: PathBuf,
     manifest: Manifest,
     manifest_name: String,
     files: Files,
@@ -58,6 +59,49 @@ impl CapturedQrate {
 
     pub(super) fn files(&self) -> &Files {
         &self.files
+    }
+
+    /// Classify an explicit auxiliary input without opening its leaf again.
+    /// An absent file in a declared root cannot become a new live input.
+    pub(super) fn declared_input(&self, path: &Path) -> Result<Option<&[u8]>, Diagnostic> {
+        let Some(name) = path.file_name() else {
+            return Ok(None);
+        };
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let absolute = fs::canonicalize(parent)
+            .map_err(|failure| {
+                Diagnostic::error(
+                    "input",
+                    "qlirgo",
+                    format!("Cannot resolve input directory: {failure}"),
+                )
+            })?
+            .join(name);
+        let Ok(relative) = absolute.strip_prefix(&self.directory) else {
+            return Ok(None);
+        };
+        let manifest = &self.manifest;
+        if [&manifest.source, &manifest.tests, &manifest.docs]
+            .iter()
+            .any(|root| relative.starts_with(&root.root))
+        {
+            let label = snapshot::portable_relative(relative)?;
+            return self
+                .files
+                .get(&label)
+                .map(|bytes| Some(bytes.as_slice()))
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        "input",
+                        "qlirgo",
+                        format!("Input {label:?} was absent from the captured qrate."),
+                    )
+                });
+        }
+        Ok(None)
     }
 
     pub(super) fn input_id(&self) -> &str {
@@ -465,6 +509,7 @@ fn capture_inputs(
             .map(|root| root.collect(Some("lean")))
             .transpose()?;
         Ok(CapturedQrate {
+            directory: directory.to_owned(),
             manifest,
             manifest_name,
             files,

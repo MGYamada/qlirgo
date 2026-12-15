@@ -176,12 +176,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 original_root.editable_root()?;
             }
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
-            let settings = crate::qlifmt_engine::FormatConfiguration::capture(
-                config.as_deref(),
-                Some(original_root),
-                overrides,
-                *style,
-            )?;
+            let settings = subject.format_configuration(config.as_deref(), overrides, *style)?;
             let plan = tools::prepare_format(
                 subject.sources(),
                 executable.as_deref(),
