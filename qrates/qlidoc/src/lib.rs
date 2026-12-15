@@ -534,6 +534,15 @@ fn run_with_verifier(
             return bound_failure(error, result);
         }
     }
+    let destination = if let Some(path) = &opts.output {
+        resolved_output(path)
+    } else {
+        std::env::current_dir().map_err(|error| output_error(error.to_string()))
+    };
+    if let Err(error) = destination.and_then(|path| support::snapshot::require_editable_path(&path))
+    {
+        return bound_failure(error, result);
+    }
     let output = opts.output.unwrap_or_else(|| {
         let leaf = output_format.output_leaf(opts.include_private);
         let leaf = if std.is_some() {

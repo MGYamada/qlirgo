@@ -7,6 +7,7 @@ use crate::PROFILE;
 use crate::report::Diagnostic;
 use crate::snapshot::Files;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -87,18 +88,22 @@ pub(super) fn publish(
         "module-index.json".into(),
         json_bytes(checked.module_index())?,
     );
-    artifacts.insert("build-record.json".into(), json_bytes(&record)?);
+    // The record binds the host and the observed native environment, including
+    // unpinned checker paths. Different observations cannot share an address.
+    let record = json_bytes(&record)?;
+    let record_hex = format!("{:x}", Sha256::digest(&record));
+    artifacts.insert("build-record.json".into(), record);
     let directories = artifact_directories(qrate, &artifacts);
     let hex = qrate
         .input_id()
         .strip_prefix("sha256:")
         .ok_or_else(|| error("build_output", "qlirgo", "Invalid input identity."))?;
-    let tool_hex = tool["executable_sha256"]
+    tool["executable_sha256"]
         .as_str()
         .and_then(|digest| digest.strip_prefix("sha256:"))
         .filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(|| error("tool_identity", "tool", "Invalid executable identity."))?;
-    let relative = format!("target/qlirgo/{hex}/{tool_hex}");
+    let relative = format!("target/qlirgo/{hex}/{record_hex}");
     verify_host()?;
     crate::publication::publish_at(
         qrate.held_directory(),

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Address builds by input and exact record digests. Preserve native checker
+  observations across relocations and keep published snapshots read-only.
+  Resolve conventional manifest aliases by file identity and report
+  unsupported schemas before validating their layout.
+
 - Add `SECURITY.md`, with private reporting through GitHub and a scope that
   points to the existing contracts. Add a weekly `cargo-deny` audit of the
   bundle and the three engine workspaces (advisories, yanked versions,

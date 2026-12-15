@@ -248,18 +248,6 @@ pub(super) fn valid_qrate_name(name: &str) -> bool {
 }
 
 fn validate_manifest_fields(manifest: &Manifest) -> Result<Vec<PathBuf>, Diagnostic> {
-    if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
-        let mut diagnostic = Diagnostic::error(
-            "unsupported_manifest_version",
-            "qlirgo",
-            "Only manifest schema-version 2 is supported.",
-        );
-        diagnostic.suggestion = Some(
-            "Migrate Qlirgo.toml to schema-version = 2 and add edition = \"2026\" under [qrate]."
-                .into(),
-        );
-        return Err(diagnostic);
-    }
     let Some(edition) = &manifest.qrate.edition else {
         let mut diagnostic = Diagnostic::error(
             "invalid_manifest",
@@ -514,7 +502,7 @@ pub(super) fn with_selected_manifest<T>(
         )
     })?;
     let held_directory = InputDirectory::open(&directory)?;
-    held_directory.with_manifests(|mut manifests| {
+    held_directory.with_manifest_identities(|mut manifests, identities| {
         let requested = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -525,8 +513,9 @@ pub(super) fn with_selected_manifest<T>(
                     "Manifest must name an ordinary UTF-8 file.",
                 )
             })?;
-        // Explicit paths must exist even when the other standard filename is present.
-        let manifest_name = if crate::support::manifest::NAMES.contains(&requested) {
+        // Keep an alias of an existing conventional file in the same pair. A distinct
+        // case-sensitive file with identical contents remains a custom manifest.
+        let custom = if crate::support::manifest::NAMES.contains(&requested) {
             if explicit.is_some() && !manifests.contains_key(requested) {
                 return Err(Diagnostic::error(
                     "invalid_manifest",
@@ -534,6 +523,16 @@ pub(super) fn with_selected_manifest<T>(
                     "Explicit manifest path does not exist.",
                 ));
             }
+            None
+        } else {
+            let (bytes, identity) =
+                held_directory.read_regular_with_identity(OsStr::new(requested))?;
+            (!identities.contains(&identity)).then_some(bytes)
+        };
+        let manifest_name = if let Some(bytes) = custom {
+            manifests.insert(requested.to_owned(), bytes);
+            requested.to_owned()
+        } else {
             crate::support::manifest::selected_name(&manifests)?
                 .ok_or_else(|| {
                     Diagnostic::error(
@@ -543,12 +542,6 @@ pub(super) fn with_selected_manifest<T>(
                     )
                 })?
                 .to_owned()
-        } else {
-            manifests.insert(
-                requested.to_owned(),
-                held_directory.read_regular(path.file_name().unwrap())?,
-            );
-            requested.to_owned()
         };
         let (manifest, roots) = parse_manifest(&manifest_name, &manifests[&manifest_name])?;
         use_manifest(
@@ -572,6 +565,22 @@ pub(super) fn parse_manifest(
     let parsed: toml::Value = toml::from_str(text).map_err(|e| {
         Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
     })?;
+    if parsed
+        .get("schema-version")
+        .and_then(toml::Value::as_integer)
+        .is_some_and(|version| version != i64::from(MANIFEST_SCHEMA_VERSION))
+    {
+        let mut diagnostic = Diagnostic::error(
+            "unsupported_manifest_version",
+            "qlirgo",
+            "Only manifest schema-version 2 is supported.",
+        );
+        diagnostic.suggestion = Some(
+            "Migrate Qlirgo.toml to schema-version = 2 and add edition = \"2026\" under [qrate]."
+                .into(),
+        );
+        return Err(diagnostic);
+    }
     if parsed.get("dependencies").is_some() || parsed.get("dev-dependencies").is_some() {
         let mut diagnostic = Diagnostic::error(
             "invalid_manifest",

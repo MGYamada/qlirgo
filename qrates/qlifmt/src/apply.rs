@@ -319,11 +319,17 @@ fn apply_inner(
         Ok(bytes)
     }
 
+    // Explicit file lists and standalone roots can span an output tree.
+    let editable_root = root.editable_root().map_err(|error| failure(error, &[]))?;
     // All selected source paths are checked, including files with no changes.
     for (label, expected) in original {
         let (directory, name) = open_parent(label).map_err(|error| failure(error, &[]))?;
         if current(&directory, &name, label).map_err(|error| failure(error, &[]))? != *expected {
             return Err(failure(changed(label), &[]));
+        }
+        if original[label] != formatted[label] {
+            crate::support::snapshot::require_editable_path(&editable_root.join(label))
+                .map_err(|error| failure(error, &[]))?;
         }
         if backup && original[label] != formatted[label] {
             let backup_name = format!("{name}.bk");

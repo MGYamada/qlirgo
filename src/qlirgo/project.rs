@@ -64,6 +64,7 @@ pub(super) fn scaffold(
             )
         })?,
     };
+    crate::snapshot::require_editable_path(&destination)?;
     let existing_root = if matches!(kind, Scaffold::Init) {
         let root = InputDirectory::open(&destination).map_err(|error| {
             project_error(
