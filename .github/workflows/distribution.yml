@@ -75,6 +75,10 @@ jobs:
           cargo +1.99.1 test --frozen --lib --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml" \
             qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_prebuilt_pair -- --exact --ignored
           cargo +1.99.1 build --release --frozen --bins --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml"
+          cargo +1.99.1 build --release --frozen --example review_pair_trial --target='${{ matrix.target }}' --manifest-path="$release_source_dir/Cargo.toml"
+          python3 -B "$release_source_dir/scripts/rehearse_qualification_trial.py" \
+            --bin-dir="$release_source_dir/target/${{ matrix.target }}/release" \
+            --target='${{ matrix.target }}' --route=prebuilt
           python3 "$release_source_dir/scripts/test_install.py"
           python3 "$release_source_dir/scripts/test_distribution.py"
           python3 "$release_source_dir/scripts/test_qleisli_dependency.py"

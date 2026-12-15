@@ -7,9 +7,11 @@ and issued records for each stage. The development API
 order with the exact linked product. A run with a 0.3.2 checker cannot
 qualify v0.3.3. Use the [0.3.3 declaration](offline-pair-qualification.md#compatibility-declarations-for-033)
 for the version-2 matrix wire and the exact upstream GMP inventory.
-The [installed CLI](offline-pair-qualification.md) continues to accept only
-its original schema-1 records. It refuses a test snapshot, even on the
+Ordinary [installed commands](offline-pair-qualification.md) accept only
+the original schema-1 records. They refuse a test snapshot, even on the
 candidate route. No qrate, flag or environment variable selects a trial.
+Use the [verifier command](qualification-trial-command.md) on the exact
+unprovisioned image to produce evidence for the offline review below.
 
 ## Inputs approved before acquisition
 
@@ -89,13 +91,90 @@ library cannot establish those external facts. Revocation coverage stops at
 the authenticated list's issuance time. A draft, replay or passing CI job
 cannot authorize publication, promotion, official pinning or a new profile.
 
+## Review retained results offline
+
+Use the development example from the matching checkout. The example is
+outside the installed CLI and the Cargo package. It reads results without
+running tools, acquiring archives or contacting a service.
+
+```sh
+cargo build --frozen --example review_pair_trial
+target/debug/examples/review_pair_trial "$directory" "$trusted_review_sha256"
+```
+
+Supply the exact `sha256:` digest of `review.json` from a separately
+authenticated review decision. A checksum obtained from the directory
+itself establishes no trust. The reviewer must independently confirm
+the stage, route, host attestations, acquisition pins, actual times and
+receipt identities from the three environments. A successful comparison
+cannot establish those external facts or grant release authority.
+
+Use a private, stable directory. Every input is a regular file of at most
+1 MiB. Keep the original bytes of `snapshot.json`, `revocations.json`
+and `compatibility.json`. Include `previous-replay.json` for the public
+and pair stages. The earlier replay is pinned by the test scope. Keep
+the doctor's and checker's result payloads returned by `AcquiredTrial::run`
+without wrapping them in CLI envelopes or changing whitespace.
+
+The control file is a JSON object with these fields.
+
+| Field | Value |
+| --- | --- |
+| `schema`, `product_version` | Integer 1 and the exact linked product version. |
+| `stage`, `route` | The stage and companion route from the approved trial. |
+| `target`, `companion_target`, `os_abi` | The reviewed upstream and companion targets and the OS/ABI identifier. |
+| `snapshot_sha256`, `revocations_sha256`, `max_offline_seconds` | The acquisition verifier's two authenticated pins and offline lifetime. |
+| `review` | One of the two review requests below. |
+
+Each observation has only `environment_id`, `acquired_at`, `verified_at`
+and `receipt_sha256`. Use Unix seconds for the times and lowercase
+`sha256:` identifiers for the environment and the original receipt.
+For each pass prefix, supply `PREFIX-receipt.json`, `PREFIX-doctor.json`
+and `PREFIX-check.json`.
+
+- For a draft, use `kind` equal to `draft`, observations `online` and
+  `fresh_offline`, and the proposed `issued_at` time. The file prefixes
+  are `online` and `fresh-offline`. Both passes use the same acquisition
+  policy and revocations. The proposed time must follow both checks and
+  be within the two validity windows. Standard output contains the exact
+  draft bytes for independent review.
+- For replay, use `kind` equal to `replay`, the observation `replay`, and
+  `issued_sha256` from the independent issuer. Include the exact
+  `issued.json` and the third pass files with prefix `replay`.
+  Standard output contains the original replay receipt after verification.
+
+Preserve standard output byte for byte on success. On failure discard any
+output and keep the stage unqualified. The example never signs, installs,
+publishes or promotes a record.
+
 ## Repeatable development checks
 
 ```sh
 cargo build --frozen --bins
 cargo test --frozen --lib qualification::
+cargo test --frozen --example review_pair_trial
 cargo test --frozen --lib doctor_and_nonempty_qrate_use_the_qualified_checker -- --ignored
 ```
+
+To exercise the actual CLI and offline reviewer together, set
+`QLEISLI_KERNEL` for the test harness and run the following in a source
+checkout on a supported host. Use a protected home directory. The harness
+clears the checker override before every trial.
+
+```sh
+cargo build --frozen --bins --example review_pair_trial
+python3 -B scripts/rehearse_qualification_trial.py --bin-dir=target/debug \
+    --target="$(rustc -vV | sed -n 's/^host: //p')" --route=candidate
+```
+
+Distribution CI uses `--route=prebuilt` on each native release target
+to include the pair stage. To test a separate tracked Cargo installation
+before provisioning, pass `--route=crates_io --registry-bin="$prefix/bin"`
+with `--bin-dir` still pointing to the source build and reviewer. The
+harness checks that ordinary commands still reject the unprovisioned
+installation after the trial. The script compares the reviewed replay
+receipt byte for byte. Archive, identity and issuer fixtures are synthetic.
+This test cannot establish offline isolation or approve distribution.
 
 Use a matching native checker for the harness. Distribution CI runs
 `doctor_and_nonempty_qrate_use_the_prebuilt_pair` on each native bundle

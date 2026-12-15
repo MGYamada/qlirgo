@@ -51,6 +51,11 @@ pub(super) enum Request {
     Help,
     Version,
     Doctor,
+    #[cfg(unix)]
+    QualificationTrial {
+        directory: PathBuf,
+        control_sha256: String,
+    },
     SetVersion {
         manifest: Option<PathBuf>,
         version: String,
@@ -101,6 +106,8 @@ impl Request {
             Self::Help => "help",
             Self::Version => "version",
             Self::Doctor => "doctor",
+            #[cfg(unix)]
+            Self::QualificationTrial { .. } => "qualification-trial",
             Self::SetVersion { .. } => "set-version",
             Self::Scaffold { kind, .. } => kind.name(),
             Self::Metadata { .. } => "metadata",

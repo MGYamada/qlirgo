@@ -23,6 +23,7 @@ use super::{FORMAT, doctor, environment::EffectiveStd, manifest, operations, run
 
 mod compatibility;
 pub(super) mod installed;
+pub(super) mod operator;
 pub mod trial;
 pub use compatibility::RinfProfile;
 pub use installed::provision_registry_pair;
@@ -690,7 +691,7 @@ fn hash(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
-fn digest_text(value: &str) -> bool {
+pub(super) fn digest_text(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|hex| {
         hex.len() == 64
             && hex
@@ -811,7 +812,7 @@ fn install_directory(path: &Path) -> Result<PathBuf, Diagnostic> {
     Ok(directory)
 }
 
-fn failure(message: impl Into<String>) -> Diagnostic {
+pub(super) fn failure(message: impl Into<String>) -> Diagnostic {
     let mut diagnostic = Diagnostic::error("pair_qualification", "tool", message);
     diagnostic.suggestion = Some("Reacquire the matching tools and qualification records through the same distribution route.".into());
     diagnostic

@@ -155,6 +155,36 @@ fn exercise_cli(bound: bool) {
         report
     };
     invoke(&["new", "first"], 0, false);
+    let verifier = tempfile::tempdir_in(std::env::var_os("HOME").unwrap()).unwrap();
+    let verifier = verifier.path().canonicalize().unwrap();
+    let rejected_trial = |stage: &str, route: Route, reason: &str| {
+        let mut control = handoff.clone();
+        control["product_version"] = json!(crate::VERSION);
+        control["stage"] = json!(stage);
+        control["route"] = json!(route);
+        control["pass"] = json!({"kind":"online"});
+        control["environment_id"] = json!(hash(b"test host"));
+        control["manifest"] = json!(project.join("Qlirgo.toml"));
+        let bytes = encode(&control);
+        fs::write(verifier.join("trial.json"), &bytes).unwrap();
+        let report = invoke(
+            &[
+                "qualification-trial",
+                verifier.to_str().unwrap(),
+                &hash(&bytes),
+            ],
+            1,
+            false,
+        );
+        assert!(
+            report["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(reason),
+            "{report}"
+        );
+    };
+    rejected_trial("candidate", Route::Candidate, "installed route");
     fs::write(project.join("acquisition.json"), encode(&handoff)).unwrap();
     for name in ["doctor", "check"] {
         let result = invoke(&[name], 1, true);
@@ -179,6 +209,7 @@ fn exercise_cli(bound: bool) {
     }
     let retained: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
     assert_eq!(retained, handoff);
+    rejected_trial("pair", Route::CratesIo, "unprovisioned");
     for name in ["doctor", "check"] {
         for poison in [false, true] {
             let report = invoke(&[name], 0, poison);
@@ -302,6 +333,30 @@ pub observe fn main()->Bit{apply_contract(implementation,reference,init0())}
     );
     fs::write(compatibility, &fixture.compatibility).unwrap();
     let snapshot_file = directory.join("snapshot.json");
+    // A correct pin for trial bytes never activates the ordinary CLI.
+    let mut test_snapshot: Value = serde_json::from_slice(&fixture.snapshot).unwrap();
+    test_snapshot["schema"] = json!(2);
+    test_snapshot["test_scope"] = json!({
+        "stage":"pair","trust_root_id":hash(b"test authority"),"time_source_id":hash(b"test time"),
+        "upstream_build_id":hash(b"upstream"),"companion_build_id":hash(b"companion"),
+        "max_offline_seconds":3600,"previous_replay_id":hash(b"previous replay")
+    });
+    test_snapshot.as_object_mut().unwrap().remove("pair_id");
+    let bytes = encode(&test_snapshot);
+    let mut test_handoff = handoff.clone();
+    test_handoff["snapshot_sha256"] = json!(hash(&bytes));
+    fs::write(&receipt, encode(&test_handoff)).unwrap();
+    fs::write(&snapshot_file, bytes).unwrap();
+    for command in ["doctor", "check"] {
+        let rejected = invoke(&[command], 1, false);
+        assert!(
+            rejected["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("schema")
+        );
+    }
+    fs::write(&receipt, encode(&handoff)).unwrap();
     fs::write(&snapshot_file, [&fixture.snapshot[..], b" "].concat()).unwrap();
     invoke(&["doctor"], 1, true);
     fs::write(&snapshot_file, &fixture.snapshot).unwrap();

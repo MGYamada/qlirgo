@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add a Unix `qualification-trial` command for independent verifiers to
+  collect test receipts from the actual release executable. Keep ordinary
+  installed commands and issuance separate (#81, #176).
+- Add a development example for offline review of pinned pair trial
+  receipts and their doctor and check results before drafting or replay.
+
 - Test the Linux source pair with GNU tools and the prebuilt pair with
   musl tools. Keep the native target checks on both routes (#81, #176).
 

@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -43,6 +43,27 @@ fn usage(message: impl Into<String>) -> Diagnostic {
 }
 
 pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
+    #[cfg(unix)]
+    if args.first().is_some_and(|arg| arg == "qualification-trial") {
+        let invalid = || {
+            usage("Expected qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json.")
+        };
+        let [_, directory, pin, format] = args else {
+            return Err(invalid());
+        };
+        let directory = PathBuf::from(directory.to_str().ok_or_else(invalid)?);
+        let pin = pin.to_str().ok_or_else(invalid)?;
+        if !directory.is_absolute()
+            || !super::qualification::digest_text(pin)
+            || format != "--format=json"
+        {
+            return Err(invalid());
+        }
+        return Ok(Request::QualificationTrial {
+            directory,
+            control_sha256: pin.into(),
+        });
+    }
     let mut options = Options::default();
     let mut format_seen = false;
     let mut remaining = args.iter();

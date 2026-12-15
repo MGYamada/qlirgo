@@ -75,6 +75,15 @@ fn isolate_checker(request: &request::Request, args: &[OsString]) -> Result<(), 
 pub fn run_cli(args: &[OsString]) -> Report {
     run_request(args, |request| {
         #[cfg(unix)]
+        if let request::Request::QualificationTrial {
+            directory,
+            control_sha256,
+        } = request
+        {
+            crate::tools::install_cli_handlers()?;
+            return qualification::operator::run(directory, control_sha256);
+        }
+        #[cfg(unix)]
         isolate_checker(request, args)?;
         #[cfg(unix)]
         if matches!(

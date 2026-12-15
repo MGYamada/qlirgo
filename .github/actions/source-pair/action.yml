@@ -13,7 +13,7 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: MGYamada/Qleisli
-        ref: 8bb367def720ff1365769667aea0fd0382720be2
+        ref: f12c36b379b06b32342e8e13db9870ddda925606
         path: .upstream-033
         persist-credentials: false
     - name: Verify the staged source archive and the four locks
