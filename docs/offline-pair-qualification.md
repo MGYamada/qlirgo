@@ -143,6 +143,14 @@ a different route or an invalid component stops verification. Reacquire the
 matched pair through the installer. Setting an environment variable cannot
 repair an incomplete installation.
 
+The 0.3.2 linked library can consult `QLEISLI_KERNEL` when explaining an
+already rejected contract. With that override set, qualified CLI commands
+re-enter the same qlirgo image with the variable removed before verifying
+the installation. This also prevents an unqualified diagnostic subprocess.
+The in-process qualification APIs reject a nonempty override. Call them in
+a process started without it. A missing optional explanation cannot turn a
+checker rejection into acceptance.
+
 ## Installed CLI rehearsal
 
 On Unix an explicit build-time binding takes precedence over automatic

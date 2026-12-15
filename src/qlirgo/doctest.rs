@@ -204,8 +204,19 @@ pub(super) fn execute(selection: &DocumentTestSelection) -> Result<Report, Diagn
     Ok(report)
 }
 
+pub(super) fn checker_handoff() -> String {
+    format!("_QLIRGO_DOC_TEST_KERNEL_{}", std::process::id())
+}
+
 fn capture_checker() -> Result<SelectedExecutable, Diagnostic> {
-    let path = std::env::var_os("QLEISLI_KERNEL")
+    if std::env::var_os("QLEISLI_KERNEL").is_some_and(|path| !path.is_empty()) {
+        return Err(Diagnostic::error(
+            "doc_test_checker",
+            "qlirgo",
+            "Run examples through the qlirgo CLI to isolate the native checker.",
+        ));
+    }
+    let path = std::env::var_os(checker_handoff())
         .filter(|path| !path.is_empty())
         .ok_or_else(|| Diagnostic::error(
             "doc_test_checker", "qlirgo",

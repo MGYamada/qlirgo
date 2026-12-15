@@ -15,6 +15,9 @@ mod process;
 mod response;
 mod selection;
 
+#[cfg(unix)]
+pub(crate) use process::{check_interruption, install_cli_handlers};
+
 pub(crate) use document::prepare as prepare_document;
 pub(crate) use executable::SelectedExecutable;
 pub(crate) use format::{FormatterInvocation, prepare as prepare_format};
@@ -63,6 +66,8 @@ fn execute_with_configuration<T>(
     configuration: Option<&Files>,
     validate: impl FnOnce(&[u8], i32, &str, &Path) -> Result<T, Diagnostic>,
 ) -> Result<T, Diagnostic> {
+    #[cfg(unix)]
+    let _scope = process::ToolScope::enter()?;
     let path = selection::find_tool(name, explicit)?;
     let tool = executable::SelectedExecutable::capture(&path)?;
     let stage = if let Some(configuration) = configuration {
@@ -90,6 +95,8 @@ fn run_staged<T>(
     let accepted = validate(&output.stdout, output.status, tool.digest(), stage)?;
     tool.verify()?;
     orchestrator.verify()?;
+    #[cfg(unix)]
+    process::check_interruption()?;
     output.accept();
     Ok(accepted)
 }
@@ -118,6 +125,8 @@ fn inspect_version_at(
     sha256: Option<&str>,
     orchestrator: &ToolIdentity,
 ) -> Result<Value, Diagnostic> {
+    #[cfg(unix)]
+    let _scope = process::ToolScope::enter()?;
     let tool = SelectedExecutable::capture(path)?;
     if sha256.is_some_and(|expected| tool.digest() != expected) {
         return Err(crate::executable::identity_error(format!(
@@ -135,6 +144,8 @@ fn inspect_version_at(
             diagnostic
         })?;
     orchestrator.verify()?;
+    #[cfg(unix)]
+    process::check_interruption()?;
     output.accept();
     Ok(result)
 }

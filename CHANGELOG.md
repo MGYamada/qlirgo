@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Prefer resolved bundle companions, verify the launch directory and skip
+  relative PATH entries. Clean up selected-tool groups and their private
+  temporary files on interrupt or timeout. Isolate qualified checker and
+  runnable example diagnostics from ambient checker overrides.
+
 - Address builds by input and exact record digests. Preserve native checker
   observations across relocations and keep published snapshots read-only.
   Resolve conventional manifest aliases by file identity and report

@@ -184,3 +184,155 @@ fn a_rejected_host_identity_prevents_an_otherwise_valid_format_write() {
         original_bytes
     );
 }
+
+fn marker_tool(path: &Path, marker: &Path, name: &str) {
+    fs::write(
+        path,
+        format!(
+            "#!/bin/sh\nprintf '%s' {name} > {}\nexit 3\n",
+            quote(marker)
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn automatic_lookup_skips_empty_and_relative_search_paths() {
+    use std::os::unix::process::CommandExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    empty_qrate(root);
+    for dir in ["host", "bin", "absolute"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    let host = root.join("host/qlirgo");
+    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), &host).unwrap();
+    let marker = root.join("picked");
+    for (command, name) in [("fmt", "qlifmt"), ("lint", "qlilint"), ("doc", "qlidoc")] {
+        marker_tool(&root.join(name), &marker, "cwd");
+        marker_tool(&root.join("bin").join(name), &marker, "relative");
+        let invoke = |explicit: bool| {
+            let mut cli = Command::new(&host);
+            cli.arg0("qlirgo")
+                .current_dir(root)
+                .env(
+                    "PATH",
+                    format!(":.:bin::{}:", root.join("absolute").display()),
+                )
+                .args([command, "--format=json"]);
+            if explicit {
+                cli.arg(format!("--{name}=./{name}"));
+            }
+            let output = cli.output().unwrap();
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        };
+        let missing = invoke(false);
+        assert_eq!(missing["diagnostics"][0]["id"], "tool_missing", "{missing}");
+        assert!(!marker.exists());
+        marker_tool(&root.join("absolute").join(name), &marker, "absolute");
+        invoke(false);
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "absolute");
+        invoke(true);
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "cwd");
+        fs::remove_file(&marker).unwrap();
+    }
+}
+
+#[test]
+fn a_symlink_launch_uses_bundle_then_verified_launch_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let bundle = root.path().join("bundle");
+    let launch = root.path().join("launch");
+    fs::create_dir(&bundle).unwrap();
+    fs::create_dir(&launch).unwrap();
+    empty_qrate(root.path());
+    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), bundle.join("qlirgo")).unwrap();
+    symlink("../bundle/qlirgo", launch.join("qlirgo")).unwrap();
+    let marker = root.path().join("picked");
+    let run = |expected| {
+        let output = Command::new(launch.join("qlirgo"))
+            .current_dir(root.path())
+            .env("PATH", "/usr/bin:/bin")
+            .args(["fmt", "--check", "--format=json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(fs::read_to_string(&marker).as_deref().unwrap(), expected);
+        fs::remove_file(&marker).unwrap();
+    };
+    marker_tool(&launch.join("qlifmt"), &marker, "launch");
+    run("launch");
+    marker_tool(&bundle.join("qlifmt"), &marker, "bundle");
+    run("bundle");
+}
+
+#[test]
+fn interruption_stops_the_tool_group_and_removes_all_private_stages() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    for signal in [Signal::INT, Signal::TERM] {
+        let root = tempfile::tempdir().unwrap();
+        empty_qrate(root.path());
+        let scratch = root.path().join("scratch");
+        fs::create_dir(&scratch).unwrap();
+        let ready = root.path().join("ready");
+        let tool = root.path().join("slow");
+        fs::write(
+            &tool,
+            format!(
+                r#"#!/bin/sh
+mkdir "$TMPDIR/qlirgo-snapshot-child"
+echo source > "$TMPDIR/qlirgo-snapshot-child/source.qli"
+sleep 60 &
+printf '%s' "$!" > {}
+wait
+"#,
+                quote(&ready)
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(root.path())
+            .env("TMPDIR", &scratch)
+            .args(["fmt", "--check", "--format=json", "--qlifmt=./slow"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&ready).ok().filter(|s| !s.is_empty()) {
+                break pid;
+            }
+            assert!(child.try_wait().unwrap().is_none() && Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        kill_process(Pid::from_child(&child), signal).unwrap();
+        let started = Instant::now();
+        let output = child.wait_with_output().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["diagnostics"][0]["id"], "tool_execution", "{report}");
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+        loop {
+            let state = Command::new("ps")
+                .args(["-p", &pid, "-o", "stat="])
+                .output()
+                .unwrap();
+            let status = String::from_utf8_lossy(&state.stdout);
+            if status.trim().is_empty() || status.trim().starts_with('Z') {
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "descendant {pid} survived"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

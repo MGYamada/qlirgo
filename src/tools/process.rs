@@ -4,6 +4,9 @@ use std::process::Command;
 
 use crate::report::Diagnostic;
 
+#[cfg(unix)]
+pub(crate) use unix::{ToolScope, check_interruption, install_cli_handlers};
+
 pub(super) const DEFAULT_STDOUT_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -57,11 +60,77 @@ mod unix {
 
     use crate::tools::response::transport;
 
+    struct Signals {
+        immediate: Arc<AtomicBool>,
+        interrupted: Arc<AtomicBool>,
+    }
+
+    static SIGNALS: std::sync::OnceLock<Signals> = std::sync::OnceLock::new();
+
+    /// Defer termination only while a selected tool and its stages have owners.
+    pub(crate) struct ToolScope;
+
+    impl ToolScope {
+        pub(crate) fn enter() -> Result<Self, Diagnostic> {
+            check_interruption()?;
+            if let Some(signals) = SIGNALS.get() {
+                signals.immediate.store(false, Ordering::SeqCst);
+            }
+            Ok(Self)
+        }
+    }
+
+    impl Drop for ToolScope {
+        fn drop(&mut self) {
+            if let Some(signals) = SIGNALS.get() {
+                signals.immediate.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// Only the CLI may change signal handling. Library callers retain their
+    /// handlers. A second interrupt restores immediate termination.
+    pub(crate) fn install_cli_handlers() -> Result<(), Diagnostic> {
+        use signal_hook::{
+            consts::{SIGINT, SIGTERM},
+            flag,
+        };
+        let immediate = Arc::new(AtomicBool::new(true));
+        let interrupted = Arc::new(AtomicBool::new(false));
+        for signal in [SIGINT, SIGTERM] {
+            flag::register_conditional_default(signal, Arc::clone(&immediate))
+                .and_then(|_| flag::register(signal, Arc::clone(&interrupted)))
+                .and_then(|_| flag::register(signal, Arc::clone(&immediate)))
+                .map_err(|error| {
+                    execution_error(format!("Cannot handle tool interruption: {error}"))
+                })?;
+        }
+        SIGNALS
+            .set(Signals {
+                immediate,
+                interrupted,
+            })
+            .map_err(|_| execution_error("Tool handlers already installed."))
+    }
+
+    pub(crate) fn check_interruption() -> Result<(), Diagnostic> {
+        if SIGNALS
+            .get()
+            .is_some_and(|flags| flags.interrupted.load(Ordering::SeqCst))
+        {
+            return Err(execution_error("Selected-tool execution was interrupted."));
+        }
+        Ok(())
+    }
+
     #[derive(Debug)]
     pub(super) struct ToolChild {
         child: Child,
         group: Pid,
         finished: bool,
+        // Outlive group termination, including SIGKILL at the deadline. Child
+        // snapshots in this directory are removed by the surviving parent.
+        _scratch: tempfile::TempDir,
     }
 
     impl ToolChild {
@@ -137,7 +206,19 @@ mod unix {
         timeout: Duration,
         stdout_limit: usize,
     ) -> Result<ToolOutput, Diagnostic> {
+        check_interruption()?;
+        let scratch = tempfile::Builder::new()
+            .prefix("qlirgo-child-")
+            .tempdir()
+            .map_err(|error| {
+                execution_error(format!("Cannot create tool scratch directory: {error}"))
+            })?;
+        let scratch_path = scratch
+            .path()
+            .canonicalize()
+            .map_err(|error| execution_error(error.to_string()))?;
         command
+            .env("TMPDIR", scratch_path)
             .process_group(0)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -149,6 +230,7 @@ mod unix {
             group: Pid::from_child(&child),
             child,
             finished: false,
+            _scratch: scratch,
         };
         let stdout = child.child.stdout.take().expect("piped child stdout");
         let stderr = child.child.stderr.take().expect("piped child stderr");
@@ -180,9 +262,12 @@ mod unix {
         }
         drop(sender);
         let mut stdout = Vec::new();
-        for _ in 0..2 {
+        let mut remaining_streams = 2;
+        while remaining_streams > 0 {
+            check_interruption()?;
             let remaining = deadline.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(remaining) {
+            match receiver.recv_timeout(remaining.min(Duration::from_millis(25))) {
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
                 Ok((is_stdout, limit, Ok(bytes))) if bytes.len() <= limit => {
                     if !is_stdout && !bytes.is_empty() {
                         return Err(transport(
@@ -201,9 +286,11 @@ mod unix {
                 Ok((_, _, Err(message))) => return Err(transport(message)),
                 Err(_) => return Err(deadline_error()),
             }
+            remaining_streams -= 1;
         }
         // Closing both streams does not exempt a live tool from the execution deadline.
         let status = loop {
+            check_interruption()?;
             match child.child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
@@ -272,6 +359,30 @@ mod unix {
                 descendant_is_dead(&pid),
                 "Descendant {pid} survived tool cleanup"
             );
+        }
+
+        #[test]
+        fn deadline_removes_child_owned_snapshots() {
+            let root = tempfile::tempdir().unwrap();
+            let marker = root.path().join("temporary-path");
+            let mut command = Command::new("sh");
+            command
+                .args([
+                    "-c",
+                    r#"
+                mkdir "$TMPDIR/qlirgo-snapshot-test" || exit 2
+                echo source > "$TMPDIR/qlirgo-snapshot-test/source.qli"
+                printf '%s' "$TMPDIR" > "$1"
+                sleep 60
+            "#,
+                    "sh",
+                ])
+                .arg(&marker);
+            let failure =
+                capture(&mut command, Duration::from_secs(2), DEFAULT_STDOUT_LIMIT).unwrap_err();
+            assert_eq!(failure.id, "tool_execution");
+            let path = std::path::PathBuf::from(fs::read_to_string(marker).unwrap());
+            assert!(!path.exists(), "Child state survived: {path:?}");
         }
 
         #[test]

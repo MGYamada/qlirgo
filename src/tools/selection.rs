@@ -25,6 +25,30 @@ fn executable(path: &Path) -> bool {
     })
 }
 
+fn search_path() -> impl Iterator<Item = PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|directory| directory.is_absolute())
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+// Linux resolves /proc/self/exe before returning current_exe. Recover a
+// symlink launch only if its path actually resolves to this executable.
+fn launch_directory(resolved: &Path) -> Option<PathBuf> {
+    let argument = PathBuf::from(std::env::args_os().next()?);
+    let launch = if argument.parent()?.as_os_str().is_empty() {
+        search_path()
+            .map(|directory| directory.join(&argument))
+            .find(|path| executable(path))?
+    } else {
+        argument
+    };
+    if fs::canonicalize(&launch).ok()? != resolved {
+        return None;
+    }
+    fs::canonicalize(launch.parent()?).ok()
+}
+
 pub(super) fn find_tool(tool_name: &str, explicit: Option<&Path>) -> Result<PathBuf, Diagnostic> {
     if let Some(path) = explicit {
         if executable(path) {
@@ -47,44 +71,40 @@ pub(super) fn find_tool(tool_name: &str, explicit: Option<&Path>) -> Result<Path
     } else {
         tool_name.to_owned()
     };
-    if let Ok(current) = std::env::current_exe() {
-        let resolved = fs::canonicalize(&current).ok();
-        for directory in current.parent().into_iter().chain(
-            resolved
-                .as_deref()
-                .and_then(Path::parent)
-                .filter(|directory| Some(*directory) != current.parent()),
-        ) {
-            let sibling = directory.join(&name);
-            if executable(&sibling) {
-                return fs::canonicalize(&sibling).map_err(|failure| {
-                    error(
-                        "tool_missing",
-                        "tool",
-                        format!("Cannot resolve sibling {tool_name}: {failure}"),
-                    )
-                });
-            }
+    let image = std::env::current_exe().and_then(fs::canonicalize).ok();
+    let bundle = image.as_deref().and_then(Path::parent);
+    let launch = image.as_deref().and_then(launch_directory);
+    for directory in bundle
+        .into_iter()
+        .chain(launch.as_deref().filter(|dir| Some(*dir) != bundle))
+    {
+        let sibling = directory.join(&name);
+        if executable(&sibling) {
+            return fs::canonicalize(&sibling).map_err(|failure| {
+                error(
+                    "tool_missing",
+                    "tool",
+                    format!("Cannot resolve sibling {tool_name}: {failure}"),
+                )
+            });
         }
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path) {
-            let candidate = directory.join(&name);
-            if executable(&candidate) {
-                return fs::canonicalize(&candidate).map_err(|e| {
-                    error(
-                        "tool_missing",
-                        "tool",
-                        format!("Cannot resolve {tool_name} on PATH: {e}"),
-                    )
-                });
-            }
+    for directory in search_path() {
+        let candidate = directory.join(&name);
+        if executable(&candidate) {
+            return fs::canonicalize(&candidate).map_err(|e| {
+                error(
+                    "tool_missing",
+                    "tool",
+                    format!("Cannot resolve {tool_name} on PATH: {e}"),
+                )
+            });
         }
     }
     let mut diagnostic = error(
         "tool_missing",
         "tool",
-        format!("{tool_name} was not found beside qlirgo or on PATH."),
+        format!("{tool_name} was not found beside qlirgo or in an absolute PATH directory."),
     );
     diagnostic.suggestion =
         Some(format!("Install the matching bundle or supply --{tool_name}=PATH.").into());
