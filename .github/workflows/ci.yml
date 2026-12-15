@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Verify AGENTS.md and CLAUDE.md
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: leanprover-community/mathlib4
           ref: 56a005855ea17e0b0958f73ec801ae140b0a1679
@@ -90,7 +90,7 @@ jobs:
         os: ["ubuntu-latest", "macos-latest"]
         toolchain: ["1.85.0", "1.99.1"]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Prepare development toolchain
@@ -186,7 +186,7 @@ jobs:
           python3 scripts/test_doc_examples.py --bin-dir="$release_source_dir/target/release"
           python3 scripts/test_stdlib_evidence.py
       - name: Retain documentation example observations
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: documentation-examples-${{ matrix.os }}-${{ matrix.toolchain }}
           path: ${{ runner.temp }}/documentation-examples.json
@@ -269,13 +269,13 @@ jobs:
             --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/stable-lint-comparison.json"
       - name: Retain lint comparisons
         if: always() && matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: qlilint-comparison
           path: ${{ runner.temp }}/qlilint-comparison/*.json
           if-no-files-found: ignore
       - name: Retain actual dependency associations and native preparation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: linked-inputs-${{ matrix.os }}-${{ matrix.toolchain }}
