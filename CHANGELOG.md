@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a development example for offline review of pinned pair trial
+  receipts and their doctor and check results before drafting or replay.
 - Bind 0.3.3 pair declarations to the version-2 sparse finite matrix wire,
   the wide scalar profile, upstream GMP linkage and GMP-free support crate.
   Preserve the 0.3.1 and 0.3.2 declaration profiles.
