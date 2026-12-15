@@ -363,9 +363,11 @@ class ProjectBoundaryTests(unittest.TestCase):
     def test_audit_rejects_a_valid_engine_pin_from_the_other_release(self):
         path = self.root / "rust/qlilint/Cargo.toml"
         old = 'qleisli = "=0.3.1"'
-        new = 'qleisli = { package = "qleisli-tooling", version = "=0.3.2" }'
         version = verify_versions(self.root)
+        support = "0.3.2" if version == "0.3.1" else version
+        new = f'qleisli = {{ package = "qleisli-tooling", version = "={support}" }}'
         other, before, after = ("0.3.2", old, new) if version == "0.3.1" else ("0.3.1", new, old)
+        self.assertIn(before, path.read_text())
         path.write_text(path.read_text().replace(before, after).replace(f'version = "{version}"', f'version = "{other}"', 1))
         with self.assertRaisesRegex(RuntimeError, "Mixed bundle and engine"):
             audit(self.root)

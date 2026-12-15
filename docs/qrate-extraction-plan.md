@@ -44,7 +44,7 @@ changing its version or establishing a change to its Qleisli interface.
 1. Give each development package its own Cargo workspace, explicit dependencies,
    lockfile, and toolchain configuration; exclude it from the root workspace.
    Preserve Rust edition 2024, Rust 1.85 support and the unsafe-code prohibition.
-   Pin `qleisli-tooling` to `=0.3.2` under the `qleisli` alias.
+   Pin `qleisli-tooling` to `=0.3.3` under the `qleisli` alias.
 2. Register component-owned CLI and integration-test targets. Canonical engines,
    CLI sources, and tests must not depend on the root `qlirgo_tools` facade. Thin
    root adapters reuse those sources for the public bundle.

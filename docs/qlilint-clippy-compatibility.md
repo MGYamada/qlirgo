@@ -3,7 +3,7 @@
 The comparison target for qlirgo 0.2.1 through 0.2.3 is Clippy 0.1.100 from Rust 1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`. Those releases link Qleisli 0.3.0. Rust 1.100.1 is used by the developer comparison.
 
 The current qlirgo implementation supports Rust 1.85 and pins
-`qleisli-tooling` to `=0.3.2`, with its matching native checker and bundled std.
+`qleisli-tooling` to `=0.3.3`, with its matching native checker and bundled std.
 
 ## Lint inventory and status
 
