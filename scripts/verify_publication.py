@@ -10,6 +10,7 @@ import subprocess
 import tomllib
 
 from distribution import verify_published_assets
+from qleisli_dependency import SUPPORT_NAME, check_declaration
 from release_version import is_prerelease, release_order
 
 
@@ -30,7 +31,7 @@ REVIEWED_032 = {
 }
 
 
-def release_commit(repository, version):
+def tagged_release(repository, version):
     """Read the tagged manifest without checking out or importing tagged code."""
     release_order(version)
     commit = subprocess.check_output(
@@ -42,11 +43,20 @@ def release_commit(repository, version):
     expected = REVIEWED_032["qlirgo_commit"] if version == "0.3.2" else HISTORICAL_COMMITS.get(version)
     if expected and commit != expected:
         raise ValueError("The release tag differs from the recorded publication")
-    manifest = subprocess.check_output(["git", "show", f"{commit}:Cargo.toml"], cwd=repository, text=True)
-    package = tomllib.loads(manifest)["package"]
+    manifest = tomllib.loads(subprocess.check_output(["git", "show", f"{commit}:Cargo.toml"],
+                                                     cwd=repository, text=True))
+    package = manifest["package"]
     if package["name"] != "qlirgo" or package["version"] != version:
         raise ValueError("Tagged Cargo.toml differs from the requested qlirgo version")
-    return commit
+    return commit, manifest
+
+
+def linked_support_version(manifest):
+    pin = manifest["workspace"]["dependencies"]["qleisli"]["version"]
+    version = pin.removeprefix("=")
+    release_order(version)
+    check_declaration(manifest, SUPPORT_NAME, version)
+    return version
 
 
 def bind_tag(version, previous, commit, supplied):
@@ -119,11 +129,13 @@ def main():
     assets.add_argument("--checksums-sha256", required=True)
     args = parser.parse_args()
     if args.command == "tag":
-        commit = release_commit(args.source, args.version)
+        commit, manifest = tagged_release(args.source, args.version)
         reviewed = {key: getattr(args, key) for key in REVIEWED_032}
         outputs = bind_tag(args.version, args.previous, commit, reviewed)
+        if outputs["registry"] == "true":
+            outputs["support_version"] = linked_support_version(manifest)
         if outputs["previous"]:
-            outputs["previous_commit"] = release_commit(args.source, outputs["previous"])
+            outputs["previous_commit"], _ = tagged_release(args.source, outputs["previous"])
         for key, value in outputs.items():
             print(f"{key}={value}")
     else:

@@ -15,8 +15,11 @@ from unittest.mock import patch
 
 from qleisli_dependency import (check_product_pin, complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
-from registry_handoff import QLIRGO_CRATE, RECEIPT, SUPPORT_CRATE, check_handoff, main as handoff_main, retain_handoff
+from registry_handoff import RECEIPT, RegistryVersions, check_handoff, main as handoff_main, retain_handoff
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
+
+QLIRGO_CRATE = "qlirgo-0.3.2.crate"
+SUPPORT_CRATE = "qleisli-tooling-0.3.2.crate"
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -305,33 +308,37 @@ class DependencyAssociationTests(unittest.TestCase):
 
 class SupportRegistryTests(unittest.TestCase):
     def setUp(self):
+        self.prepare_registry("0.3.2", "0.3.2")
+
+    def prepare_registry(self, product, support):
+        self.versions = RegistryVersions(product, support)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name).resolve()
         self.manifest = root / "Cargo.toml"
-        self.manifest.write_text('[package]\nname="qlirgo"\nversion="0.3.2"\n[dependencies]\n'
-                                 'qleisli={package="qleisli-tooling",version="=0.3.2"}\n')
+        self.manifest.write_text(f'[package]\nname="qlirgo"\nversion="{product}"\n[dependencies]\n'
+                                 f'qleisli={{package="qleisli-tooling",version="={support}"}}\n')
         self.manifest.with_name("Cargo.toml.orig").write_bytes(self.manifest.read_bytes())
         self.lock = self.manifest.with_name("Cargo.lock")
         self.home = root / "cargo-home"
-        self.source = self.home / "registry/src/index.crates.io-fixture/qleisli-tooling-0.3.2"
+        self.source = self.home / f"registry/src/index.crates.io-fixture/qleisli-tooling-{support}"
         self.source.mkdir(parents=True)
-        (self.source / "Cargo.toml").write_text('[package]\nname="qleisli-tooling"\nversion="0.3.2"\n')
+        (self.source / "Cargo.toml").write_text(f'[package]\nname="qleisli-tooling"\nversion="{support}"\n')
         (self.source / "NOTICE").write_text("Synthetic support archive")
-        self.archive = self.home / "registry/cache/index.crates.io-fixture/qleisli-tooling-0.3.2.crate"
+        self.archive = self.home / f"registry/cache/index.crates.io-fixture/qleisli-tooling-{support}.crate"
         self.archive.parent.mkdir(parents=True)
         with tarfile.open(self.archive, "w:gz") as archive:
             archive.add(self.source, arcname=self.source.name)
         self.checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         registry = "registry+https://github.com/rust-lang/crates.io-index"
-        self.lock.write_text('version=4\n[[package]]\nname="qlirgo"\nversion="0.3.2"\n'
-                             '[[package]]\nname="qleisli-tooling"\nversion="0.3.2"\n'
+        self.lock.write_text(f'version=4\n[[package]]\nname="qlirgo"\nversion="{product}"\n'
+                             f'[[package]]\nname="qleisli-tooling"\nversion="{support}"\n'
                              f'source="{registry}"\nchecksum="{self.checksum}"\n')
         self.metadata = {
             "version": 1,
             "packages": [
-                {"id": "qlirgo", "name": "qlirgo", "version": "0.3.2", "manifest_path": str(self.manifest)},
-                {"id": "support", "name": "qleisli-tooling", "version": "0.3.2", "source": registry,
+                {"id": "qlirgo", "name": "qlirgo", "version": product, "manifest_path": str(self.manifest)},
+                {"id": "support", "name": "qleisli-tooling", "version": support, "source": registry,
                  "manifest_path": str(self.source / "Cargo.toml"),
                  "targets": [{"name": "qleisli_tooling", "kind": ["lib"]}]},
             ],
@@ -439,13 +446,14 @@ class SupportRegistryTests(unittest.TestCase):
                     self.receipt()
 
     def public_fixture(self, work):
-        source = self.source.with_name("qlirgo-0.3.2")
+        product = self.versions.qlirgo
+        source = self.source.with_name(f"qlirgo-{product}")
         source.mkdir()
         for path in (self.manifest, self.manifest.with_name("Cargo.toml.orig"), self.lock):
             shutil.copyfile(path, source / path.name)
         commit = "a" * 40
         (source / ".cargo_vcs_info.json").write_text(json.dumps({"git": {"sha1": commit}, "path_in_vcs": ""}))
-        crate = self.archive.with_name("qlirgo-0.3.2.crate")
+        crate = self.archive.with_name(f"qlirgo-{product}.crate")
         with tarfile.open(crate, "w:gz") as archive:
             archive.add(source, arcname=source.name)
         digest = hashlib.sha256(crate.read_bytes()).hexdigest()
@@ -463,6 +471,7 @@ class SupportRegistryTests(unittest.TestCase):
             self.assertEqual(args[0], Path("/reviewed/cargo"))
             trace.append(args[1:])
             if args[1] == "info":
+                self.assertEqual(args[2:], ["--registry", "crates-io", f"qlirgo@{product}"])
                 shutil.copytree(self.home / "registry", work / "cargo/registry")
             if args[1] == "metadata":
                 metadata = copy.deepcopy(self.metadata)
@@ -471,15 +480,15 @@ class SupportRegistryTests(unittest.TestCase):
                     row["manifest_path"] = str(work / "cargo" / folder.relative_to(self.home) / "Cargo.toml")
                 return json.dumps(metadata).encode()
             if args[1] == "install":
-                self.assertEqual(args[2:11], ["qlirgo", "--registry", "crates-io", "--version", "=0.3.2",
+                self.assertEqual(args[2:11], ["qlirgo", "--registry", "crates-io", "--version", f"={product}",
                                              "--locked", "--bins", "--target", target])
                 self.assertEqual(args[11:], ["--root", work / "installed"])
                 prefix = work / "installed"
                 (prefix / "bin").mkdir(parents=True)
                 (prefix / ".crates2.json").write_text(json.dumps({
-                    "installs": {f"qlirgo 0.3.2 ({REGISTRY})": {
+                    "installs": {f"qlirgo {product} ({REGISTRY})": {
                         "target": target, "bins": list(TOOLS), "rustc": compiler,
-                        "profile": "release", "version_req": "=0.3.2",
+                        "profile": "release", "version_req": f"={product}",
                     }}
                 }))
                 for name in TOOLS:
@@ -496,17 +505,18 @@ class SupportRegistryTests(unittest.TestCase):
         def version(path, args, environment, tool):
             self.assertEqual(args, ["--version"])
             self.assertEqual(path.parent, work / "installed/bin")
-            return dict(command="version", result=dict(tool=dict(name=tool, version="0.3.2",
-                qleisli_version="0.3.2", executable_sha256=sha256(path.read_bytes()))))
+            return dict(command="version", result=dict(tool=dict(name=tool, version=self.versions.qlirgo,
+                qleisli_version=self.versions.support, executable_sha256=sha256(path.read_bytes()))))
 
         with patch("verify_published_registry.cargo_toolchain",
                    return_value=(Path("/reviewed/cargo"), Path("/reviewed/rustc"))), \
                 patch("verify_published_registry.subprocess.check_output", side_effect=command), \
                 patch("verify_published_registry.platform.platform", return_value="test native host"), \
                 patch("verify_published_registry.invoke", side_effect=version):
-            receipt = verify(work, target, commit, digest, self.checksum)
+            receipt = verify(work, target, commit, digest, self.checksum, self.versions)
         self.assertEqual([call[0] for call in trace], ["info", "fetch", "metadata", "install"])
-        self.assertEqual(receipt["qlirgo_version"], "0.3.2")
+        self.assertEqual(receipt["qlirgo_version"], self.versions.qlirgo)
+        self.assertEqual(receipt["support"]["package_version"], self.versions.support)
         self.assertEqual(receipt["registry"], REGISTRY)
         self.assertEqual(receipt["qlirgo_archive"]["sha256"], digest)
         self.assertEqual(receipt["support"]["archive_sha256"], self.checksum)
@@ -517,13 +527,45 @@ class SupportRegistryTests(unittest.TestCase):
         self.verified_build()
 
     def test_public_registry_handoff_survives_the_clean_installation_and_keeps_native_modes(self):
+        self.check_registry_cli()
+
+    def test_later_registry_releases_keep_the_product_and_support_versions_distinct(self):
+        for product, support in (("0.3.3", "0.3.2"), ("0.3.4-beta.2", "0.3.3")):
+            with self.subTest(product=product, support=support):
+                self.prepare_registry(product, support)
+                self.check_registry_cli()
+
+    def test_registry_install_rejects_either_wrong_executable_version(self):
+        self.prepare_registry("0.3.3", "0.3.2")
+        work, receipt = self.verified_build()
+        prefix = work / "installed"
+        for field, wrong in (("version", "0.3.2"), ("qleisli_version", "0.3.3")):
+            def wrong_identity(binary, args, environment, name):
+                tool = dict(name=name, version="0.3.3", qleisli_version="0.3.2",
+                            executable_sha256=sha256(binary.read_bytes()))
+                tool[field] = wrong
+                return dict(command="version", result=dict(tool=tool))
+
+            with self.subTest(field=field), patch("verify_published_registry.invoke", side_effect=wrong_identity), \
+                    self.assertRaisesRegex(RuntimeError, "linked Qleisli version"):
+                installed_tools(prefix, receipt["target"], receipt["rustc"], {}, self.versions)
+
+    def test_registry_pair_requires_canonical_versions_before_selecting_archives(self):
+        for invalid in ("0.3", "0.3.*", "0.3.3/old", "0.3.3\n", "=0.3.3"):
+            for product, support in ((invalid, "0.3.2"), ("0.3.3", invalid)):
+                with self.subTest(product=product, support=support), self.assertRaises(ValueError):
+                    RegistryVersions(product, support)
+
+    def check_registry_cli(self):
         work, receipt = self.verified_build()
         output = work.parent / "registry.tar"
+        versions = ["--qlirgo-version", self.versions.qlirgo, "--support-version", self.versions.support]
         args = ["verify_published_registry.py", "--target", receipt["target"],
                 "--qlirgo-commit", receipt["qlirgo_commit"], "--qlirgo-sha256", receipt["qlirgo_archive"]["sha256"],
-                "--support-sha256", self.checksum, "--retain-archive", str(output)]
+                "--support-sha256", self.checksum, "--retain-archive", str(output), *versions]
 
         def verified_install(directory, *inputs):
+            self.assertEqual(inputs[-1], self.versions)
             shutil.copytree(work, directory, dirs_exist_ok=True)
             return receipt.copy()
 
@@ -538,20 +580,24 @@ class SupportRegistryTests(unittest.TestCase):
         self.assertEqual(identity["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
         self.assertEqual(record["producer"]["attempt"], 2)
         check = ["registry_handoff.py", "--archive", str(output), "--sha256", identity["sha256"],
-                 "--target", receipt["target"]]
+                 "--target", receipt["target"], *versions]
         with patch("sys.argv", check), patch("builtins.print") as emit, \
                 patch("subprocess.Popen", side_effect=AssertionError("Offline validation started a process")):
             handoff_main()
         self.assertEqual(json.loads(emit.call_args.args[0]), record)
         with tarfile.open(output) as archive:
-            expected = [RECEIPT, QLIRGO_CRATE, SUPPORT_CRATE] + ["bin/" + name for name in TOOLS]
+            crates = [f"qlirgo-{self.versions.qlirgo}.crate", f"qleisli-tooling-{self.versions.support}.crate"]
+            expected = [RECEIPT, *crates] + ["bin/" + name for name in TOOLS]
             self.assertEqual(archive.getnames(), expected)
             for name in TOOLS:
                 entry = archive.getmember("bin/" + name)
                 self.assertEqual(entry.mode, 0o755)
                 self.assertEqual(archive.extractfile(entry).read(), name.encode())
-            for name in (QLIRGO_CRATE, SUPPORT_CRATE):
+            for name in crates:
                 self.assertEqual(archive.extractfile(name).read(), (self.archive.parent / name).read_bytes())
+        for wrong in (RegistryVersions("0.9.9", self.versions.support), RegistryVersions(self.versions.qlirgo, "0.9.9")):
+            with self.assertRaisesRegex(RuntimeError, "wrong build"):
+                check_handoff(output, identity["sha256"], receipt["target"], wrong)
         with self.assertRaisesRegex(RuntimeError, "wrong build"):
             check_handoff(output, identity["sha256"], TARGETS[1])
         with self.assertRaisesRegex(RuntimeError, "SHA-256 differs"):

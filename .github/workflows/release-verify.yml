@@ -42,6 +42,7 @@ jobs:
       previous: ${{ steps.tag.outputs.previous }}
       previous_commit: ${{ steps.tag.outputs.previous_commit }}
       qlirgo_sha256: ${{ steps.tag.outputs.qlirgo_sha256 }}
+      support_version: ${{ steps.tag.outputs.support_version }}
       support_sha256: ${{ steps.tag.outputs.support_sha256 }}
       checksums_sha256: ${{ steps.tag.outputs.checksums_sha256 }}
     env:
@@ -262,11 +263,14 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           RELEASE_COMMIT: ${{ needs.review.outputs.commit }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          SUPPORT_VERSION: ${{ needs.review.outputs.support_version }}
           QLIRGO_SHA256: ${{ needs.review.outputs.qlirgo_sha256 }}
           SUPPORT_SHA256: ${{ needs.review.outputs.support_sha256 }}
         run: |
           rustup toolchain install 1.85.0 --profile minimal
           python3 scripts/verify_published_registry.py \
+            --qlirgo-version="$RELEASE_VERSION" --support-version="$SUPPORT_VERSION" \
             --target="$TARGET" --qlirgo-commit="$RELEASE_COMMIT" \
             --qlirgo-sha256="$QLIRGO_SHA256" --support-sha256="$SUPPORT_SHA256" \
             --retain-archive="$RUNNER_TEMP/qlirgo-published-registry.tar" \

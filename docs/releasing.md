@@ -350,16 +350,24 @@ and native checker manifest from each job.
 
 The native Rust 1.85 jobs check the acquired registry packages,
 the exact support alias and lock, and the installed four executable identities.
+They select the qlirgo crate by the requested product version and read the
+linked `qleisli-tooling` version independently from the exact `qleisli`
+alias in the tagged root manifest. The registry verifier checks those
+two versions against the normalized crate, its lock and the installed tools.
 Each target's Actions artifact contains the JSON build record and a tar file
 for use in the separate installed-pair rehearsal. Retain the record with the
 authorized acquisition inputs. The registry build uses the published crate
 and lock without Cargo overrides.
 
 To verify the same registry acquisition and install on a supported native host,
-run the workflow command from the trusted verifier checkout.
+run the workflow command from the trusted verifier checkout. Set
+`qlirgo_version` to the release version without the tag's `v` and
+`support_version` to the exact linked version without the leading `=`.
+For v0.3.2 both values are `0.3.2`.
 
 ```sh
 python3 scripts/verify_published_registry.py \
+  --qlirgo-version "$qlirgo_version" --support-version "$support_version" \
   --target "$native_target" --qlirgo-commit "$approved_qlirgo_commit" \
   --qlirgo-sha256 "$approved_qlirgo_sha256" --support-sha256 "$approved_support_sha256" \
   --retain-archive "$handoff" > "$build_record"
@@ -378,6 +386,7 @@ check the retained bytes offline on the acquisition host.
 
 ```sh
 python3 scripts/registry_handoff.py --archive "$handoff" \
+  --qlirgo-version "$qlirgo_version" --support-version "$support_version" \
   --sha256 "$approved_handoff_sha256" --target "$native_target"
 ```
 

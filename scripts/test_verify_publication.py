@@ -9,7 +9,9 @@ import tempfile
 import unittest
 
 from distribution import TARGETS, bundle_name
-from verify_publication import HISTORICAL_COMMITS, REVIEWED_032, bind_tag, release_commit, verify_downloads
+from verify_publication import (
+    HISTORICAL_COMMITS, REVIEWED_032, bind_tag, linked_support_version, tagged_release, verify_downloads,
+)
 
 
 class PublicationTests(unittest.TestCase):
@@ -25,7 +27,9 @@ class PublicationTests(unittest.TestCase):
 
             git("init", "-q", "-b", "reviewed")
             manifest = root / "Cargo.toml"
-            manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.3"\n')
+            manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.3"\n'
+                                '[dependencies]\nqleisli={workspace=true}\n'
+                                '[workspace.dependencies]\nqleisli={package="qleisli-tooling",version="=0.3.2"}\n')
             git("add", "Cargo.toml")
             git("commit", "-qm", "released")
             first = git("rev-parse", "HEAD")
@@ -40,11 +44,19 @@ class PublicationTests(unittest.TestCase):
             manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.6"\n')
             git("commit", "-qam", "verifier")
             head = git("rev-parse", "HEAD")
-            self.assertEqual(release_commit(root, "0.3.3"), first)
+            commit, tagged = tagged_release(root, "0.3.3")
+            self.assertEqual(commit, first)
+            self.assertEqual(linked_support_version(tagged), "0.3.2")
+            pin = tagged["workspace"]["dependencies"]["qleisli"]
+            pin["version"] = "=0.3.3"
+            self.assertEqual(linked_support_version(tagged), "0.3.3")
+            pin["version"] = "0.3.3"
+            with self.assertRaisesRegex(RuntimeError, "exact registry support"):
+                linked_support_version(tagged)
             for version, reason in (("0.3.1", "recorded publication"), ("0.3.4", "history"),
                                     ("0.3.5", "Tagged Cargo.toml"), ("0.3.3^", "canonical")):
                 with self.subTest(version=version), self.assertRaisesRegex(ValueError, reason):
-                    release_commit(root, version)
+                    tagged_release(root, version)
             self.assertEqual(git("rev-parse", "HEAD"), head)
             self.assertEqual(git("status", "--porcelain"), "")
 
