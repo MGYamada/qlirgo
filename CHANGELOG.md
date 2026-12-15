@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify published GitHub assets, real installer upgrades and registry
+  builds against the same reviewed tag and checksums for 0.3.2 and later.
+
 - Parse Linux build trace arguments separately from resolved file
   descriptors. Audit `execveat` launches and reject incomplete calls.
 

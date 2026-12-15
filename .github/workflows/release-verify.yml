@@ -6,22 +6,26 @@ on:
       version:
         description: Published version to verify
         required: true
-        default: "0.3.1"
+        default: "0.3.2"
         type: string
       previous_version:
-        description: Previous release or prerelease for the upgrade check
+        description: Previous release for the upgrade check (0.3.1 by default for 0.3.2)
         required: false
         type: string
       qlirgo_commit:
-        description: Reviewed qlirgo source commit for v0.3.2
+        description: Reviewed qlirgo source commit for v0.3.2 or later
         required: false
         type: string
       qlirgo_sha256:
-        description: Approved qlirgo crates.io archive SHA-256 for v0.3.2
+        description: Approved qlirgo crates.io archive SHA-256 for v0.3.2 or later
         required: false
         type: string
       support_sha256:
-        description: Approved qleisli-tooling crates.io archive SHA-256 for v0.3.2
+        description: Approved qleisli-tooling crates.io archive SHA-256 for v0.3.2 or later
+        required: false
+        type: string
+      checksums_sha256:
+        description: Approved SHA-256 of the candidate SHA256SUMS (required after 0.3.2)
         required: false
         type: string
 
@@ -29,8 +33,45 @@ permissions:
   contents: read
 
 jobs:
+  review:
+    name: Bind reviewed inputs to the release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      registry: ${{ steps.tag.outputs.registry }}
+      previous: ${{ steps.tag.outputs.previous }}
+      qlirgo_sha256: ${{ steps.tag.outputs.qlirgo_sha256 }}
+      support_sha256: ${{ steps.tag.outputs.support_sha256 }}
+      checksums_sha256: ${{ steps.tag.outputs.checksums_sha256 }}
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate the requested tag name
+        run: python3 -B scripts/release_version.py -- "$RELEASE_VERSION"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          path: .tagged-release
+          persist-credentials: false
+      - name: Match the tagged package and review record
+        id: tag
+        shell: bash
+        env:
+          PREVIOUS: ${{ inputs.previous_version }}
+          QLIRGO_COMMIT: ${{ inputs.qlirgo_commit }}
+          QLIRGO_SHA256: ${{ inputs.qlirgo_sha256 }}
+          SUPPORT_SHA256: ${{ inputs.support_sha256 }}
+          CHECKSUMS_SHA256: ${{ inputs.checksums_sha256 }}
+        run: |
+          python3 -B scripts/verify_publication.py tag "$RELEASE_VERSION" --source .tagged-release \
+            --previous="$PREVIOUS" --qlirgo-commit="$QLIRGO_COMMIT" --qlirgo-sha256="$QLIRGO_SHA256" \
+            --support-sha256="$SUPPORT_SHA256" --checksums-sha256="$CHECKSUMS_SHA256" >> "$GITHUB_OUTPUT"
+
   published:
-    if: inputs.version != '0.3.2'
+    needs: review
     name: Published ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     # Intel macOS replays the native kernel from source before validating the archive.
@@ -48,11 +89,11 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_TARGET: ${{ matrix.target }}
-      GH_TOKEN: ${{ github.token }}
+      CHECKSUMS_SHA256: ${{ needs.review.outputs.checksums_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: v${{ inputs.version }}
+          ref: ${{ needs.review.outputs.commit }}
           persist-credentials: false
       - name: Check out the workflow's inventory verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -60,14 +101,24 @@ jobs:
           ref: ${{ github.sha }}
           path: .release-verifier
           persist-credentials: false
-      - name: Validate the requested version and prerelease status
+      - name: Download the published files and check the candidate digests
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           release_channel=$(python3 .release-verifier/scripts/release_version.py --channel "$RELEASE_VERSION")
           printf 'RELEASE_CHANNEL=%s\n' "$release_channel" >> "$GITHUB_ENV"
-          export RELEASE_CHANNEL="$release_channel"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$RELEASE_VERSION" > "$RUNNER_TEMP/release-metadata.json"
-          python3 -c 'import json, os, sys; version=os.environ["RELEASE_VERSION"]; release=json.load(open(os.environ["RUNNER_TEMP"] + "/release-metadata.json")); assert release["tag_name"] == "v" + version and not release["draft"] and release["prerelease"] == (os.environ["RELEASE_CHANNEL"] != "stable")'
+          assets="$RUNNER_TEMP/published-assets"
+          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$assets"
+          python3 -B .release-verifier/scripts/verify_publication.py assets "$RELEASE_VERSION" \
+            --directory="$assets" --metadata="$RUNNER_TEMP/release-metadata.json" --checksums-sha256="$CHECKSUMS_SHA256"
+          python3 scripts/distribution.py collect --artifact-dir="$assets" --output-dir="$RUNNER_TEMP/validated-assets"
+          cmp "$assets/SHA256SUMS" "$RUNNER_TEMP/validated-assets/SHA256SUMS"
+          cmp "$assets/install.sh" install.sh
+          archive="qlirgo-$RELEASE_VERSION-$RELEASE_TARGET.tar.gz"
+          awk -v name="$archive" '$2 == name {print $1}' "$assets/SHA256SUMS" > "$RUNNER_TEMP/archive.sha256"
+          test -s "$RUNNER_TEMP/archive.sha256"
       - name: Bind the actual registry dependency for runtime checking
         shell: bash
         run: |
@@ -81,20 +132,20 @@ jobs:
           cargo "+$release_toolchain" metadata --frozen --format-version=1 > "$RUNNER_TEMP/published-dependencies.json"
           qleisli_source_root="$(python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/published-dependencies.json" --manifest-path=Cargo.toml)"
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
-      - name: Prepare the linked Qleisli kernel
-        uses: ./.github/actions/beta-kernel
-      - name: Download and validate the complete published asset set
+      - name: Prepare the historical Qleisli kernel
+        if: needs.review.outputs.registry == 'false'
+        uses: ./.release-verifier/.github/actions/beta-kernel
+      - name: Prepare the tagged Qleisli checker
+        if: needs.review.outputs.registry == 'true'
+        uses: ./.github/actions/release-kernel
+      - name: Verify the native archive and local installation
         shell: bash
         run: |
-          python3 scripts/release_version.py "$RELEASE_VERSION"
           assets="$RUNNER_TEMP/published-assets"
-          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$assets"
-          python3 .release-verifier/scripts/distribution.py verify-published-assets --artifact-dir="$assets" --version="$RELEASE_VERSION"
-          python3 scripts/distribution.py collect --artifact-dir="$assets" --output-dir="$RUNNER_TEMP/validated-assets"
-          cmp "$assets/SHA256SUMS" "$RUNNER_TEMP/validated-assets/SHA256SUMS"
-          cmp "$assets/install.sh" install.sh
           python3 scripts/distribution.py verify --archive="$assets/qlirgo-$RELEASE_VERSION-$RELEASE_TARGET.tar.gz" --target="$RELEASE_TARGET" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Verify pinned installation and formal-only latest behavior
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           traps="$RUNNER_TEMP/developer-traps"
@@ -105,6 +156,7 @@ jobs:
           done
           PATH="$traps:$PATH" sh "$RUNNER_TEMP/published-assets/install.sh" --version "$RELEASE_VERSION" --prefix "$RUNNER_TEMP/versioned prefix"
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
+          cmp "$RUNNER_TEMP/archive.sha256" "$RUNNER_TEMP/versioned prefix/lib/qlirgo/current/.archive-sha256"
           python3 scripts/verify_release.py --source-root=. --bin-dir="$RUNNER_TEMP/versioned prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
           if [[ "$RELEASE_CHANNEL" != stable ]]; then
             latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
@@ -112,10 +164,11 @@ jobs:
           else
             latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
             test "$latest_tag" = "v$RELEASE_VERSION"
-            curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" -o "$RUNNER_TEMP/latest-install.sh"
+            curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" -o "$RUNNER_TEMP/latest-install.sh"
             cmp "$RUNNER_TEMP/latest-install.sh" install.sh
             PATH="$traps:$PATH" sh "$RUNNER_TEMP/latest-install.sh" --prefix "$RUNNER_TEMP/latest prefix"
             test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
+            cmp "$RUNNER_TEMP/archive.sha256" "$RUNNER_TEMP/latest prefix/lib/qlirgo/current/.archive-sha256"
             python3 scripts/verify_release.py --source-root=. --bin-dir="$RUNNER_TEMP/latest prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
           fi
           {
@@ -124,7 +177,8 @@ jobs:
             uname -a
             if [[ '${{ runner.os }}' == 'macOS' ]]; then sw_vers; fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify the exact crates.io installation on the MSRV
+      - name: Verify the historical crates.io installation on the MSRV
+        if: needs.review.outputs.registry == 'false'
         shell: bash
         run: |
           prefix="$RUNNER_TEMP/registry-install"
@@ -135,10 +189,11 @@ jobs:
           python3 scripts/verify_package.py --source-root=. --crate="$crate" \
             --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Verify upgrade with the target release installer
-        if: inputs.previous_version != ''
+        if: needs.review.outputs.previous != ''
         shell: bash
         env:
-          PREVIOUS_RELEASE_VERSION: ${{ inputs.previous_version }}
+          PREVIOUS_RELEASE_VERSION: ${{ needs.review.outputs.previous }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 .release-verifier/scripts/release_version.py \
             --check-upgrade "$PREVIOUS_RELEASE_VERSION" "$RELEASE_VERSION"
@@ -151,6 +206,7 @@ jobs:
           PATH="$traps:$PATH" sh "$RUNNER_TEMP/published-assets/install.sh" --version "$RELEASE_VERSION" --prefix "$prefix"
           test "$(readlink "$prefix/lib/qlirgo/current")" = "releases/qlirgo-$RELEASE_VERSION-$RELEASE_TARGET"
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
+          cmp "$RUNNER_TEMP/archive.sha256" "$prefix/lib/qlirgo/current/.archive-sha256"
           python3 scripts/verify_release.py --source-root=. --bin-dir="$prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
       - name: Retain published dependency and native preparation records
         if: always()
@@ -161,10 +217,13 @@ jobs:
             ${{ runner.temp }}/published-dependencies.json
             ${{ runner.temp }}/release-metadata.json
             ${{ runner.temp }}/beta-kernel/manifest.json
+            ${{ runner.temp }}/release-kernel/manifest.json
+            ${{ runner.temp }}/published-assets/SHA256SUMS
           if-no-files-found: warn
 
   registry-build:
-    if: inputs.version == '0.3.2'
+    needs: review
+    if: needs.review.outputs.registry == 'true'
     name: Published qlirgo registry build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -181,24 +240,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.review.outputs.commit }}
           persist-credentials: false
       - name: Verify the public registry build on the native MSRV toolchain
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          PREVIOUS_VERSION: ${{ inputs.previous_version }}
-          QLIRGO_COMMIT: ${{ inputs.qlirgo_commit }}
-          QLIRGO_SHA256: ${{ inputs.qlirgo_sha256 }}
-          SUPPORT_SHA256: ${{ inputs.support_sha256 }}
+          QLIRGO_SHA256: ${{ needs.review.outputs.qlirgo_sha256 }}
+          SUPPORT_SHA256: ${{ needs.review.outputs.support_sha256 }}
         run: |
-          if [[ -n "$PREVIOUS_VERSION" ]]; then
-            printf '%s\n' 'Use the previous-version input only for the historical binary upgrade check.' >&2
-            exit 1
-          fi
           rustup toolchain install 1.85.0 --profile minimal
           python3 scripts/verify_published_registry.py \
-            --target="$TARGET" --qlirgo-commit="$QLIRGO_COMMIT" \
+            --target="$TARGET" --qlirgo-commit="$(git rev-parse HEAD)" \
             --qlirgo-sha256="$QLIRGO_SHA256" --support-sha256="$SUPPORT_SHA256" \
             --retain-archive="$RUNNER_TEMP/qlirgo-published-registry.tar" \
             > "$RUNNER_TEMP/qlirgo-published-registry.json"

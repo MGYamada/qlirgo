@@ -312,10 +312,35 @@ python3 "$release_tools/qleisli_dependency.py" --metadata "$metadata" \
 rustup run 1.99.1 cargo build --frozen --release --bins
 ```
 
-After qlirgo 0.3.2 is published, run **Verify published release** at the reviewed
-verifier ref with `version` set to `0.3.2`. Supply the reviewed qlirgo commit
-and both approved crate SHA-256 digests as `qlirgo_commit`, `qlirgo_sha256` and
-`support_sha256`. The native Rust 1.85 jobs check the acquired registry packages,
+Run **Verify published release** from a reviewed verifier ref after
+publication. For 0.3.2 the workflow includes the reviewed release record and
+defaults to upgrading from 0.3.1. Any explicit review inputs must agree with
+that record. Run the verifier from the updated branch, since the immutable
+0.3.2 tag contains the earlier workflow.
+
+```sh
+gh workflow run release-verify.yml --ref main -f version=0.3.2 -f previous_version=0.3.1
+```
+
+For later releases, supply the full source commit (`qlirgo_commit`),
+the two approved crates.io archive digests (`qlirgo_sha256` and
+`support_sha256`), and the SHA-256 of the verified candidate's
+`SHA256SUMS` file (`checksums_sha256`) in lowercase hexadecimal. Take
+all four values from the same pre-publication review. Set `previous_version`
+for each required upgrade.
+
+The workflow checks out the exact tag and matches its commit and package
+version to the review. Both native matrices use that commit. On each
+distribution host the workflow downloads all five public assets and
+checks their sizes and digests against GitHub, compares the approved
+checksum file with the reconstructed inventory, and compares `install.sh`
+with the tagged source. It selects the tagged release checker for 0.3.2
+and later. It checks the real versioned installer, the default installer
+while the release is Latest, and the requested upgrade against the native
+archive. A prerelease must stay off Latest. Retain the metadata, checksums
+and native checker manifest from each job.
+
+The native Rust 1.85 jobs check the acquired registry packages,
 the exact support alias and lock, and the installed four executable identities.
 Each target's Actions artifact contains the JSON build record and a tar file
 for use in the separate installed-pair rehearsal. Retain the record with the
