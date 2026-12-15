@@ -1350,13 +1350,16 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         [
             "absolute_paths",
             "adjoint_of_standard_involution",
+            "adjoint_of_standard_phase",
             "bit_annihilator",
             "bit_complement",
             "bit_complemented_conjunctions",
             "bit_conditional_select",
             "bit_duplicate_conjunction",
+            "bit_equality_products",
             "bit_factor_common_operand",
             "bit_identity",
+            "bit_inequality_products",
             "bit_mixed_absorption",
             "bit_nested_complement",
             "bit_xor_negated_operands",
@@ -1369,6 +1372,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "eq_op",
             "finish_unit_round_trip",
             "fresh_bit_immediately_consumed",
+            "hadamard_conjugation",
             "if_bit_mask",
             "if_bit_or",
             "if_bit_xor",
@@ -1379,6 +1383,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "if_repeated_condition",
             "if_same_then_else",
             "immediate_record_projection",
+            "inverse_standard_phases",
             "let_and_return",
             "let_tuple_and_return",
             "let_underscore_untyped",
@@ -1394,7 +1399,10 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "needless_bool",
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
+            "phase_before_z_measurement",
+            "phase_on_fresh_zero",
             "power_of_standard_involution",
+            "power_of_standard_phase",
             "redundant_locals",
             "redundant_repeat_one",
             "redundant_repeat_zero",
@@ -1403,7 +1411,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_static_comparison",
             "redundant_unit_statement",
             "reflexive_static_requirement",
+            "repeated_hadamard",
             "repeated_standard_involution",
+            "repeated_standard_phase",
             "scaled_static_comparison",
             "shadowed_by_literal_binding",
             "single_arm_match",
@@ -2148,6 +2158,220 @@ unitary fn shadowed(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(q)) }
         (ids[1], "gates.qli", "std::gate::x(std::gate::x(q))"),
         (ids[1], "gates.qli", "z(std::gate::z(q))"),
     ]);
+}
+
+#[test]
+fn exact_gate_advisories_distinguish_controlled_phases_and_local_names() {
+    let gates = r#"
+#![no_implicit_prelude]
+use facade::{s, sdg};
+unitary fn run[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> requires Applicable(U) { U(q) }
+unitary fn cancel(q: Q<Bit>) -> Q<Bit> { s(sdg(q)) }
+unitary fn doubled(q: Q<Bit>) -> Q<Bit> { std::gate::tdg(std::gate::tdg(q)) }
+unitary fn changed(q: Q<Bit>) -> Q<Bit> { h(std::gate::x(h(q))) }
+unitary fn inverse(q: Q<Bit>) -> Q<Bit> { run[adjoint(sdg)](q) }
+unitary fn period(q: Q<Bit>) -> Q<Bit> { run[power(std::gate::t, 8)](q) }
+unitary fn negative(q: Q<Bit>) -> Q<Bit> { power(s, 3)(q) }
+unitary fn unnamed(q: Q<Bit>) -> Q<Bit> { power(std::gate::t, 3)(q) }
+unitary fn mixed(q: Q<Bit>) -> Q<Bit> { h(s(h(q))) }
+unitary fn unrelated(q: Q<Bit>) -> Q<Bit> { s(std::gate::tdg(q)) }
+unitary fn other(q: Q<Bit>) -> Q<Bit> { std::gate::z(std::gate::z(q)) }
+"#;
+    let local = r#"
+unitary fn t(q: Q<Bit>) -> Q<Bit> { h(q) }
+unitary fn s(q: Q<Bit>) -> Q<Bit> { h(q) }
+unitary fn z(q: Q<Bit>) -> Q<Bit> { h(q) }
+unitary fn shadow(q: Q<Bit>) -> Q<Bit> { adjoint(t)(power(s, 2)(t(t(q)))) }
+unitary fn shadow_z(q: Q<Bit>) -> Q<Bit> { h(z(h(q))) }
+observe fn shadow_read() -> Bit { measure_z(t(init0())) }
+"#;
+    let readout = r#"
+unitary fn undo(q: Q<Bit>) -> Q<Bit> { h(h(q)) }
+unitary fn pair(q: Q<Bit>) -> Q<Bit> { std::gate::tdg(t(q)) }
+observe fn before() -> Bit { measure_z(z(h(init0()))) }
+observe fn after() -> Bit { measure_z(h(std::gate::sdg(init0()))) }
+observe fn interference(q: Q<Bit>) -> Bit { measure_z(h(t(q))) }
+observe fn flip() -> Bit { measure_z(x(init0())) }
+"#;
+    let files = [
+        ("facade.qli", "pub use std::gate::{s, sdg};"),
+        ("gates.qli", gates),
+        ("local.qli", local),
+        ("readout.qli", readout),
+    ];
+    let ids = [
+        "inverse_standard_phases",
+        "repeated_standard_phase",
+        "hadamard_conjugation",
+        "adjoint_of_standard_phase",
+        "power_of_standard_phase",
+        "repeated_hadamard",
+        "phase_before_z_measurement",
+        "phase_on_fresh_zero",
+    ];
+    let default = lint(&files, true);
+    assert_eq!(default.exit_code, 0, "{:?}", default.envelope.diagnostics);
+    let settings = ids.map(|id| serde_json::json!({"kind":"rule","id":id,"level":"deny"}));
+    let policy = serde_json::json!({"version":1,"settings":settings});
+    let report = lint_with_policy(&files, &policy.to_string());
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope.diagnostics);
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let highlights = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "error");
+            let loc = diagnostic.primary.as_ref().unwrap();
+            let source = files.iter().find(|(path, _)| *path == loc.path).unwrap().1;
+            (diagnostic.id.as_str(), &source[loc.start..loc.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        highlights,
+        [
+            (ids[0], "s(sdg(q))"),
+            (ids[1], "std::gate::tdg(std::gate::tdg(q))"),
+            (ids[2], "h(std::gate::x(h(q)))"),
+            (ids[3], "sdg"),
+            (ids[4], "power(std::gate::t, 8)"),
+            (ids[4], "power(s, 3)"),
+            (ids[5], "h(h(q))"),
+            (ids[0], "std::gate::tdg(t(q))"),
+            (ids[6], "measure_z(z(h(init0())))"),
+            (ids[7], "std::gate::sdg(init0())"),
+        ]
+    );
+    for (index, replacement) in [(1, "sdg"), (2, "z"), (3, "s"), (4, "id"), (5, "sdg")] {
+        assert!(
+            report.envelope.diagnostics[index]
+                .message
+                .contains(&format!("std::gate::{replacement}`"))
+        );
+    }
+}
+
+#[test]
+fn phase_runs_report_once_without_hiding_the_inner_input_or_crossing_other_gates() {
+    let source = r#"
+unitary fn scalar(q: Q<Bit>) -> Q<Bit> { t(t(t(std::gate::t(t(t(t(q))))))) }
+unitary fn separated(q: Q<Bit>) -> Q<Bit> { t(t(t(h(t(t(q)))))) }
+observe fn fresh() -> Bit { measure_z(h(t(t(init0())))) }
+"#;
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"repeated_standard_phase","level":"warn"},
+        {"kind":"rule","id":"phase_on_fresh_zero","level":"warn"}
+    ]}"#;
+    let report = lint_with_policy(&[("runs.qli", source)], policy);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let actual = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|item| {
+            let loc = item.primary.as_ref().unwrap();
+            (item.id.as_str(), &source[loc.start..loc.end])
+        })
+        .collect::<Vec<_>>();
+    let repeated = "repeated_standard_phase";
+    assert_eq!(
+        actual,
+        [
+            (repeated, "t(t(t(std::gate::t(t(t(t(q)))))))"),
+            (repeated, "t(t(t(h(t(t(q))))))"),
+            (repeated, "t(t(q))"),
+            (repeated, "t(t(init0()))"),
+            ("phase_on_fresh_zero", "t(init0())"),
+        ]
+    );
+    assert!(
+        report.envelope.diagnostics[0]
+            .message
+            .contains("`std::gate::tdg`")
+    );
+    assert!(
+        report.envelope.diagnostics[1]
+            .message
+            .contains("`std::gate::s` followed by `std::gate::t`")
+    );
+}
+
+#[test]
+fn phase_power_suggestions_cover_each_residue_and_skip_unnamed_turns() {
+    let policy = r#"{"version":1,"settings":[{"kind":"rule","id":"power_of_standard_phase","level":"warn"}]}"#;
+    // Rows give the exact named results for exponents 2 through 9.
+    for (gate, names) in [
+        ("s", ["z", "sdg", "id", "s", "z", "sdg", "id", "s"]),
+        ("sdg", ["z", "s", "id", "sdg", "z", "s", "id", "sdg"]),
+        ("t", ["s", "", "z", "", "sdg", "tdg", "id", "t"]),
+        ("tdg", ["sdg", "", "z", "", "s", "t", "id", "tdg"]),
+    ] {
+        let mut source = String::new();
+        let mut expected = Vec::new();
+        for (count, name) in (2..=9).zip(names) {
+            let power = format!("power(std::gate::{gate}, {count})");
+            source.push_str(&format!(
+                "unitary fn p{count}(q: Q<Bit>) -> Q<Bit> {{ {power}(q) }}\n"
+            ));
+            if !name.is_empty() {
+                expected.push((power, name));
+            }
+        }
+        let report = lint_with_policy(&[("powers.qli", &source)], policy);
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+        assert_eq!(report.envelope.diagnostics.len(), expected.len());
+        for (item, (power, name)) in report.envelope.diagnostics.iter().zip(expected) {
+            let span = item.primary.as_ref().unwrap();
+            assert_eq!(item.id, "power_of_standard_phase");
+            assert_eq!(&source[span.start..span.end], power);
+            assert!(item.message.contains(&format!("`std::gate::{name}`")));
+        }
+    }
+}
+
+#[test]
+fn paired_products_require_opposite_polarities_of_the_same_two_local_bits() {
+    let source = r#"
+fn same(a: Bit, b: Bit) -> Bit { (not b and not a) xor (a and b) }
+classical fn unequal(a: Bit, b: Bit) -> Bit { (not b and a) xor (not a and b) }
+fn third(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) xor (not a and not c) }
+fn half(a: Bit, b: Bit) -> Bit { (a and b) xor (not a and b) }
+fn repeated(a: Bit) -> Bit { (a and a) xor (not a and not a) }
+fn flip(a: Bit) -> Bit { not a }
+fn call(a: Bit, b: Bit) -> Bit { (a and flip(b)) xor (not a and b) }
+fn ignored(a: Bit, b: Bit) -> Bit { (a and not b) xor (b and not a) }
+"#;
+    let files = [("bits.qli", source)];
+    let ids = ["bit_equality_products", "bit_inequality_products"];
+    assert_eq!(lint(&files, true).exit_code, 0);
+    let policy = serde_json::json!({
+        "version":1,
+        "settings":ids.map(|id| serde_json::json!({"kind":"rule","id":id,"level":"warn"})),
+        "scopes":[{"module":"bits.qli","function":"ignored","reason":"Explicit truth table.",
+            "settings":[{"kind":"rule","id":ids[1],"level":"allow"}]}],
+    });
+    let report = lint_with_policy(&files, &policy.to_string());
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let actual = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|item| {
+            assert_eq!(item.severity, "warning");
+            let loc = item.primary.as_ref().unwrap();
+            (item.id.as_str(), &source[loc.start..loc.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        [
+            (ids[0], "(not b and not a) xor (a and b)"),
+            (ids[1], "(not b and a) xor (not a and b)"),
+        ]
+    );
 }
 
 #[test]

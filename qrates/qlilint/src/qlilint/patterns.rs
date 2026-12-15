@@ -128,12 +128,51 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    // Match two opposite assignments to exactly the same two local Bits.
+    // Reordering the two products or the operands in either product is harmless.
+    fn complementary_products(
+        &self,
+        span: Span,
+        left: BitExpr<'a>,
+        right: BitExpr<'a>,
+    ) -> Option<Finding> {
+        let literal = |bit: BitExpr<'a>| match bit.negated() {
+            Some(inner) => Some((self.local_bit_name(inner)?, false)),
+            None => Some((self.local_bit_name(bit)?, true)),
+        };
+        let (true, [a, b]) = left.binary()? else {
+            return None;
+        };
+        let (true, [c, d]) = right.binary()? else {
+            return None;
+        };
+        let (x, positive_x) = literal(a)?;
+        let (y, positive_y) = literal(b)?;
+        let other = [literal(c)?, literal(d)?];
+        if x == y || !other.contains(&(x, !positive_x)) || !other.contains(&(y, !positive_y)) {
+            return None;
+        }
+        let (rule, result) = if positive_x == positive_y {
+            (&rules::BIT_EQUALITY_PRODUCTS, format!("not ({x} xor {y})"))
+        } else {
+            (&rules::BIT_INEQUALITY_PRODUCTS, format!("{x} xor {y}"))
+        };
+        Some(Finding::new(
+            rule,
+            span,
+            format!("These products compute `{result}`."),
+        ))
+    }
+
     pub(super) fn paired_bit_idiom(
         &self,
         span: Span,
         left: BitExpr<'a>,
         right: BitExpr<'a>,
     ) -> Option<Finding> {
+        if let Some(finding) = self.complementary_products(span, left, right) {
+            return Some(finding);
+        }
         if let (Some(first), Some(second)) = (
             self.local_bit_pair(left, true),
             self.local_bit_pair(right, true),
@@ -486,69 +525,159 @@ impl<'a> Visitor<'a> {
             .find(|gate| self.standard_function(name, "std::gate", gate))
     }
 
-    pub(super) fn involution_operand(&self, operand: &StaticOp) -> Option<Finding> {
+    // Coefficients of pi/4 on |1>. Each of these gates fixes |0> exactly.
+    fn standard_phase(&self, name: &str) -> Option<u32> {
+        [("t", 1), ("s", 2), ("z", 4), ("sdg", 6), ("tdg", 7)]
+            .into_iter()
+            .find_map(|(gate, turns)| {
+                self.standard_function(name, "std::gate", gate)
+                    .then_some(turns)
+            })
+    }
+
+    fn phase_name(turns: u32) -> Option<&'static str> {
+        match turns % 8 {
+            0 => Some("id"),
+            1 => Some("t"),
+            2 => Some("s"),
+            4 => Some("z"),
+            6 => Some("sdg"),
+            7 => Some("tdg"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn standard_adjoint(&self, operand: &StaticOp) -> Option<Finding> {
         let StaticOpKind::Name(name) = &operand.kind else {
             return None;
         };
-        self.standard_involution(&name.text).map(|_| {
-            Finding::new(
+        if self.standard_involution(&name.text).is_some() {
+            return Some(Finding::new(
                 &rules::ADJOINT_OF_STANDARD_INVOLUTION,
                 operand.span,
                 format!("The standard gate `{}` is its own adjoint.", name.text),
-            )
-        })
+            ));
+        }
+        let inverse = Self::phase_name(8 - self.standard_phase(&name.text)?)?;
+        Some(Finding::new(
+            &rules::ADJOINT_OF_STANDARD_PHASE,
+            operand.span,
+            format!("The adjoint of `{}` is `std::gate::{inverse}`.", name.text),
+        ))
     }
 
-    pub(super) fn power_of_involution(
-        &self,
-        name: &str,
-        count: i128,
-        span: Span,
-    ) -> Option<Finding> {
+    pub(super) fn standard_power(&self, name: &str, count: i128, span: Span) -> Option<Finding> {
         let count = u32::try_from(count).ok().filter(|count| *count > 1)?;
-        self.standard_involution(name).map(|_| {
+        if self.standard_involution(name).is_some() {
             let parity = if count % 2 == 0 {
                 "An even number of applications gives the identity."
             } else {
                 "An odd number of applications gives one application of the gate."
             };
-            Finding::new(
+            return Some(Finding::new(
                 &rules::POWER_OF_STANDARD_INVOLUTION,
                 span,
                 format!("This power applies the standard gate `{name}` {count} times. {parity}"),
-            )
-        })
+            ));
+        }
+        let gate = Self::phase_name(self.standard_phase(name)? * (count % 8))?;
+        Some(Finding::new(
+            &rules::POWER_OF_STANDARD_PHASE,
+            span,
+            format!("Applying `{name}` {count} times gives `std::gate::{gate}`."),
+        ))
     }
 
-    pub(super) fn repeated_standard_involution(
-        &self,
-        span: Span,
-        callee: &str,
-        static_args: &[StaticOp],
-        args: &[Expr],
-    ) -> Option<Finding> {
-        let ([], [inner]) = (static_args, args) else {
-            return None;
-        };
+    fn unary_call(expression: &Expr) -> Option<(&str, &Expr)> {
         let ExprKind::Call {
-            callee: inner_callee,
-            static_args: inner_static,
-            args: inner_args,
-        } = &inner.kind
+            callee,
+            static_args,
+            args,
+        } = &expression.kind
         else {
             return None;
         };
-        let gate = self.standard_involution(callee)?;
-        (inner_static.is_empty()
-            && inner_args.len() == 1
-            && self.standard_involution(&inner_callee.text) == Some(gate))
-        .then(|| {
-            Finding::new(
-                &rules::REPEATED_STANDARD_INVOLUTION,
+        let ([], [input]) = (static_args.as_slice(), args.as_slice()) else {
+            return None;
+        };
+        Some((&callee.text, input))
+    }
+
+    pub(super) fn nested_gates(&self, expression: &Expr, parent: Option<&str>) -> Option<Finding> {
+        let (outer, input) = Self::unary_call(expression)?;
+        let span = expression.span;
+        if self.standard_phase(outer).is_some() && self.fresh_bit(input) {
+            return Some(Finding::new(
+                &rules::PHASE_ON_FRESH_ZERO,
                 span,
-                format!("These nested applications of standard `{gate}` give the identity."),
-            )
-        })
+                format!("The phase gate `{outer}` leaves this fresh zero unchanged."),
+            ));
+        }
+        let (inner, argument) = Self::unary_call(input)?;
+        if self.primitive_call(expression, "h").is_some() {
+            if self.primitive_call(input, "h").is_some() {
+                return Some(Finding::new(
+                    &rules::REPEATED_HADAMARD,
+                    span,
+                    rules::REPEATED_HADAMARD.description,
+                ));
+            }
+            let gate = self.standard_involution(inner)?;
+            let conjugate = if gate == "x" { "z" } else { "x" };
+            return matches!(self.primitive_call(argument, "h"), Some([_])).then(|| {
+                Finding::new(
+                    &rules::HADAMARD_CONJUGATION,
+                    span,
+                    format!("Conjugating `{inner}` by Hadamards gives `std::gate::{conjugate}`."),
+                )
+            });
+        }
+        if let Some(gate) = self.standard_involution(outer) {
+            return (self.standard_involution(inner) == Some(gate)).then(|| {
+                Finding::new(
+                    &rules::REPEATED_STANDARD_INVOLUTION,
+                    span,
+                    format!("These nested applications of standard `{gate}` give the identity."),
+                )
+            });
+        }
+        let a = self.standard_phase(outer)?;
+        let b = self.standard_phase(inner)?;
+        if a + b == 8 {
+            Some(Finding::new(
+                &rules::INVERSE_STANDARD_PHASES,
+                span,
+                format!("The phase gates `{inner}` and `{outer}` cancel exactly."),
+            ))
+        } else if a == b {
+            // Only the outermost call scans the run. Still visit each inner
+            // argument for other rules, import usage and source locations.
+            if parent.and_then(|name| self.standard_phase(name)) == Some(a) {
+                return None;
+            }
+            let mut count = 2;
+            let mut rest = argument;
+            while let Some((name, next)) = Self::unary_call(rest) {
+                if self.standard_phase(name) != Some(a) {
+                    break;
+                }
+                count += 1;
+                rest = next;
+            }
+            let turns = (a * (count % 8)) % 8;
+            let replacement = match turns {
+                3 => "`std::gate::s` followed by `std::gate::t`".to_owned(),
+                5 => "`std::gate::sdg` followed by `std::gate::tdg`".to_owned(),
+                _ => format!("`std::gate::{}`", Self::phase_name(turns)?),
+            };
+            Some(Finding::new(
+                &rules::REPEATED_STANDARD_PHASE,
+                span,
+                format!("These {count} applications of `{outer}` give {replacement}."),
+            ))
+        } else {
+            None
+        }
     }
 
     fn fresh_bit(&self, expression: &Expr) -> bool {
@@ -576,6 +705,15 @@ impl<'a> Visitor<'a> {
                 (
                     &rules::FINISH_UNIT_ROUND_TRIP,
                     rules::FINISH_UNIT_ROUND_TRIP.description,
+                )
+            }
+            "measure_z"
+                if Self::unary_call(arg)
+                    .is_some_and(|(name, _)| self.standard_phase(name).is_some()) =>
+            {
+                (
+                    &rules::PHASE_BEFORE_Z_MEASUREMENT,
+                    rules::PHASE_BEFORE_Z_MEASUREMENT.description,
                 )
             }
             "measure_z" if self.fresh_bit(arg) => (

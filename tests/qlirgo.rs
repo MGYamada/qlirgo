@@ -56,6 +56,21 @@ fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
             "unitary fn identity(q: Q<Bit>) -> Q<Bit>",
             "x(std::gate::x(q))",
         ),
+        (
+            "inverse_standard_phases",
+            "unitary fn phase_pair(q: Q<Bit>) -> Q<Bit>",
+            "std::gate::tdg(t(q))",
+        ),
+        (
+            "phase_before_z_measurement",
+            "observe fn read(q: Q<Bit>) -> Bit",
+            "measure_z(z(q))",
+        ),
+        (
+            "bit_inequality_products",
+            "fn compare(a: Bit, b: Bit) -> Bit",
+            "(a and not b) xor (not a and b)",
+        ),
     ] {
         let source = format!("{signature} {{ {expression} }}");
         fs::write(qrate.path().join("src/example.qli"), &source).unwrap();

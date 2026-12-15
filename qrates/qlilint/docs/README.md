@@ -14,6 +14,11 @@ Use an explicit `--lint-config` to enable other rules, including
 `bit_conditional_select` finds a Bit choice expressed with guarded
 conjunctions. `repeated_standard_involution` finds two nested calls to the
 same standard X or Z gate.
+Use `inverse_standard_phases` for adjacent S/Sdg and T/Tdg calls,
+`hadamard_conjugation` for H-X-H and H-Z-H, and
+`phase_before_z_measurement` to review a diagonal gate at readout.
+The Bit rules `bit_equality_products` and `bit_inequality_products` recognize
+complementary truth-table rows in an xor of conjunctions.
 Lint diagnostics join to catalog entries by diagnostic ID. See
 [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 

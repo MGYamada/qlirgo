@@ -757,6 +757,40 @@ Both rules default to `allow` in catalog 12 and point to the whole expression.
 | `bit_conditional_select` | complexity | In a runtime or basis expression, two conjunctions under xor select between distinct bare local Bits using `s` and `not s` as guards. The guards and both values are distinct bindings. A conditional expresses the same result. When both values are the same Bit, `bit_complemented_conjunctions` applies. |
 | `repeated_standard_involution` | complexity | Two directly nested calls resolve to the same bundled X or Z. Their composition preserves the exact phase and the input owner. Any rewrite preserves evaluation of the innermost argument. User-defined functions and different gates are outside the rule. |
 
+#### Phase gates, readout and two-Bit comparisons
+
+These ten additions to catalog 12 default to `allow`. The
+[example policy](qlilint-phase-and-bit.json) enables these ten as warnings
+and leaves every other rule at its default. From the repository root, try
+`qlilint path/to/source --lint-config docs/qlilint-phase-and-bit.json`.
+
+The gate patterns
+require a checked reference to the named bundled function. They recognize
+direct qualified names, resolved imports (including re-exports), and the
+unshadowed implicit prelude where applicable. The primitive calls must be
+unshadowed. The rules do not follow assignments, infer custom gate matrices,
+or rewrite source. Suggestions preserve evaluation of the original input.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `adjoint_of_standard_phase` | complexity | An applied or static adjoint of S, Sdg, T or Tdg has a named inverse. Highlight the operand. |
+| `power_of_standard_phase` | complexity | A literal power of one of these four gates with count greater than one reduces to a single named phase gate or identity. Highlight the constructor. For example, T to the third power has no such name and is skipped. |
+| `inverse_standard_phases` | complexity | Directly nested S and Sdg, or T and Tdg, cancel in either order. |
+| `repeated_standard_phase` | complexity | Report each maximal run of two or more nested calls to the same S, Sdg, T or Tdg once. Combine eighth turns modulo eight and suggest the identity or a sequence of at most two gates. |
+| `repeated_hadamard` | complexity | Two consecutive primitive Hadamard calls preserve the input. |
+| `hadamard_conjugation` | complexity | Two primitive Hadamards directly enclose standard X or Z. The result is Z or X respectively. |
+| `phase_on_fresh_zero` | resource | Standard Z, S, Sdg, T or Tdg directly wraps standard `init0()`. All fix the fresh zero with coefficient one. |
+| `phase_before_z_measurement` | resource | Primitive `measure_z` directly consumes one of these five phase gates. Review whether a basis change is missing. The observation concerns Z probabilities only. |
+| `bit_equality_products` | complexity | The xor of two conjunctions tests the all-zero and all-one assignments of the same two distinct local Bits. |
+| `bit_inequality_products` | complexity | The xor of two conjunctions tests the two unequal assignments of the same two distinct local Bits. |
+
+The nested calls, readout and product tests highlight the entire expression.
+Product tests apply to runtime and basis expressions, accept either operand
+order, and require each factor to be a bare local name or its single negation.
+The phase calculations use exact eighth turns. Existing X and Z involution
+rules retain priority for their original patterns. A group-level policy
+that enables `resource` or `complexity` also enables the new members.
+
 ## Formatting and documentation
 
 The linked beta syntax includes the leading `#![no_implicit_prelude]` module header, transparent `pub use` reexports and root-qualified ordinary references. Formatting preserves their tokens, header and attached comments; the header stays on its own line. Documentation renders the explicit opt-out and original public reexport paths/comments as syntax metadata, without claiming visibility, ownership or mathematical verification. This is minimum linked-syntax compatibility; no new qlilint rule, rule identity or product/schema version is added.

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "adjoint_of_standard_phase", "level": "warn"},
+    {"kind": "rule", "id": "bit_equality_products", "level": "warn"},
+    {"kind": "rule", "id": "bit_inequality_products", "level": "warn"},
+    {"kind": "rule", "id": "hadamard_conjugation", "level": "warn"},
+    {"kind": "rule", "id": "inverse_standard_phases", "level": "warn"},
+    {"kind": "rule", "id": "phase_before_z_measurement", "level": "warn"},
+    {"kind": "rule", "id": "phase_on_fresh_zero", "level": "warn"},
+    {"kind": "rule", "id": "power_of_standard_phase", "level": "warn"},
+    {"kind": "rule", "id": "repeated_hadamard", "level": "warn"},
+    {"kind": "rule", "id": "repeated_standard_phase", "level": "warn"}
+  ]
+}

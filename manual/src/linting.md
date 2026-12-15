@@ -114,7 +114,7 @@ installed catalog in a script.
 ## Try the expanded catalog
 
 The 0.3.0 release added 22 opt-in rules to catalog 12. The current catalog
-contains 84 rules. Run `qlilint --list-rules
+contains 94 rules. Run `qlilint --list-rules
 --format=json` to inspect the installed catalog. Try this Bit expression in
 `src/masks.qli`.
 
@@ -147,3 +147,33 @@ nested calls that apply the same standard X or Z gate twice to one owner.
 The [full list](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#catalog-12-additions)
 describes each rule's scope and which arithmetic checks or effects a
 rewrite needs to preserve.
+
+## Check the readout basis
+
+This function applies T just before a Z measurement. The relative phase
+changes, but the probabilities in this basis stay the same.
+
+<!-- qlirgo-example {"id":"manual-phase-before-readout","edition":"2026","expect":"check","files":["readout.qli"]} -->
+
+```qli
+observe fn read(q: Q<Bit>) -> Bit {
+    measure_z(t(q))
+}
+```
+
+Save the following policy as `readout.json`.
+
+```json
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "phase_before_z_measurement", "level": "warn"}
+  ]
+}
+```
+
+Run `qlirgo lint --lint-config readout.json` in the qrate. If you intended
+to measure Z directly, review whether the T gate is needed. If you intended
+to observe interference, review the choice of basis. For example,
+`measure_z(h(t(q)))` changes basis before readout and falls outside this rule.
+The linter leaves that choice to you.

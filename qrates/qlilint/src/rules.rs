@@ -1056,17 +1056,140 @@ pub const REPEATED_STANDARD_INVOLUTION: Rule = Rule {
     suggestion: "Use the innermost input once if the two applications are unnecessary. Preserve its evaluation and ownership.",
 };
 
+pub const ADJOINT_OF_STANDARD_PHASE: Rule = Rule {
+    id: "adjoint_of_standard_phase",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { adjoint(std::gate::s)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::sdg(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An adjoint names a bundled S, T, Sdg or Tdg gate.",
+    rationale: "Each gate has a named inverse with exactly the same phase as the adjoint.",
+    suggestion: "Consider the named inverse from std::gate. Use its qualified name if a local definition shadows it.",
+};
+
+pub const INVERSE_STANDARD_PHASES: Rule = Rule {
+    id: "inverse_standard_phases",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::tdg(t(q)) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { q }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Nested bundled phase gates form an inverse pair.",
+    rationale: "S and Sdg cancel in either order, as do T and Tdg. No scalar phase remains.",
+    suggestion: "Keep the inner input exactly once, preserving its evaluation and ownership.",
+};
+
+pub const REPEATED_STANDARD_PHASE: Rule = Rule {
+    id: "repeated_standard_phase",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { t(t(q)) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::s(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Consecutive nested calls apply the same bundled S, T, Sdg or Tdg gate.",
+    rationale: "The exact phase depends only on the total number of eighth turns modulo eight. Seven T gates give Tdg.",
+    suggestion: "Consider the shorter sequence on the original input. Preserve the input once when the sequence gives identity.",
+};
+
+pub const POWER_OF_STANDARD_PHASE: Rule = Rule {
+    id: "power_of_standard_phase",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { power(t, 4)(q) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::z(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A literal power of a bundled phase gate reduces to the identity or one named gate.",
+    rationale: "S and Sdg have period four. T and Tdg have period eight. These periods include the exact scalar phase.",
+    suggestion: "Use the indicated gate or preserve the input directly for identity. Retain any required operation signature and input evaluation.",
+};
+
+pub const REPEATED_HADAMARD: Rule = Rule {
+    id: "repeated_hadamard",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { h(h(q)) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { q }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two consecutive primitive Hadamard calls act on the same input.",
+    rationale: "The primitive Hadamard is its own exact inverse.",
+    suggestion: "Preserve the inner input once if the basis changes are unnecessary.",
+};
+
+pub const HADAMARD_CONJUGATION: Rule = Rule {
+    id: "hadamard_conjugation",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { h(z(h(q))) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::x(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two primitive Hadamards enclose a bundled X or Z gate.",
+    rationale: "Conjugating X by H gives Z and conjugating Z by H gives X, with no scalar phase.",
+    suggestion: "Use the corresponding bundled gate unless the explicit basis changes explain the circuit.",
+};
+
+pub const PHASE_ON_FRESH_ZERO: Rule = Rule {
+    id: "phase_on_fresh_zero",
+    example: "observe fn sample() -> Bit { measure_z(h(t(init0()))) }",
+    corrected_example: Some("observe fn sample() -> Bit { measure_z(h(init0())) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled diagonal phase gate acts directly on a fresh standard zero.",
+    rationale: "Z, S, Sdg, T and Tdg preserve the computational basis state |0> with coefficient one.",
+    suggestion: "Keep the preparation. Check whether a basis change was intended before the phase gate.",
+};
+
+pub const PHASE_BEFORE_Z_MEASUREMENT: Rule = Rule {
+    id: "phase_before_z_measurement",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(t(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { measure_z(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Z measurement immediately consumes the result of a bundled diagonal phase gate.",
+    rationale: "The phase does not change the Z outcome probabilities. A missing basis change can hide an intended interference effect.",
+    suggestion: "Check the readout basis. Preserve the measurement, input evaluation and any separate circuit obligations.",
+};
+
+pub const BIT_EQUALITY_PRODUCTS: Rule = Rule {
+    id: "bit_equality_products",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a and b) xor (not a and not b) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { not (a xor b) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two exclusive products test whether distinct local Bits are equal.",
+    rationale: "Only the all-zero and all-one assignments satisfy these products.",
+    suggestion: "Use not (a xor b) if equality is the intended test.",
+};
+
+pub const BIT_INEQUALITY_PRODUCTS: Rule = Rule {
+    id: "bit_inequality_products",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a and not b) xor (not a and b) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { a xor b }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two exclusive products test whether distinct local Bits differ.",
+    rationale: "The products cover precisely the two assignments with different values.",
+    suggestion: "Use a xor b to express the test directly.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 84] = [
+pub const RULES: [Rule; 94] = [
     ABSOLUTE_PATHS,
     ADJOINT_OF_STANDARD_INVOLUTION,
+    ADJOINT_OF_STANDARD_PHASE,
     BIT_ANNIHILATOR,
     BIT_COMPLEMENT,
     BIT_COMPLEMENTED_CONJUNCTIONS,
     BIT_CONDITIONAL_SELECT,
     BIT_DUPLICATE_CONJUNCTION,
+    BIT_EQUALITY_PRODUCTS,
     BIT_FACTOR_COMMON_OPERAND,
     BIT_IDENTITY,
+    BIT_INEQUALITY_PRODUCTS,
     BIT_MIXED_ABSORPTION,
     BIT_NESTED_COMPLEMENT,
     BIT_XOR_NEGATED_OPERANDS,
@@ -1079,6 +1202,7 @@ pub const RULES: [Rule; 84] = [
     EQ_OP,
     FINISH_UNIT_ROUND_TRIP,
     FRESH_BIT_IMMEDIATELY_CONSUMED,
+    HADAMARD_CONJUGATION,
     IF_BIT_MASK,
     IF_BIT_OR,
     IF_BIT_XOR,
@@ -1089,6 +1213,7 @@ pub const RULES: [Rule; 84] = [
     IF_REPEATED_CONDITION,
     IF_SAME_THEN_ELSE,
     IMMEDIATE_RECORD_PROJECTION,
+    INVERSE_STANDARD_PHASES,
     LET_AND_RETURN,
     LET_TUPLE_AND_RETURN,
     LET_UNDERSCORE_UNTYPED,
@@ -1104,7 +1229,10 @@ pub const RULES: [Rule; 84] = [
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
+    PHASE_BEFORE_Z_MEASUREMENT,
+    PHASE_ON_FRESH_ZERO,
     POWER_OF_STANDARD_INVOLUTION,
+    POWER_OF_STANDARD_PHASE,
     REDUNDANT_LOCALS,
     REDUNDANT_REPEAT_ONE,
     REDUNDANT_REPEAT_ZERO,
@@ -1113,7 +1241,9 @@ pub const RULES: [Rule; 84] = [
     REDUNDANT_STATIC_COMPARISON,
     REDUNDANT_UNIT_STATEMENT,
     REFLEXIVE_STATIC_REQUIREMENT,
+    REPEATED_HADAMARD,
     REPEATED_STANDARD_INVOLUTION,
+    REPEATED_STANDARD_PHASE,
     SCALED_STATIC_COMPARISON,
     SHADOWED_BY_LITERAL_BINDING,
     SINGLE_ARM_MATCH,

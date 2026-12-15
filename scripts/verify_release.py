@@ -26,6 +26,28 @@ DEFAULT_VERSIONS = RegistryVersions(PRODUCT_VERSION, QLEISLI_VERSION)
 QRATE_VERSION = qrate_version(PRODUCT_VERSION)
 DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
 
+# The published v0.3.2 tag and the development tree share a product version.
+# Identify the frozen catalog by its tagged source, never by a binary's output.
+PUBLISHED_032_RULES_SHA256 = "01dd516d6f824b6bde5eb119d714a1757bb5c42159f2d397ee139f7996298b14"
+
+
+def additional_lint_rules(source_root, product_version):
+    rules = source_root / "qrates/qlilint/src/rules.rs"
+    if product_version == "0.3.2" and hashlib.sha256(rules.read_bytes()).hexdigest() == PUBLISHED_032_RULES_SHA256:
+        return {}
+    return {
+        "adjoint_of_standard_phase": "allow",
+        "bit_equality_products": "allow",
+        "bit_inequality_products": "allow",
+        "hadamard_conjugation": "allow",
+        "inverse_standard_phases": "allow",
+        "phase_before_z_measurement": "allow",
+        "phase_on_fresh_zero": "allow",
+        "power_of_standard_phase": "allow",
+        "repeated_hadamard": "allow",
+        "repeated_standard_phase": "allow",
+    }
+
 
 def verify_versions(root, expected=None):
     release = tomllib.loads((root / "Cargo.toml").read_text())["package"]["version"]
@@ -745,6 +767,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None, versions=DEFAULT_VERS
             "scaled_static_comparison": "allow",
             "bit_conditional_select": "allow",
             "repeated_standard_involution": "allow",
+            **additional_lint_rules(source_root, versions.qlirgo),
         }
         require([rule["id"] for rule in policy["rules"]] == sorted(defaults), "Incorrect rule inventory")
         require(all(rule["promotion"] == "advisory" and rule["default_severity"] == defaults[rule["id"]]
