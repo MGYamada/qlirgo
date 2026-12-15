@@ -1193,25 +1193,30 @@ fn documentation_checker_runs_only_from_the_private_copy_without_an_override() {
     );
     fs::write(root.join("handbook/example.md"), source).unwrap();
     let original = root.join("original-checker");
+    let marker = root.join("ran-original");
+    // The native checker starts with a clean environment. Bind the three
+    // test paths before the driver copies this script to its private stage.
+    let quoted = |path: &Path| format!("'{}'", path.to_str().unwrap().replace('\'', "'\\''"));
     fs::write(
         &original,
-        r#"#!/bin/sh
-if [ -n "${QLEISLI_KERNEL-}" ] || [ "$0" = "$ORIGINAL" ]; then
-    echo unexpected > "$MARKER"
+        format!(
+            r#"#!/bin/sh
+if [ -n "${{QLEISLI_KERNEL-}}" ] || [ "$0" = {original} ]; then
+    echo unexpected > {marker}
     exit 1
 fi
-exec "$NATIVE" "$@"
+exec {native} "$@"
 "#,
+            original = quoted(&original),
+            marker = quoted(&marker),
+            native = quoted(&fs::canonicalize(checker).unwrap()),
+        ),
     )
     .unwrap();
     fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
-    let marker = root.join("ran-original");
     let (output, response) = json_response(
         Command::new(env!("CARGO_BIN_EXE_qlirgo"))
             .current_dir(root)
-            .env("NATIVE", fs::canonicalize(checker).unwrap())
-            .env("MARKER", &marker)
-            .env("ORIGINAL", &original)
             .env("QLEISLI_KERNEL", &original)
             .args(["doc", "--test", "--format=json"])
             .output()
