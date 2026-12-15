@@ -49,6 +49,9 @@ fn qrate_operation_with_verifier(
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
     let qrate = manifest::capture(manifest)?;
+    if let QrateOperation::Build = operation {
+        qrate.held_directory().editable_root()?;
+    }
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let tool = orchestrator.to_value();
     if let QrateOperation::Test = operation {
@@ -169,6 +172,9 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
         } => {
             let subject = CapturedSubject::capture(input)?;
             let original_root = subject.original_root();
+            if !check {
+                original_root.editable_root()?;
+            }
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
             let settings = crate::qlifmt_engine::FormatConfiguration::capture(
                 config.as_deref(),
@@ -200,6 +206,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
             include_proofs,
         } => {
             let qrate = manifest::capture_document(manifest.as_deref(), *include_proofs)?;
+            qrate.held_directory().editable_root()?;
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
             let format = output_format.unwrap_or_default();
             let (source_qlt, tests_qlt, markdown) = if format == OutputFormat::Markdown {
@@ -331,18 +338,10 @@ mod tests {
                 assert_eq!(result["tool"], identity);
                 if let QrateOperation::Build = operation {
                     let path = result["artifact_path"].as_str().unwrap();
-                    assert!(
-                        path.ends_with(
-                            identity["executable_sha256"]
-                                .as_str()
-                                .unwrap()
-                                .trim_start_matches("sha256:")
-                        )
-                    );
-                    let record: Value = serde_json::from_slice(
-                        &fs::read(root.path().join(path).join("build-record.json")).unwrap(),
-                    )
-                    .unwrap();
+                    use sha2::{Digest, Sha256};
+                    let bytes = fs::read(root.path().join(path).join("build-record.json")).unwrap();
+                    assert!(path.ends_with(&format!("{:x}", Sha256::digest(&bytes))));
+                    let record: Value = serde_json::from_slice(&bytes).unwrap();
                     assert_eq!(record["tool"], identity);
                 }
             }

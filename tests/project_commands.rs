@@ -593,3 +593,172 @@ fn doctor_distinguishes_incompatible_version_json_from_a_failed_probe() {
     let invalid = run("printf '%s\\n' 'not json'");
     assert_eq!(invalid["result"]["checks"][1]["status"], "failed");
 }
+
+#[test]
+fn build_addresses_include_native_observations_and_reuse_exact_records() {
+    use sha2::{Digest, Sha256};
+
+    let home = tempfile::tempdir().unwrap();
+    report(home.path(), &["new", "demo"], 0);
+    let root = home.path().join("demo");
+    let original = fs::canonicalize(std::env::var_os("QLEISLI_KERNEL").unwrap()).unwrap();
+    let copy = home.path().canonicalize().unwrap().join("checker-copy");
+    fs::copy(&original, &copy).unwrap();
+    let build = |checker: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(&root)
+            .env("QLEISLI_KERNEL", checker)
+            .args(["build", "--format=json"])
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{value}");
+        let result = &value["result"];
+        assert!(
+            result["native_decisions"]["checker_paths"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|path| path == checker.to_str().unwrap()),
+            "{result}"
+        );
+        let artifact = root.join(result["artifact_path"].as_str().unwrap());
+        let record = fs::read(artifact.join("build-record.json")).unwrap();
+        assert_eq!(
+            artifact.file_name().unwrap().to_str().unwrap(),
+            format!("{:x}", Sha256::digest(&record))
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&record).unwrap()["native_decisions"],
+            result["native_decisions"]
+        );
+        (result.clone(), artifact, record)
+    };
+    let first = build(&original);
+    let moved = build(&copy);
+    assert_eq!(first.0["input_id"], moved.0["input_id"]);
+    assert_ne!(first.1, moved.1);
+    assert_eq!(
+        fs::read(first.1.join("build-record.json")).unwrap(),
+        first.2
+    );
+    assert_eq!(first, build(&original));
+}
+
+#[test]
+fn manifest_aliases_follow_file_identity_before_conventional_pair_selection() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    report(root, &["init", "--name=sample"], 0);
+    let manifest = root.join("Qlirgo.toml");
+    let bytes = fs::read(&manifest).unwrap();
+    let variant = root.join("qlirgo.toml");
+    if !variant.exists() {
+        fs::write(&variant, &bytes).unwrap();
+        assert_eq!(
+            report(root, &["metadata", "--manifest-path=qlirgo.toml"], 0)["result"]["manifest"],
+            "qlirgo.toml"
+        );
+        fs::remove_file(&variant).unwrap();
+        // Exercise the same object comparison on case-sensitive file systems.
+        fs::hard_link(&manifest, &variant).unwrap();
+    }
+    let legacy = root.join("Qargo.toml");
+    fs::write(&legacy, &bytes).unwrap();
+    let alias = "--manifest-path=qlirgo.toml";
+    let plain = report(root, &["check"], 0);
+    let explicit = report(root, &["check", alias], 0);
+    assert_eq!(plain["result"]["input_id"], explicit["result"]["input_id"]);
+    report(root, &["build", alias], 0);
+    assert_eq!(
+        report(root, &["set-version", "0.2.0", alias], 1)["diagnostics"][0]["id"],
+        "manifest_write_conflict"
+    );
+    assert_eq!(fs::read(&manifest).unwrap(), bytes);
+    assert_eq!(fs::read(&legacy).unwrap(), bytes);
+}
+
+#[test]
+fn schema_selection_precedes_checks_specific_to_schema_two() {
+    let home = tempfile::tempdir().unwrap();
+    for body in [
+        "[qrate]\nname='a'\nversion='0.1.0'\nedition='2026'\n[source]\nroot='src'\n",
+        "[dependencies]\n",
+        "[unknown]\n[source]\n[tests]\n[docs]\n",
+    ] {
+        fs::write(
+            home.path().join("Qlirgo.toml"),
+            format!("schema-version = 3\n{body}"),
+        )
+        .unwrap();
+        let error = &report(home.path(), &["metadata"], 1)["diagnostics"][0];
+        assert_eq!(error["id"], "unsupported_manifest_version");
+        assert!(
+            error["suggestion"]
+                .as_str()
+                .unwrap()
+                .contains("schema-version = 2")
+        );
+    }
+}
+
+#[test]
+fn published_snapshots_allow_inspection_without_nested_writes() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    report(root, &["init", "--name=demo"], 0);
+    fs::write(
+        root.join("src/lib.qli"),
+        "pub unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}",
+    )
+    .unwrap();
+    let build = report(root, &["build"], 0);
+    let snapshot = root
+        .join(build["result"]["artifact_path"].as_str().unwrap())
+        .join("snapshot");
+    report(&snapshot, &["check"], 0);
+    report(&snapshot, &["set-version", "0.2.0", "--dry-run"], 0);
+    assert_eq!(
+        report(&snapshot, &["fmt", "--check"], 1)["diagnostics"][0]["id"],
+        "formatting_required"
+    );
+    for args in [
+        &["doc"][..],
+        &["build"],
+        &["fmt"],
+        &["fmt", "src"],
+        &["set-version", "0.2.0"],
+        &["new", "nested"],
+        &["init", "src"],
+    ] {
+        let refusal = report(&snapshot, args, 1);
+        assert_eq!(
+            refusal["diagnostics"][0]["id"], "read_only_artifact",
+            "{args:?}: {refusal}"
+        );
+    }
+    for (command, args) in [
+        (env!("CARGO_BIN_EXE_qlifmt"), ["src", "--format=json"]),
+        (env!("CARGO_BIN_EXE_qlidoc"), ["src", "--format=json"]),
+    ] {
+        let output = Command::new(command)
+            .current_dir(&snapshot)
+            .args(args)
+            .output()
+            .unwrap();
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            failure["diagnostics"][0]["id"], "read_only_artifact",
+            "{failure}"
+        );
+    }
+    assert!(!snapshot.join("target").exists());
+    assert_eq!(build, report(root, &["build"], 0));
+    let reference = root.join("target/qlidoc/example");
+    fs::create_dir_all(&reference).unwrap();
+    assert_eq!(
+        report(&reference, &["init"], 1)["diagnostics"][0]["id"],
+        "read_only_artifact"
+    );
+    assert!(!reference.join("Qlirgo.toml").exists());
+}

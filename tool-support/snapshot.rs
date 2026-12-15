@@ -99,6 +99,22 @@ pub fn portable_relative(path: &Path) -> Result<String, Diagnostic> {
     Ok(label)
 }
 
+/// A canonical project location or proposed edit must not be part of a
+/// published tree. This is an effect policy, independent of input capture.
+pub fn require_editable_path(path: &Path) -> Result<(), Diagnostic> {
+    if path
+        .ancestors()
+        .any(|parent| parent.ends_with("target/qlirgo") || parent.ends_with("target/qlidoc"))
+    {
+        return Err(Diagnostic::error(
+            "read_only_artifact",
+            "qlirgo",
+            "Published artifacts are read-only. Copy the project outside target/qlirgo and target/qlidoc before editing or publishing.",
+        ));
+    }
+    Ok(())
+}
+
 /// Bound traversal by all scanned entries, using the opened root throughout capture.
 pub fn collect_tree(root: &Path, extension: Option<&str>) -> Result<Files, Diagnostic> {
     InputDirectory::open(root)?.collect(extension)
@@ -115,6 +131,11 @@ pub struct InputDirectory;
 
 #[cfg(not(unix))]
 impl InputDirectory {
+    pub fn editable_root(&self) -> Result<PathBuf, Diagnostic> {
+        self.verify()?;
+        unreachable!()
+    }
+
     pub fn verify(&self) -> Result<(), Diagnostic> {
         Err(input_error(
             "Descriptor-anchored input capture is unavailable on this platform.",
@@ -176,7 +197,13 @@ impl InputDirectory {
     }
     pub fn with_manifests<T>(
         &self,
-        _: impl FnOnce(Files) -> Result<T, Diagnostic>,
+        capture: impl FnOnce(Files) -> Result<T, Diagnostic>,
+    ) -> Result<T, Diagnostic> {
+        self.with_manifest_identities(|files, _| capture(files))
+    }
+    pub fn with_manifest_identities<T>(
+        &self,
+        _: impl FnOnce(Files, &[(u64, u64)]) -> Result<T, Diagnostic>,
     ) -> Result<T, Diagnostic> {
         Err(input_error(
             "Descriptor-anchored input capture is unavailable on this platform.",
@@ -378,6 +405,24 @@ mod anchored {
             Ok((stat.st_dev as u64, stat.st_ino as u64))
         }
 
+        /// Resolve aliases only to enforce the read-only output policy. Effects
+        /// still use the held descriptor, never the reconstructed path.
+        pub fn editable_root(&self) -> Result<std::path::PathBuf, Diagnostic> {
+            let mut path = std::path::PathBuf::new();
+            let mut parts = Vec::new();
+            let mut current = self.0.as_ref();
+            while let Some(parent) = current.parent.as_deref() {
+                parts.push(&current.name);
+                current = parent;
+            }
+            path.push(current.anchor.as_deref().unwrap_or(Path::new("/")));
+            path.extend(parts.into_iter().rev());
+            let canonical = std::fs::canonicalize(path).map_err(io_error)?;
+            self.validate()?;
+            super::require_editable_path(&canonical)?;
+            Ok(canonical)
+        }
+
         /// Revalidate the retained directory chain without acquiring a replacement subject.
         pub fn verify(&self) -> Result<(), Diagnostic> {
             self.validate()
@@ -576,9 +621,23 @@ mod anchored {
             &self,
             capture: impl FnOnce(Files) -> Result<T, Diagnostic>,
         ) -> Result<T, Diagnostic> {
+            self.with_manifest_identities(|files, _| capture(files))
+        }
+
+        /// Include the file identities from the same validated conventional pair.
+        #[allow(clippy::unnecessary_cast)] // Device identifiers vary across Unix targets.
+        pub fn with_manifest_identities<T>(
+            &self,
+            capture: impl FnOnce(Files, &[(u64, u64)]) -> Result<T, Diagnostic>,
+        ) -> Result<T, Diagnostic> {
             let expected = self.manifest_entries()?;
             let files = self.read_manifest_entries(&expected)?;
-            let result = capture(files)?;
+            let identities: Vec<_> = expected
+                .iter()
+                .flatten()
+                .map(|stat| (stat.st_dev as u64, stat.st_ino as u64))
+                .collect();
+            let result = capture(files, &identities)?;
             self.verify_manifest_entries(&expected)?;
             self.validate()?;
             Ok(result)

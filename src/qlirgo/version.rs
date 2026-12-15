@@ -45,6 +45,7 @@ pub(super) fn set(
             ));
         }
         if !dry_run {
+            directory.editable_root()?;
             let mut conventional_manifests = selected.files;
             if !conventional {
                 conventional_manifests.remove(&selected.name);

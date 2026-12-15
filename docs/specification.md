@@ -122,9 +122,9 @@ Every valid manifest must explicitly include `edition = "2026"` under `[qrate]`.
 
 The edition selects the Qleisli constitutional regime independently of the compiler release and source grammar. A toolchain update does not edit the manifest or select a new edition for the qrate.
 
-To migrate a schema-1 manifest, set `schema-version = 2` and add `edition = "2026"` under `[qrate]`. Unsupported schema versions produce `unsupported_manifest_version` with this migration suggestion; the parent result envelope is version 2 and child envelopes remain version 1. All valid manifest examples and fixtures must include the edition, and future editions must receive explicit support before they can be accepted.
+To migrate a schema-1 manifest, set `schema-version = 2` and add `edition = "2026"` under `[qrate]`. An integer schema version is checked before any schema-specific tables or fields. Unsupported schema versions produce `unsupported_manifest_version` with this migration suggestion; the parent result envelope is version 2 and child envelopes remain version 1. All valid manifest examples and fixtures must include the edition, and future editions must receive explicit support before they can be accepted.
 
-Explicit --manifest-path names an existing file; the containing standard-name pair is still checked. Otherwise search current and ancestor directories for the nearest Qlirgo.toml or Qargo.toml pair. Identical dual files are accepted and differing bytes produce manifest_conflict. A malformed found manifest is an error, never grounds for continuing upward. See the naming contract for normalized configuration and beta-only materialization.
+Explicit --manifest-path names an existing file; the containing standard-name pair is still checked. Otherwise search current and ancestor directories for the nearest Qlirgo.toml or Qargo.toml pair. An explicit name for the same filesystem object as a conventional manifest uses the conventional pair and its input labels. A distinct file on a case-sensitive volume remains custom. Identical dual files are accepted and differing bytes produce manifest_conflict. A malformed found manifest is an error, never grounds for continuing upward. See the naming contract for normalized configuration and beta-only materialization.
 
 Managed qrate commands report all missing root tables together and suggest the tables to add. A schema-2 manifest that holds only the edition is standalone source configuration. Managed use also requires the qrate name, version, and all three roots.
 
@@ -183,7 +183,7 @@ accept a successfully verified signature.
 - `qlirgo doctor` checks the selected standard tools and performs ordinary native checking on a fixed library probe. It works outside a qrate. Its result has `tool` and `checks`. Each check has `name`, `status` (`ready`, `missing`, `incompatible` or `failed`), and `tool` (the compatible companion identity or null). A check failure exits 1 and returns its diagnostic and recovery advice alongside the other check results. Companion version mismatches identify the selected path and the reported and expected identities.
 - `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal in the manifest contents. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires an exclusive lock on the qrate directory and a writable manifest owned by the effective user with exactly one hard link. The atomic replacement preserves the read, write and execute permission bits. The new file receives the directory's normal ownership and ACL inheritance, and extended attributes and ACLs specific to the old file are discarded. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
-- qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under target/qlirgo/<input-id>/<tool-id>/ (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
+- qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under `target/qlirgo/<input-id>/<record-id>/` (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
@@ -1133,6 +1133,14 @@ Nominal type pages render the original type header followed by member signatures
 
 Complete documentation directories are staged and published atomically without replacing existing output. Exact repeated contents are validated and reused. Conflicting contents, symlinks, and unsafe paths fail. Generated files cannot feed back into captured qrate inputs.
 
+Projects inside `target/qlirgo/` or `target/qlidoc/` are read-only.
+Inspection commands, `fmt --check` and version previews remain available.
+Building, publishing nested documentation, scaffolding, writing versions or
+formatting sources there fails with `read_only_artifact`. Copy a snapshot
+outside these trees before changing it. Standalone formatters also protect
+sources there, and standalone documentation requires an output outside the
+published trees when launched inside one.
+
 The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable build and documentation artifacts. Remove those two directories manually when no commands are publishing to them. Keep other content under `target/` and any output supplied explicitly with `--output` according to its own lifecycle. qlirgo has no automatic cleanup or `clean` command.
 
 ## Snapshots, identity and artifacts
@@ -1175,7 +1183,11 @@ executable before the first source replacement. Standalone and managed
 documentation revalidate that identity before artifact publication.
 
 `qlirgo.build-record` version 2 binds the actual std/configuration/native fields
-described above. Exact expected-artifact reuse compares them and refuses stale
+described above. The record ID is the SHA-256 of the exact build-record.json
+bytes, including the qlirgo executable identity and observed checker paths.
+Moving an unpinned checker can select another artifact while the input ID
+stays the same. Its path is an observation and gives no assurance of its bytes.
+Exact expected-artifact reuse compares them and refuses stale
 or mixed environment records. Old version-1 artifacts remain historical bytes;
 there is no record-import/rewrite command. The module index retains source
 function categories static/meaning/classical/inferred/isometry/unitary/observe,
