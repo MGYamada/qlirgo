@@ -195,7 +195,7 @@ accept a successfully verified signature.
 - `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
-All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
+All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr and escape control characters in diagnostic fields, including paths and decoded annotation names. JSON preserves the original field values. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
 
 For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlilint retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
 
@@ -214,7 +214,10 @@ rejects links and traversal through the selected root. Unmarked Markdown is
 outside the check. An annotated example starts with a whole-line
 `<!-- qlirgo-example {…} -->` comment and one or more following
 `qli` fenced blocks. Each block supplies one file, in the order declared by
-the annotation. Annotations inside ordinary fenced code are ignored.
+the annotation. A block quote may contain an annotation and all of its
+blocks. Each line through the closing fence must keep the enclosing quote
+markers. The verifier strips those markers and retains source whitespace
+and line endings. Annotations inside ordinary fenced code are ignored.
 
 Annotation keys are `id` (a unique lowercase identifier with optional
 hyphens), `edition` (explicitly `"2026"`), `expect`, and `files` (a nonempty
@@ -266,7 +269,10 @@ and uses the example's own source modules and bundled std. The managed form
 also follows imports, reexports and qualified names from the example modules
 into captured `.qli` modules under `[source].root`. It follows those
 references transitively and retains the selected modules' original names,
-visibility and manifest configuration. The linked loader resolves and checks
+visibility and manifest configuration. The linked syntax distinguishes enum
+members from calls, types and operation arguments. The named-entry budgets
+count the module that owns a referenced name, excluding unrelated parent
+modules and similarly named files. The linked loader resolves and checks
 the selected modules.
 The two input forms are mutually exclusive. `--test` has no rendering options.
 
@@ -959,7 +965,9 @@ declaration signatures, reexports, and attached doc comments.
 `--document-private-items` includes nonpublic declarations. Handwritten Markdown
 has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
-format leaves example execution and Qleisli verification unrun.
+format leaves example execution and Qleisli verification unrun. Reexport
+chains are resolved once per qualified name for search and cross-links.
+Missing, ambiguous and cyclic targets remain unresolved.
 
 ### Prepare documentation for GitHub Pages
 
@@ -979,10 +987,20 @@ exists as a local source path and no deployment option (`--target` or
 `--report`) is present, it selects the source path. Use `./deploy` to
 select that source explicitly.
 
+Standalone generation and managed generation, including the parent’s
+independent render, limit output while writing pages. HTML-only generation
+uses the deployment byte limits below. Markdown and dual output allow
+8 MiB per file and 64 MiB total across all selected formats. Exceeding a
+budget returns a `limit` diagnostic without publication.
+
 HTML-only generation checks the deployment limits before publication. A
 site permits 1 MiB per file, 16 MiB overall, at most 4096 entries below
 the root, and at most 64 levels of directories. The deployment report
-is a separate ordinary file of at most 1 MiB.
+is a separate ordinary file of at most 1 MiB. Both generation commands
+check the serialized success report, including the published path, final
+bindings, warnings and trailing newline, before publishing an HTML-only site.
+An oversized report produces a `limit` error with no published path or file
+inventory.
 
 Success uses the version 1 `qlidoc.result` envelope with command
 `deploy`. Its result includes the target, `deployment_status="prepared"`,
@@ -1104,6 +1122,8 @@ listings are part of `--stdlib` output. HTML syntax colors distinguish
 `qif`, `qfor`, and `qmatch` from `if`, contextual `for`, and `match` in
 bundled source and in `qli` code fences. The local stylesheet supports light and
 dark system settings and keeps long code lines scrollable on narrow displays.
+The HTML index previews the first nonempty line of a module comment when
+it fits in 4,096 UTF-8 bytes. Longer lines appear only on the module page.
 Relative links in HTML index summaries resolve from their module pages,
 including reference-style links defined later in the module comment. In both
 HTML modes, a relative `.md` link to a generated module is redirected to its

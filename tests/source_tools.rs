@@ -455,6 +455,33 @@ fn managed_html_binds_the_qrate_name_and_lists_only_indexed_languages() {
 }
 
 #[test]
+fn managed_rendering_keeps_link_heavy_summaries_small_in_both_formats() {
+    let root = qrate();
+    let nested = vec!["!".repeat(200); 4].join("/");
+    let directory = root.path().join("src").join(&nested);
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(
+        directory.join("m.qli"),
+        format!("//! {}\n", "[a]()".repeat(20_000)),
+    )
+    .unwrap();
+    let report = run(root.path(), "doc", &["--output-format=both".into()]);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let output = root
+        .path()
+        .join(result(&report)["artifact_path"].as_str().unwrap());
+    // The published paths can exceed macOS PATH_MAX when joined to the
+    // absolute temporary root. Read by directory descriptor as the CLI does.
+    let pages = qlirgo_tools::snapshot::InputDirectory::open(&output)
+        .unwrap()
+        .collect(None)
+        .unwrap();
+    assert!(pages["index.html"].len() < 20_000);
+    assert!(pages.contains_key(&format!("modules/{nested}/m.md")));
+    assert!(pages.contains_key(&format!("modules/{nested}/m.html")));
+}
+
+#[test]
 fn managed_documentation_publishes_both_formats_for_a_large_qrate() {
     let root = qrate();
     let nested = ["a", "b", "c", "d"]

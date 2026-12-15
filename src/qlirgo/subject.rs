@@ -149,24 +149,37 @@ impl CapturedSubject {
         }
     }
 
-    pub(super) fn bind_report(&self, mut report: Report, orchestrator: Value) -> Report {
-        if let Self::Qrate(qrate) = self {
-            report.envelope.diagnostics = report
-                .envelope
-                .diagnostics
-                .into_iter()
-                .map(|diagnostic| qrate.remap(diagnostic))
-                .collect();
-        }
-        if let Some(result) = report.envelope.result.as_mut() {
-            result["orchestrator"] = orchestrator;
-            if let Self::Qrate(qrate) = self {
-                result["input_id"] = json!(qrate.input_id());
-            }
-        }
-        report.envelope.format = super::FORMAT.into();
-        report
+    pub(super) fn bind_report(&self, report: Report, orchestrator: Value) -> Report {
+        let qrate = match self {
+            Self::Qrate(qrate) => Some(qrate.as_ref()),
+            Self::Standalone { .. } => None,
+        };
+        bind_tool_report(qrate, report, orchestrator)
     }
+}
+
+pub(super) fn bind_tool_report(
+    qrate: Option<&CapturedQrate>,
+    mut report: Report,
+    orchestrator: Value,
+) -> Report {
+    if let Some(qrate) = qrate {
+        report.envelope.diagnostics = report
+            .envelope
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| qrate.remap(diagnostic))
+            .collect();
+    }
+    if let Some(result) = report.envelope.result.as_mut() {
+        result["orchestrator"] = orchestrator;
+        if let Some(qrate) = qrate {
+            result["input_id"] = json!(qrate.input_id());
+        }
+    }
+    report.envelope.format = super::FORMAT.into();
+    report.envelope.version = super::RESULT_VERSION;
+    report
 }
 
 /// Only ordinary checking of this qrate can construct this binding.

@@ -89,23 +89,34 @@ fn stdout_limit(
     DEFAULT_STDOUT_LIMIT.max(64 * 1024 + formats * module_rows + extra_rows + listing_rows)
 }
 
+// A valid relative module path can be longer than a single absolute
+// pathname on the host. Descend from a held directory for staging too.
+fn stage_input(parent: &Path, name: &str, files: &Files) -> Result<PathBuf, Diagnostic> {
+    let path = parent.join(name);
+    crate::publication::publish(&path, files, &BTreeSet::new()).map_err(|error| {
+        Diagnostic::error(
+            "input",
+            "qlirgo",
+            format!("Cannot stage documentation inputs: {error}"),
+        )
+    })?;
+    Ok(path)
+}
+
 fn stage_reference_root(
+    parent: &Path,
     files: Option<&Files>,
     option: &str,
     args: &mut Vec<String>,
-) -> Result<Option<(tempfile::TempDir, PathBuf)>, Diagnostic> {
-    files
-        .map(|files| {
-            let directory = snapshot::materialize(files)?;
-            let path = std::fs::canonicalize(directory.path())
-                .map_err(|_| transport("Cannot resolve staged documentation inputs."))?;
-            let label = path
-                .to_str()
-                .ok_or_else(|| transport("Staged documentation input path must be UTF-8."))?;
-            args.push(format!("{option}={label}"));
-            Ok((directory, path))
-        })
-        .transpose()
+) -> Result<(), Diagnostic> {
+    if let Some(files) = files {
+        let path = stage_input(parent, option, files)?;
+        let label = path
+            .to_str()
+            .ok_or_else(|| transport("Staged documentation input path must be UTF-8."))?;
+        args.push(format!("{option}={label}"));
+    }
+    Ok(())
 }
 
 pub(crate) fn prepare(
@@ -116,25 +127,27 @@ pub(crate) fn prepare(
     reference: &ReferenceInputs<'_>,
     orchestrator: &ToolIdentity,
 ) -> Result<DocumentPlan, Diagnostic> {
-    let stage_parent = tempfile::Builder::new()
-        .prefix("qlirgo-doc-")
-        .tempdir()
-        .map_err(|error| {
-            Diagnostic::error(
-                "doc_output",
-                "qlirgo",
-                format!("Cannot stage documentation: {error}"),
-            )
-        })?;
-    let stage = std::fs::canonicalize(stage_parent.path())
-        .map_err(|error| {
-            Diagnostic::error(
-                "doc_output",
-                "qlirgo",
-                format!("Cannot resolve document stage: {error}"),
-            )
-        })?
-        .join("document");
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let stage_parent = builder.prefix("qlirgo-doc-").tempdir().map_err(|error| {
+        Diagnostic::error(
+            "doc_output",
+            "qlirgo",
+            format!("Cannot stage documentation: {error}"),
+        )
+    })?;
+    let parent = std::fs::canonicalize(stage_parent.path()).map_err(|error| {
+        Diagnostic::error(
+            "doc_output",
+            "qlirgo",
+            format!("Cannot resolve document stage: {error}"),
+        )
+    })?;
+    let stage = parent.join("document");
     let mut args = vec![format!("--output={}", stage.display())];
     if include_private {
         args.push("--document-private-items".into());
@@ -168,13 +181,15 @@ pub(crate) fn prepare(
     if html.include_source {
         args.push("--include-source".into());
     }
-    let proof_stage = stage_reference_root(html.proofs, "--proofs", &mut args)?;
-    let test_stage = stage_reference_root(
+    stage_reference_root(&parent, html.proofs, "--proofs", &mut args)?;
+    stage_reference_root(
+        &parent,
         (!reference.qrate_tests.is_empty()).then_some(reference.qrate_tests),
         "--qrate-tests",
         &mut args,
     )?;
-    let docs_stage = stage_reference_root(
+    stage_reference_root(
+        &parent,
         (!reference.markdown.is_empty()).then_some(reference.markdown),
         "--qrate-docs",
         &mut args,
@@ -184,9 +199,7 @@ pub(crate) fn prepare(
     )?)?;
     let mut stage_files = sources.files().clone();
     stage_files.extend(html.qlt.clone());
-    let source_directory = snapshot::materialize(&stage_files)?;
-    let source_root = std::fs::canonicalize(source_directory.path())
-        .map_err(|_| transport("Cannot resolve staged documentation sources."))?;
+    let source_root = stage_input(&parent, "sources", &stage_files)?;
     super::run_staged(
         tool,
         &source_root,
@@ -199,21 +212,7 @@ pub(crate) fn prepare(
             let mut envelope = syntax_response::<DocResult>(
                 bytes, status, sources, "qlidoc", "doc", digest, &fields,
             )?;
-            let mut staged_paths = vec![
-                source_stage,
-                stage_parent.path(),
-                stage.parent().expect("stage parent"),
-            ];
-            for (_, path) in [
-                proof_stage.as_ref(),
-                test_stage.as_ref(),
-                docs_stage.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                staged_paths.push(path);
-            }
+            let staged_paths = [source_stage, stage_parent.path(), &parent];
             let result = envelope.result.as_mut().expect("validated result");
             if result["document_private_items"] != include_private {
                 return Err(transport(
@@ -326,22 +325,23 @@ impl DocumentPlan {
         mut self,
         root: &InputDirectory,
         output: &Path,
+        bind: impl FnOnce(Report) -> Report,
         verify: impl FnOnce() -> Result<(), Diagnostic>,
     ) -> Report {
+        self.report = bind(self.report);
         if let Some(files) = self.files {
             let envelope = &mut self.report.envelope;
-            envelope.result.as_mut().expect("validated result")["artifact_path"] = Value::Null;
-            match verify().and_then(|()| qlidoc_engine::publish_at(root, output, &files)) {
-                Ok(()) => {
-                    envelope.result.as_mut().expect("validated result")["artifact_path"] =
-                        json!(output.to_string_lossy());
-                }
-                Err(diagnostic) => {
-                    envelope.outcome = "error".into();
-                    envelope.diagnostics.push(diagnostic);
-                }
+            envelope.result.as_mut().expect("validated result")["artifact_path"] =
+                json!(output.to_string_lossy());
+            if let Err(diagnostic) = qlidoc_engine::validate_generation_report(envelope)
+                .and_then(|()| verify())
+                .and_then(|()| qlidoc_engine::publish_at(root, output, &files))
+            {
+                envelope.result.as_mut().expect("validated result")["artifact_path"] = Value::Null;
+                envelope.outcome = "error".into();
+                envelope.diagnostics.push(diagnostic);
+                self.report.exit_code = 1;
             }
-            self.report.exit_code = u8::from(envelope.outcome == "error");
         }
         self.report
     }
@@ -357,15 +357,57 @@ fn rejected_effect_identity_leaves_managed_output_unpublished() {
         files: Some(qlidoc_engine::render_files(&Files::new(), false).unwrap()),
         tool_digest: String::new(),
     }
-    .publish(&root, Path::new("target/qlidoc"), || {
-        Err(Diagnostic::error(
-            "tool_identity",
-            "tool",
-            "Rejected executable identity.",
-        ))
-    });
+    .publish(
+        &root,
+        Path::new("target/qlidoc"),
+        |report| report,
+        || {
+            Err(Diagnostic::error(
+                "tool_identity",
+                "tool",
+                "Rejected executable identity.",
+            ))
+        },
+    );
     assert_eq!(response.exit_code, 1);
     assert_eq!(response.envelope.diagnostics[0].id, "tool_identity");
+    assert!(response.envelope.result.unwrap()["artifact_path"].is_null());
+    assert!(!directory.path().join("target").exists());
+}
+
+#[cfg(test)]
+#[test]
+fn deployment_budget_counts_parent_binding_and_final_newline_before_publication() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = InputDirectory::open(directory.path()).unwrap();
+    let report = Report::ok(
+        "qlidoc.result",
+        "doc",
+        json!({
+            "artifact_path": null, "output_format": "html", "files": [], "input_id": ""
+        }),
+    );
+    let response = DocumentPlan {
+        report,
+        files: Some(Files::new()),
+        tool_digest: String::new(),
+    }
+    .publish(
+        &root,
+        Path::new("target/qlidoc"),
+        |mut report| {
+            report.envelope.format = "qlirgo.result".into();
+            report.envelope.version = 2;
+            report.envelope.result.as_mut().unwrap()["artifact_path"] = json!("target/qlidoc");
+            let remaining =
+                snapshot::FILE_BYTES as usize - serde_json::to_vec(&report.envelope).unwrap().len();
+            report.envelope.result.as_mut().unwrap()["input_id"] = json!("x".repeat(remaining));
+            report
+        },
+        || panic!("an oversized result must fail before publication"),
+    );
+    assert_eq!(response.exit_code, 1);
+    assert_eq!(response.envelope.diagnostics[0].id, "limit");
     assert!(response.envelope.result.unwrap()["artifact_path"].is_null());
     assert!(!directory.path().join("target").exists());
 }

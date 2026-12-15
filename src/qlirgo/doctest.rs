@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 use qleisli::contract::{DEFAULT_EXACT_WORK, exact::Budget};
 use qleisli::edition::Edition;
 use qleisli::frontend::compile::ParsedProgram;
-use qleisli::frontend::lexer::{TokenKind, lex};
-use qleisli::frontend::parser::parse_module;
 use qleisli::frontend::project::{SourcePolicy, bundled_std, read_source_file};
 use qleisli::interchange::native::Kernel;
 use qleisli::sim::{SimulationLimits, run_closed, terminal_exact_zeros};
@@ -27,6 +25,9 @@ use crate::tools::SelectedExecutable;
 use super::environment::EffectiveStd;
 use super::request::DocumentTestSelection;
 use super::{FORMAT, manifest};
+
+mod dependencies;
+use dependencies::referenced_modules;
 
 impl Expectation {
     pub fn matches(&self, observed: &BTreeMap<String, f64>) -> bool {
@@ -381,71 +382,6 @@ fn combined(suite: &Suite, example: &Example) -> Result<FrozenSources, Diagnosti
     }
     FrozenSources::from_files(inputs)
         .map_err(|failure| at_example(example, "doc_test_input", failure.message))
-}
-
-/// Discover candidate module paths in the selected source. The linked loader
-/// resolves every actual import and qualified use after capture.
-fn referenced_modules(source: &str) -> BTreeSet<String> {
-    let Ok(syntax) = parse_module(source) else {
-        return BTreeSet::new();
-    };
-    let mut modules: BTreeSet<_> = syntax
-        .uses
-        .iter()
-        .filter_map(|import| {
-            let (_, prefix) = import.path.split_last()?;
-            Some(
-                prefix
-                    .iter()
-                    .map(|part| part.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join("::"),
-            )
-        })
-        .collect();
-    let Ok(tokens) = lex(source) else {
-        return modules;
-    };
-    let mut remaining = tokens.iter().peekable();
-    while let Some(token) = remaining.next() {
-        if matches!(token.kind, TokenKind::Use) {
-            // Import groups have already been expanded by the linked parser.
-            remaining
-                .by_ref()
-                .find(|token| matches!(token.kind, TokenKind::Semicolon));
-        } else if let TokenKind::Ident(name) = &token.kind {
-            let mut prefix = String::new();
-            let mut tail = name;
-            while remaining
-                .next_if(|token| matches!(token.kind, TokenKind::DoubleColon))
-                .is_some()
-            {
-                let Some(TokenKind::Ident(next)) =
-                    remaining.peek().copied().map(|token| &token.kind)
-                else {
-                    break;
-                };
-                if !prefix.is_empty() {
-                    prefix.push_str("::");
-                }
-                prefix.push_str(tail);
-                tail = next;
-                remaining.next();
-            }
-            if !prefix.is_empty() {
-                // A bare path may qualify an enum variant as module::Type::Variant.
-                if !remaining.peek().is_some_and(|token| {
-                    matches!(token.kind, TokenKind::LParen | TokenKind::LBracket)
-                }) {
-                    if let Some((owner, _)) = prefix.rsplit_once("::") {
-                        modules.insert(owner.to_owned());
-                    }
-                }
-                modules.insert(prefix);
-            }
-        }
-    }
-    modules
 }
 
 fn run_example(

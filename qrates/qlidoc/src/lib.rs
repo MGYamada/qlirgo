@@ -595,15 +595,58 @@ fn run_with_verifier(
             return bound_failure(error, result);
         }
     }
-    match verify(&identity).and_then(|()| publish(&output, &rendered)) {
-        Ok(()) => {
-            result["artifact_path"] = json!(output_label);
-            let mut report = Report::ok(FORMAT, "doc", result);
-            report.envelope.diagnostics = diagnostics;
-            report
-        }
-        Err(error) => bound_failure(error, result),
+    result["artifact_path"] = json!(output_label);
+    let mut report = Report::ok(FORMAT, "doc", result);
+    report.envelope.diagnostics = diagnostics;
+    if let Err(error) = validate_generation_report(&mut report.envelope)
+        .and_then(|()| verify(&identity))
+        .and_then(|()| publish(&output, &rendered))
+    {
+        let mut result = report.envelope.result.expect("bound documentation result");
+        result["artifact_path"] = Value::Null;
+        return bound_failure(error, result);
     }
+    report
+}
+
+// Count the exact envelope emitted on stdout, including the final LF.
+// A managed run binds its own path, tool and input before this check.
+pub(crate) fn validate_generation_report(
+    envelope: &mut support::report::Envelope,
+) -> Result<(), Diagnostic> {
+    use support::snapshot::FILE_BYTES;
+
+    if !envelope
+        .result
+        .as_ref()
+        .is_some_and(|value| value["output_format"] == "html")
+    {
+        return Ok(());
+    }
+    struct Remaining(u64);
+    impl std::io::Write for Remaining {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self
+                .0
+                .checked_sub(bytes.len() as u64)
+                .ok_or_else(|| std::io::Error::other("report size exceeded"))?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    serde_json::to_writer(Remaining(FILE_BYTES - 1), &*envelope).map_err(|_| {
+        // Keep the failure report bounded as well.
+        envelope.result.as_mut().expect("bound result")["files"] = json!([]);
+        Diagnostic::error(
+            "limit",
+            "tool",
+            format!(
+                "The generated HTML report exceeds the {FILE_BYTES}-byte deployment report limit."
+            ),
+        )
+    })
 }
 
 fn capture_reference_root(

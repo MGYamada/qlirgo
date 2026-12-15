@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Bound Markdown and HTML pages during generation and managed validation.
+  Stream rewritten links and omit oversized module previews on the index.
+
+- Check the complete HTML generation report against the deployment limit
+  before publishing a standalone or managed site.
+
+- Resolve reexport chains once for documentation pages and search, including
+  cycles and unresolved targets.
+
+- Check block-quoted documentation examples and escape terminal control
+  characters in human diagnostics, including annotation warnings.
+
+- Select executable example dependencies by their parsed roles. Exclude
+  unrelated lookalike and parent modules from named-entry budgets.
+
 - Report original manifest names and locations for lint failures. Accept
   lint policy directory aliases while refusing symlinked files. Clarify
   function selectors and standalone checker selection. Omit the suggested

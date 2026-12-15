@@ -129,6 +129,29 @@ fn html_generation_names_a_page_exceeding_deployment_limits() {
 }
 
 #[test]
+fn oversized_html_report_is_rejected_before_publication() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir(&input).unwrap();
+    for i in 0..2_000 {
+        let label = format!("m{i:04}_{}.qli", "a".repeat(194));
+        fs::write(input.join(label), "").unwrap();
+    }
+    let output = root.join("site");
+    let mut args = command_args(&input, &output);
+    args.extend(["--output-format=html".into(), "--include-source".into()]);
+    let report = run(&args);
+    assert_eq!(report.exit_code, 1);
+    let diagnostic = &report.envelope.diagnostics[0];
+    assert_eq!(diagnostic.id, "limit");
+    assert!(diagnostic.message.contains("deployment report"), "{diagnostic}");
+    let result = report.envelope.result.unwrap();
+    assert!(result["artifact_path"].is_null());
+    assert!(result["files"].as_array().unwrap().is_empty());
+    assert!(!output.exists());
+}
+
+#[test]
 fn default_markdown_matches_v026_bytes() {
     let (_temp, root) = canonical_temp();
     let input = root.join("src");
@@ -370,6 +393,57 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!html.contains("<script>") && !html.contains("javascript:"));
     assert!(html.contains("href=\"guide.html\""));
+}
+
+#[test]
+fn large_first_lines_do_not_expand_into_repeated_module_urls() {
+    for (depth, length, link, count) in [(4, 200, "[a]()", 20_000), (16, 250, "[a](b)", 50_000)] {
+        let base = format!("{}/", "!".repeat(length)).repeat(depth);
+        let input = sources(&format!("{base}m.qli"), &format!("//! {}\n", link.repeat(count)));
+        for format in [OutputFormat::Html, OutputFormat::Both] {
+            let rendered = render_files_with_format(&input, false, format).unwrap();
+            assert!(rendered["index.html"].len() < 20_000);
+            let body = page(&rendered, &format!("modules/{base}m.html"));
+            assert_eq!(body.matches(">a</a>").count(), count);
+            assert!(body.len() < 1 << 20);
+        }
+    }
+}
+
+#[test]
+fn short_previews_and_source_listings_stop_while_writing() {
+    let base = format!("{}/", "!".repeat(250)).repeat(16);
+    let input = sources(&format!("{base}m.qli"), &format!("//! {}\n", "[a]()".repeat(800)));
+    for format in [OutputFormat::Html, OutputFormat::Both] {
+        let diagnostic = render_files_with_format(&input, false, format).unwrap_err();
+        assert_eq!(diagnostic.id, "limit");
+        assert!(diagnostic.message.contains("index.html"), "{diagnostic}");
+        let source = sources("m.qli", &"\n".repeat(200_000));
+        let diagnostic = render_reference(
+            &source,
+            false,
+            format,
+            &HtmlInputs { qlt: &Files::new(), proofs: None, include_source: true },
+        )
+        .unwrap_err();
+        assert_eq!(diagnostic.id, "limit");
+        assert!(diagnostic.message.contains("source/m.html"), "{diagnostic}");
+    }
+}
+
+#[test]
+fn markdown_and_dual_generation_share_the_site_budget() {
+    let mut input = Files::new();
+    let directory = format!("{}/", "_".repeat(250)).repeat(16);
+    for i in 0..400 {
+        let name = format!("{directory}m{i:04}.qli");
+        input.insert(name, Vec::new());
+    }
+    for format in [OutputFormat::Markdown, OutputFormat::Both] {
+        let diagnostic = render_files_with_format(&input, false, format).unwrap_err();
+        assert_eq!(diagnostic.id, "limit");
+        assert!(diagnostic.message.contains("index.md"), "{diagnostic}");
+    }
 }
 
 #[test]

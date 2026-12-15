@@ -211,6 +211,24 @@ pub fn emit(report: Report, json_mode: bool) -> ExitCode {
     }
 }
 
+// Diagnostics can include path components and decoded JSON field names.
+// Escape control characters only at the terminal boundary, keeping original
+// strings in structured results and for parent/child validation.
+struct TerminalText<'a>(&'a str);
+
+impl std::fmt::Display for TerminalText<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut rest = self.0;
+        while let Some(offset) = rest.find(char::is_control) {
+            f.write_str(&rest[..offset])?;
+            let control = rest[offset..].chars().next().unwrap();
+            write!(f, "{}", control.escape_debug())?;
+            rest = &rest[offset + control.len_utf8()..];
+        }
+        f.write_str(rest)
+    }
+}
+
 pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
     let mut errors = io::stderr().lock();
     for diagnostic in diagnostics {
@@ -218,16 +236,20 @@ pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
             write!(
                 errors,
                 "{}:{}:{}: ",
-                location.path, location.line, location.column
+                TerminalText(&location.path),
+                location.line,
+                location.column
             )?;
         }
         writeln!(
             errors,
             "{}[{}]: {}",
-            diagnostic.severity, diagnostic.id, diagnostic.message
+            TerminalText(&diagnostic.severity),
+            TerminalText(&diagnostic.id),
+            TerminalText(&diagnostic.message)
         )?;
         if let Some(suggestion) = &diagnostic.suggestion {
-            writeln!(errors, "  suggestion: {suggestion}")?;
+            writeln!(errors, "  suggestion: {}", TerminalText(suggestion))?;
         }
     }
     Ok(())

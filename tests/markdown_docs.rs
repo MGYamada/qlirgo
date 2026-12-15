@@ -488,6 +488,89 @@ fn trailing_fence_tabs_close_annotated_guides_plain_guides_and_module_docs() {
 }
 
 #[test]
+fn repeated_guide_references_stop_at_the_page_budget_before_publication() {
+    let temp = qrate();
+    let root = temp.path();
+    let guide = format!("# Links\n\n{}\n", "[x]()".repeat(70_000));
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+    let (output, report) = document_test(root, &["doc", "--output-format=html"], false);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(report["diagnostics"][0]["id"], "limit", "{report}");
+    assert!(report["result"]["artifact_path"].is_null());
+    assert!(!root.join("target/qlidoc").exists());
+    let (output, report) = document_test(root, &["doc", "--output-format=both"], false);
+    assert!(output.status.success(), "{report}");
+    let site = root.join(report["result"]["artifact_path"].as_str().unwrap());
+    assert!(fs::metadata(site.join("guides/guide.html")).unwrap().len() > 1 << 20);
+}
+
+#[test]
+fn managed_documentation_stages_deep_modules_and_bounds_the_index() {
+    let temp = qrate();
+    let root = temp.path();
+    let component = "!".repeat(250);
+    let nested = format!("{component}/").repeat(15);
+    // Build the fixture by component so it also fits on hosts with a
+    // short absolute pathname limit. The module label is 4,021 bytes.
+    let sources = qlirgo_tools::snapshot::Files::from([(
+        format!("{nested}m.qli"),
+        format!("//! {}\n", "[a](b)".repeat(50_000)).into_bytes(),
+    )]);
+    let source = root.join("src").canonicalize().unwrap().join(&component);
+    qlirgo_tools::publication::publish(&source, &sources, &Default::default()).unwrap();
+
+    let (output, response) = document_test(root, &["doc", "--output-format=html"], false);
+    assert!(output.status.success(), "{response}");
+    let site = root.join(response["result"]["artifact_path"].as_str().unwrap());
+    let pages = qlirgo_tools::snapshot::InputDirectory::open(&site)
+        .unwrap()
+        .collect(None)
+        .unwrap();
+    assert!(pages["index.html"].len() < 20_000);
+    let module = &pages[&format!("modules/{component}/{nested}m.html")];
+    assert_eq!(
+        std::str::from_utf8(module)
+            .unwrap()
+            .matches(">a</a>")
+            .count(),
+        50_000
+    );
+    temp.close().unwrap();
+}
+
+#[test]
+fn annotation_warnings_escape_decoded_controls_in_both_clis() {
+    let temp = qrate();
+    let root = temp.path();
+    let guide = r#"<!-- qlirgo-example {"expect":"run","\u001b]0;TITLE\u0007\u001b[2J\u001b[31mFAKE OK":1} -->"#;
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+    for (tool, args) in [
+        (
+            env!("CARGO_BIN_EXE_qlidoc"),
+            ["handbook/guide.md", "--output=site"],
+        ),
+        (
+            env!("CARGO_BIN_EXE_qlirgo"),
+            ["doc", "--output-format=html"],
+        ),
+    ] {
+        let output = Command::new(tool)
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{text:?}");
+        assert!(text.contains("warning[doc_example_annotation]"), "{text:?}");
+        assert!(text.contains(r"\u{1b}]0;TITLE\u{7}"), "{text:?}");
+        assert!(
+            !text.trim_end_matches('\n').contains(char::is_control),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn invalid_annotation_warns_and_stops_summaries_without_stopping_guide_rendering() {
     let temp = qrate();
     let root = temp.path();
@@ -566,6 +649,22 @@ fn managed_guide_resolves_captured_source_and_warns_about_a_missing_guide() {
     }
 }
 
+fn rejected_document_examples(root: &Path) -> Option<Value> {
+    let (output, missing) = document_test(root, &["doc", "--test"], false);
+    assert_eq!(output.status.code(), Some(1), "{missing}");
+    assert_eq!(
+        missing["diagnostics"][0]["id"], "doc_test_checker",
+        "{missing}"
+    );
+    assert!(missing["result"]["checker_sha256"].is_null());
+    assert_eq!(missing["result"]["examples"][0]["verification"], "not_run");
+
+    std::env::var_os("QLEISLI_KERNEL").filter(|path| !path.is_empty())?;
+    let (output, response) = document_test(root, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{response}");
+    Some(response)
+}
+
 #[test]
 fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
     let temp = qrate();
@@ -584,8 +683,9 @@ fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
         ),
     );
     fs::write(root.join("handbook/bad.md"), contents).unwrap();
-    let (output, response) = document_test(root, &["doc", "--test"], true);
-    assert_eq!(output.status.code(), Some(1));
+    let Some(response) = rejected_document_examples(root) else {
+        return;
+    };
     for (kind, line) in [("parse", 2), ("ownership", 4)] {
         assert!(
             response["diagnostics"]
@@ -632,8 +732,11 @@ fn executable_example_locates_the_original_invalid_source_manifest() {
     ] {
         let path = root.join(manifest);
         fs::write(&path, "schema-version = 999\n[qrate]\nedition = \"2026\"\n").unwrap();
-        let (output, response) = document_test(root, &["doc", "--test"], true);
-        assert_eq!(output.status.code(), Some(1));
+        let report = rejected_document_examples(root);
+        fs::remove_file(path).unwrap();
+        let Some(response) = report else {
+            continue;
+        };
         let diagnostic = &response["diagnostics"][0];
         assert_eq!(diagnostic["id"], "doc_test_compile");
         assert_eq!(diagnostic["primary"]["path"], "handbook/example.md");
@@ -644,7 +747,6 @@ fn executable_example_locates_the_original_invalid_source_manifest() {
             "{message}"
         );
         assert!(!message.contains("helper.qli"), "{message}");
-        fs::remove_file(path).unwrap();
     }
 }
 
@@ -1023,6 +1125,19 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
     let root = qrate();
     let path = root.path();
     fs::write(path.join("src/options.qli"), "pub enum Choice { Off, On }").unwrap();
+    fs::create_dir(path.join("src/options")).unwrap();
+    fs::create_dir(path.join("src/m")).unwrap();
+    let unrelated = format!(
+        "pub classical fn other() -> Bit {{ 0 }}\n//{}",
+        "x".repeat(65_536)
+    );
+    fs::write(path.join("src/options/Choice.qli"), &unrelated).unwrap();
+    fs::write(path.join("src/m.qli"), &unrelated).unwrap();
+    fs::write(
+        path.join("src/m/sub.qli"),
+        "pub unitary fn ident(q: Q<Bit>) -> Q<Bit> { q }",
+    )
+    .unwrap();
     let case = example(
         "qualified",
         "\"bits\":\"1\"",
@@ -1031,10 +1146,34 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
             match choice { options::Choice::Off => 0, options::Choice::On => 1 }
         }",
     );
-    fs::write(path.join("handbook/Guide.md"), case).unwrap();
+    let valued = example(
+        "passed-as-value",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { measure_z(adjoint(m::sub::ident)(init0())) }",
+    );
+    fs::write(path.join("handbook/Guide.md"), format!("{case}{valued}")).unwrap();
     let (output, report) = document_test(path, &["doc", "--test"], true);
     assert!(output.status.success(), "{report}");
-    assert_eq!(report["result"]["examples"][0]["observed"]["1"], 1.0);
+    let rows = &report["result"]["examples"];
+    assert_eq!(rows[0]["observed"]["1"], 1.0);
+    assert_eq!(rows[1]["observed"]["0"], 1.0);
+
+    fs::write(
+        path.join("src/options.qli"),
+        format!("pub enum Choice {{ Off, On }}\n//{}", "x".repeat(65_536)),
+    )
+    .unwrap();
+    let (output, report) = document_test(path, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["id"], "doc_test_limit", "{report}");
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("src/options.qli")
+    );
+    assert_eq!(report["result"]["examples"][1]["comparison"], "matched");
 }
 
 #[cfg(unix)]

@@ -29,6 +29,31 @@ class DocumentationExamples(unittest.TestCase):
         example, = examples_from("example.md", text.encode("utf-8"))
         self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\r\n"),))
 
+    def test_quoted_rejection_is_checked_alongside_an_unquoted_example(self):
+        text = (
+            '> <!-- qlirgo-example {"id":"quoted-reject","edition":"2026","expect":"reject",'
+            '"files":["bad.qli"],"diagnostic":"unknown_name"} -->\n>\n> ```qli\n'
+            '> pub unitary fn fine(q: Q<Bit>) -> Q<Bit> { q }\n> ```\n\n' + EXAMPLE
+        )
+        rejection, sample = examples_from("example.md", text.encode())
+        self.assertEqual((rejection.id, rejection.expectation, rejection.diagnostic),
+                         ("quoted-reject", "reject", "unknown_name"))
+        self.assertEqual(rejection.files, (("bad.qli", b"pub unitary fn fine(q: Q<Bit>) -> Q<Bit> { q }\n"),))
+        self.assertEqual(sample.id, "sample")
+
+    def test_quoted_fences_respect_nesting_and_preserve_source_whitespace(self):
+        for expectation in ("check", "syntax"):
+            with self.subTest(expectation=expectation):
+                text = EXAMPLE.replace("illustrative", expectation).replace("supplied", "  supplied")
+                nested = "".join("  > > " + line for line in text.splitlines(keepends=True))
+                source = "> ~~~~md\n" + nested + "> ~~~~\n\n" + nested + "> ~~~~\n\n" + EXAMPLE
+                selected, sample = examples_from("example.md", source.replace("\n", "\r\n").encode())
+                self.assertEqual(selected.expectation, expectation)
+                self.assertEqual(selected.files, (("sample.qli", b"  supplied_operation(q)\r\n"),))
+                self.assertEqual(sample.expectation, "illustrative")
+        with self.assertRaisesRegex(RuntimeError, "leaves its block quote"):
+            list(examples_from("example.md", ("> " + EXAMPLE).encode()))
+
     def test_inline_code_with_backticks_does_not_hide_the_next_annotation(self):
         required = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"syntax"')

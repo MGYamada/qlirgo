@@ -455,7 +455,7 @@ impl Evidence {
                     ],
                 );
             }
-            markdown::render_code(&mut page, &example.source, "qli");
+            page.push_str(&markdown::fenced_code(&example.source, "qli"));
         }
         let proof = self.proof_result();
         let plan = &self.plan.proof;
@@ -471,9 +471,9 @@ impl Evidence {
         );
         if let Some(proof) = proof {
             page.push_str("### Proposition\n\n");
-            markdown::render_code(&mut page, &proof.proposition, "lean");
+            page.push_str(&markdown::fenced_code(&proof.proposition, "lean"));
             page.push_str("### Parameters and premises\n\n");
-            markdown::render_code(&mut page, &proof.parameters.join("\n"), "lean");
+            page.push_str(&markdown::fenced_code(&proof.parameters.join("\n"), "lean"));
             markdown_facts(&mut page, [("Axioms", axioms_text(proof).as_str())]);
             markdown_facts(&mut page, self.proof_facts(proof));
         }

@@ -1,5 +1,6 @@
 //! Deterministic source documentation and format-specific renderers.
 
+mod budget;
 mod evidence;
 mod html;
 mod markdown;
@@ -94,9 +95,9 @@ pub(super) fn render(
         .map(|stdlib| evidence::Evidence::load(&document, stdlib.identity, files, stdlib.evidence))
         .transpose()?;
     let std = std.map(|stdlib| stdlib.identity);
-    let mut output = Files::new();
+    let mut output = budget::Site::new(output_format);
     if output_format != OutputFormat::Html {
-        markdown::render(&mut output, &document, std, evidence.as_ref());
+        markdown::render(&mut output, &document, std, evidence.as_ref())?;
     }
     let diagnostics = if output_format != OutputFormat::Markdown {
         html::render(&mut output, &document, std, reference, evidence.as_ref())?
@@ -104,7 +105,7 @@ pub(super) fn render(
         Vec::new()
     };
     Ok(Rendered {
-        files: output,
+        files: output.files,
         diagnostics,
     })
 }

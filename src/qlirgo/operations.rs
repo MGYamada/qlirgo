@@ -253,9 +253,14 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 plan.tool_digest().trim_start_matches("sha256:"),
                 format.output_leaf(*include_private),
             );
-            let mut report = plan.publish(qrate.held_directory(), Path::new(&relative), || {
-                orchestrator.verify()
-            });
+            let mut report = plan.publish(
+                qrate.held_directory(),
+                Path::new(&relative),
+                |report| {
+                    super::subject::bind_tool_report(Some(&qrate), report, orchestrator.to_value())
+                },
+                || orchestrator.verify(),
+            );
             if report.exit_code == 0
                 && format == OutputFormat::Markdown
                 && qrate.has_documentation_markdown()
@@ -269,10 +274,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                     )
                 });
             }
-            Ok(
-                CapturedSubject::Qrate(Box::new(qrate))
-                    .bind_report(report, orchestrator.to_value()),
-            )
+            Ok(report)
         }
     }
 }
