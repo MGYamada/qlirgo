@@ -1,5 +1,6 @@
 //! Transitional manifest names and byte-exact configuration selection.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::support::report::Diagnostic;
@@ -56,7 +57,14 @@ pub fn selected_name(files: &Files) -> Result<Option<&'static str>, Diagnostic> 
 
 /// Normalize effective configuration only; original qrate inputs retain real labels.
 pub fn normalize(files: &Files) -> Result<Files, Diagnostic> {
-    let mut groups = std::collections::BTreeMap::<String, Files>::new();
+    normalize_with_paths(files).map(|(bytes, _)| bytes)
+}
+
+/// Preserve the selected filesystem label independently of the staged name.
+pub fn normalize_with_paths(
+    files: &Files,
+) -> Result<(Files, BTreeMap<String, String>), Diagnostic> {
+    let mut groups = BTreeMap::<String, Files>::new();
     for (label, bytes) in files {
         let path = Path::new(label);
         if portable_relative(path)? != *label || !is_manifest(path) {
@@ -76,6 +84,7 @@ pub fn normalize(files: &Files) -> Result<Files, Diagnostic> {
             );
     }
     let mut result = Files::new();
+    let mut paths = BTreeMap::new();
     for (parent, pair) in groups {
         if let Some(name) = selected_name(&pair)? {
             let label = if parent.is_empty() {
@@ -83,10 +92,12 @@ pub fn normalize(files: &Files) -> Result<Files, Diagnostic> {
             } else {
                 format!("{parent}/{CANONICAL}")
             };
+            let actual = Path::new(&parent).join(name);
+            paths.insert(label.clone(), portable_relative(&actual)?);
             result.insert(label, pair[name].clone());
         }
     }
-    Ok(result)
+    Ok((result, paths))
 }
 
 #[cfg(test)]

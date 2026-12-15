@@ -137,6 +137,17 @@ fn cargo_bin(image: &Path, version: &str) -> Result<Option<PathBuf>, Diagnostic>
     }
 }
 
+fn installed_bin() -> Result<Option<PathBuf>, Diagnostic> {
+    let image = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map_err(|err| failure(format!("cannot locate the running qlirgo: {err}")))?;
+    cargo_bin(&image, crate::VERSION)
+}
+
+pub(in crate::qlirgo) fn qualified_cli() -> Result<bool, Diagnostic> {
+    Ok(option_env!("QLIRGO_INSTALLED_PAIR").is_some() || installed_bin()?.is_some())
+}
+
 pub(in crate::qlirgo) fn execute(
     request: &Request,
     binding: Option<&str>,
@@ -174,10 +185,7 @@ pub(in crate::qlirgo) fn execute(
         };
         (route, PathBuf::from(path), None)
     } else {
-        let image = std::env::current_exe()
-            .and_then(|p| p.canonicalize())
-            .map_err(|err| failure(format!("cannot locate the running qlirgo: {err}")))?;
-        let Some(bin) = cargo_bin(&image, crate::VERSION)? else {
+        let Some(bin) = installed_bin()? else {
             return operations::execute(request);
         };
         let path = bin.with_file_name("share").join("qlirgo/crates-io");

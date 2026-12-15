@@ -29,13 +29,20 @@ This command installs `qlirgo`, `qlilint`, `qlifmt`, and `qlidoc`.
 ### Pair with Qleisli before checking
 
 This crate links [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2).
-Native checking requires [Qleisli 0.3.2](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
+Native checking with `qlirgo doctor` and `qlirgo check` requires [Qleisli 0.3.2](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
 and authenticated registry records for your installation. Cargo installs the
 four tools. It cannot create these records. Follow the
 [registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.2/docs/offline-pair-qualification.md#ordinary-cargo-installation)
 before running `doctor` or `check`. Both commands select the verified checker
 automatically. If you see `pair_qualification`, check the installation with
 the distributor. A checker override cannot repair missing or expired records.
+
+The tracked Cargo installation currently limits qualified native operations
+to `qlirgo doctor` and `qlirgo check`. It refuses `qlirgo lint`, `qlirgo build`
+and `qlirgo doc --test`. Standalone `qlilint` checks nonempty sources with
+the matching native checker you select through `QLEISLI_KERNEL`. It operates
+outside installed-pair qualification and does not verify the registry
+records or authenticate that executable. Select a trusted checker yourself.
 
 ## Try a qrate
 

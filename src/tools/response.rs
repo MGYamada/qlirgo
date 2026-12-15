@@ -203,6 +203,15 @@ fn bundled_sources() -> Option<&'static Files> {
 }
 
 pub(super) fn location_valid(location: &Value, sources: &FrozenSources, compiler: bool) -> bool {
+    location_valid_for(location, sources, compiler, None)
+}
+
+fn location_valid_for(
+    location: &Value,
+    sources: &FrozenSources,
+    compiler: bool,
+    configuration: Option<&Files>,
+) -> bool {
     if location.is_null() {
         return compiler;
     }
@@ -241,6 +250,8 @@ pub(super) fn location_valid(location: &Value, sources: &FrozenSources, compiler
     }
     let bytes = if compiler && path.starts_with("std://") {
         bundled_sources().and_then(|sources| sources.get(path))
+    } else if compiler && crate::support::manifest::is_manifest(Path::new(path)) {
+        configuration.and_then(|files| files.get(path))
     } else {
         sources.files().get(path)
     };
@@ -261,6 +272,7 @@ pub(super) fn lint_response(
     bytes: &[u8],
     status: i32,
     sources: &FrozenSources,
+    configuration: &Files,
     digest: &str,
     deny: bool,
     configured: Option<&CapturedPolicy>,
@@ -300,7 +312,12 @@ pub(super) fn lint_response(
         let id = diagnostic["id"].as_str().unwrap_or("");
         let severity = diagnostic["severity"].as_str().unwrap_or("");
         let primary = &diagnostic["primary"];
-        if !location_valid(primary, sources, category == "compiler") {
+        if !location_valid_for(
+            primary,
+            sources,
+            category == "compiler",
+            Some(configuration),
+        ) {
             return Err(transport(
                 "qlilint diagnostic locations do not match the captured source bytes.",
             ));
@@ -559,6 +576,7 @@ mod tests {
                 &serde_json::to_vec(value).unwrap(),
                 1,
                 &sources,
+                &Files::new(),
                 "digest",
                 false,
                 configured,
@@ -592,6 +610,7 @@ mod tests {
                 &serde_json::to_vec(&response).unwrap(),
                 1,
                 &sources,
+                &Files::new(),
                 "digest",
                 true,
                 None,
@@ -604,6 +623,7 @@ mod tests {
                 &serde_json::to_vec(&response).unwrap(),
                 1,
                 &sources,
+                &Files::new(),
                 "digest",
                 true,
                 None,
@@ -616,6 +636,7 @@ mod tests {
                 &serde_json::to_vec(&response).unwrap(),
                 1,
                 &sources,
+                &Files::new(),
                 "digest",
                 true,
                 None,
@@ -626,7 +647,9 @@ mod tests {
             let mut old = response.clone();
             old["format"] = json!(legacy);
             let bytes = serde_json::to_vec(&old).unwrap();
-            assert!(lint_response(&bytes, 1, &sources, "digest", true, None).is_err());
+            assert!(
+                lint_response(&bytes, 1, &sources, &Files::new(), "digest", true, None).is_err()
+            );
         }
         for reason in [Value::Null, json!("other"), json!("no_sources"), json!(42)] {
             response["result"]["qleisli_check"]["reason"] = reason;
@@ -635,6 +658,7 @@ mod tests {
                     &serde_json::to_vec(&response).unwrap(),
                     1,
                     &sources,
+                    &Files::new(),
                     "digest",
                     true,
                     None,
@@ -646,19 +670,65 @@ mod tests {
         let repeated = serde_json::to_string(&response)
             .unwrap()
             .replace("\"version\":1", "\"version\":1,\"version\":1");
-        assert!(lint_response(repeated.as_bytes(), 1, &sources, "digest", true, None).is_err());
+        assert!(
+            lint_response(
+                repeated.as_bytes(),
+                1,
+                &sources,
+                &Files::new(),
+                "digest",
+                true,
+                None
+            )
+            .is_err()
+        );
         response["result"] = Value::Null;
         assert!(
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),
                 1,
                 &sources,
+                &Files::new(),
                 "digest",
                 true,
                 None,
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn only_compiler_locations_in_the_frozen_configuration_are_accepted() {
+        let sources = FrozenSources::from_files(Files::new()).unwrap();
+        let config = Files::from([(
+            "nested/Qlirgo.toml".into(),
+            b"schema-version=2\n[qrate\n".to_vec(),
+        )]);
+        let mut location =
+            json!({"path":"nested/Qlirgo.toml","start":23,"end":24,"line":2,"column":7});
+        assert!(location_valid_for(&location, &sources, true, Some(&config)));
+        assert!(!location_valid_for(
+            &location,
+            &sources,
+            false,
+            Some(&config)
+        ));
+        assert!(!location_valid_for(&location, &sources, true, None));
+        location["column"] = json!(8);
+        assert!(!location_valid_for(
+            &location,
+            &sources,
+            true,
+            Some(&config)
+        ));
+        location["column"] = json!(7);
+        location["path"] = json!("Qlirgo.toml");
+        assert!(!location_valid_for(
+            &location,
+            &sources,
+            true,
+            Some(&config)
+        ));
     }
 
     #[test]

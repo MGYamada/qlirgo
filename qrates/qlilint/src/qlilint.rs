@@ -212,6 +212,7 @@ pub fn run(args: &[OsString]) -> Report {
     analyze(
         input.sources(),
         input.configuration(),
+        input.manifest_paths(),
         options.deny_warnings,
         policy.as_ref(),
         options.scope_reporting,
@@ -255,6 +256,7 @@ fn explain(id: &str) -> Report {
 fn analyze(
     sources: &FrozenSources,
     configuration: &Files,
+    manifest_paths: &BTreeMap<String, String>,
     deny_warnings: bool,
     configured: Option<&CapturedPolicy>,
     scope_reporting: ScopeReporting,
@@ -275,7 +277,7 @@ fn analyze(
         }
         result
     };
-    let checked = match adapter::check(sources, configuration) {
+    let checked = match adapter::check_qrate(sources, configuration, manifest_paths) {
         Ok(checked) => checked,
         Err(diagnostic) if diagnostic.category != "compiler" || sources.count() == 0 => {
             return Report::fail(FORMAT, "lint", diagnostic, 1);
@@ -2418,6 +2420,7 @@ mod tests {
         let report = analyze(
             frozen,
             input.configuration(),
+            input.manifest_paths(),
             false,
             None,
             ScopeReporting::Ignore,
@@ -2442,7 +2445,14 @@ mod tests {
     #[test]
     fn a_frozen_empty_input_skips_the_compiler() {
         let source = FrozenSources::from_files(Files::new()).unwrap();
-        let report = analyze(&source, &Files::new(), true, None, ScopeReporting::Ignore);
+        let report = analyze(
+            &source,
+            &Files::new(),
+            &BTreeMap::new(),
+            true,
+            None,
+            ScopeReporting::Ignore,
+        );
         assert_eq!(report.exit_code, 0);
         let result = report.envelope.result.as_ref().unwrap();
         assert_eq!(result["source_count"], 0);
@@ -2456,7 +2466,14 @@ mod tests {
             "Qlirgo.toml".to_owned(),
             b"schema-version=2\n[qrate]\nedition='2027'\n".to_vec(),
         )]);
-        let report = analyze(&source, &configuration, false, None, ScopeReporting::Ignore);
+        let report = analyze(
+            &source,
+            &configuration,
+            &BTreeMap::new(),
+            false,
+            None,
+            ScopeReporting::Ignore,
+        );
         assert_eq!(report.exit_code, 1);
         assert_eq!(report.envelope.version, 1);
         assert!(report.envelope.result.is_none());

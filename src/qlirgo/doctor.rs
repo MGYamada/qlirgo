@@ -12,6 +12,8 @@ pub(super) fn inspect() -> Result<Report, Diagnostic> {
     let mut diagnostics = Vec::new();
     for name in ["qlilint", "qlifmt", "qlidoc"] {
         let result = tools::inspect_version(name, &orchestrator).map(Some);
+        #[cfg(unix)]
+        tools::check_interruption()?;
         record(
             name,
             result,

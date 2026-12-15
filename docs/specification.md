@@ -184,7 +184,7 @@ accept a successfully verified signature.
 - `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal in the manifest contents. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires an exclusive lock on the qrate directory and a writable manifest owned by the effective user with exactly one hard link. The atomic replacement preserves the read, write and execute permission bits. The new file receives the directory's normal ownership and ACL inheritance, and extended attributes and ACLs specific to the old file are discarded. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
 - qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under `target/qlirgo/<input-id>/<record-id>/` (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
-- qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative; otherwise use an executable sibling of qlirgo, then PATH. Never automatically build, install, download, or silently fall back after a selected tool fails.
+- qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative. Otherwise use the resolved bundle, a verified launch directory, then absolute PATH directories. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. The diagnostic points to `qlirgo doc --test` for runnable Markdown examples. Do not substitute a host-language test runner.
@@ -273,6 +273,9 @@ The two input forms are mutually exclusive. `--test` has no rendering options.
 The operation selects an explicit `QLEISLI_KERNEL` only when it has examples
 to run. It resolves any symlinks and captures the selected checker in a
 private executable file with a path Qleisli can resolve during native acceptance.
+The CLI passes this path explicitly and removes the ambient checker override
+before linked checking, including optional rejection explanations. Embedded
+callers must use the isolated CLI for examples requiring a native checker.
 Each runnable example begins with a one-line
 `<!-- qlirgo-example {…} -->` annotation with `"expect":"run"`. Other
 documentation expectation kinds are handled by the development verifier.
@@ -359,7 +362,9 @@ empty and compiler-failure results use null. Early capture/configuration/tool
 errors may have null result. Parent lint records its staged configuration ID,
 not an independently measured child std inventory. The exact new metadata keys/types are in the [linked contract](linked-qleisli-030.md#native-checks-and-result-schemas), with its [digest domains](linked-qleisli-030.md#recorded-environment).
 
-Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. Tool selection for all three children uses explicit path, an executable sibling of qlirgo, then PATH. Sibling lookup checks both the launch directory and the directory of the resolved qlirgo executable. A selected tool failure ends the operation.
+Qlirgo treats child-tool output as untrusted transport: validate the closed envelope and diagnostic/location shapes, format/version/command/outcome, command-specific diagnostic categories, tool/profile compatibility, exact same-release product version, actual selected executable digest, source_count/source_id binding, and exit/outcome consistency. Reject invalid JSON, unknown formats, malformed locations, truncated responses and process failures. Remap locations only against the captured source bytes. Selected tools run in a dedicated process group on supported Unix platforms, with a 30-second execution deadline, a 4 MiB stdout budget, and a 64 KiB stderr budget. Unexpected stderr, oversized output, I/O failures, and deadline expiry abort transport and terminate the process group, including descendants that inherited it. Cleanup remains armed after the direct child exits until response schemas, input/tool identities, diagnostics, and command-specific output invariants have been validated. Any transport rejection during that interval terminates remaining descendants even if they closed their output pipes; an accepted response disarms cleanup before parent-side source updates or artifact publication. Cancellable nonblocking pipe readers keep inherited descriptors from extending capture or cleanup beyond the deadline. Unsupported process-group platforms fail explicitly. Child stderr is handled as tool output, never mixed into JSON stdout. For all three companions an explicit executable path takes precedence, including an explicitly supplied relative path. Automatic lookup searches the resolved qlirgo executable's directory first, then a different launch directory verified to resolve to that image, then absolute PATH directories in order. Empty and relative PATH elements are ignored. A bare invocation name can establish a launch directory only through that absolute PATH search. A selected tool failure ends the operation.
+
+The CLI handles SIGINT and SIGTERM during selected-tool execution and validation by rejecting the operation, terminating the group and cleaning up its private stages. A parent-owned temporary directory supplies the child's TMPDIR so ordinary child snapshots are also reclaimed after a timeout. A second signal, SIGKILL or a crash can prevent cleanup. See [executable identity](executable-identity.md) for recovery. Library entry points preserve the caller's signal policy.
 
 Formatting results contain source_count, original source_id, qleisli_check, tool, formatted_source_id, changed_files, updated_files, check, and diff. Paths are sorted source-relative labels. changed_files identifies differences; updated_files identifies files actually written, and is empty for --check. Candidates must pass syntax, comment preservation, and doc-comment attachment validation. See the opt-in transformations and editor recovery rules below for their additional validation. Qlirgo adds orchestrator and input_id when a qrate was captured; it revalidates candidates on the private copy and source identity before applying changes. The formatter stages files in an owner-only directory under each affected source parent. It retains the directory and file descriptors, verifies the named objects immediately before rename, and uses the held directories for replacement. Cleanup checks the identity of each entry before removal. An application I/O failure retains updated_files so partial progress is explicit.
 
@@ -412,11 +417,19 @@ files; it does not claim those files exist at the attempted destination.
 
 ## Lint settings and rules
 
+Standalone `qlilint` reports the captured manifest name in compiler
+diagnostics, including nested and legacy `Qargo.toml` files. Locations are
+relative to the source root, with inherited configuration labelled at the
+root. Managed linting checks manifest coordinates against the frozen TOML
+bytes and maps them back to their actual project paths.
+
 ### Selecting and scoping rules
 
 `qlilint` and `qlirgo lint` accept one explicit `--lint-config=PATH` or
 `--lint-config PATH`. Relative paths are resolved from the invocation
-directory. The file must contain a UTF-8 JSON object, with objects for each
+directory. Parent directory aliases such as `/tmp` are resolved before the
+directory is opened. The configuration file itself must be a regular file
+and cannot be a symlink. The file must contain a UTF-8 JSON object, with objects for each
 setting and scope. The tools capture its bytes
 once for the invocation. Neither a qrate manifest nor discovery supplies a lint
 configuration. Source-free qlilint commands take no lint arguments.
@@ -440,7 +453,10 @@ configuration. Source-free qlilint commands take no lint arguments.
 ```
 
 `settings` and `scopes` may be omitted at the top level. A scope names an exact
-source-relative `.qli` path and may add one exact declaration name. Its
+source-relative `.qli` path. The optional `function` key names one exact
+function or meaning declaration. Structs and enums are outside this key's
+scope. A selector naming only a type yields `missing_function` when reported.
+Use a module setting for findings in a type declaration. The scope's
 `reason` must contain non-whitespace text and its settings must be nonempty.
 A function scope covers findings contained in that declaration's span. Module
 imports are outside function scopes. Unmatched selectors apply nowhere.
@@ -760,7 +776,8 @@ A nested block uses one indentation level for its body, including inside a
 tuple or call. Trailing comments stay with their preceding code. After a
 block-opening brace or a semicolon, the next statement starts on a new line
 even when a block comment follows the delimiter. Other inline block comments
-between tokens stay on the same line.
+between tokens stay on the same line when they fit. A token wrapped just
+after an inline block comment uses the normal line-start indentation.
 
 Standalone `qlifmt` accepts one directory, one or more regular `.qli`
 files, or one input `-` for stdin. Explicit file lists accept up to 4096
@@ -768,7 +785,8 @@ distinct files, with labels relative to their common parent. Multiple paths
 to the same file are rejected. Each source
 and candidate has a 1 MiB limit. The combined limit is 16 MiB. Exceeding
 the input limit produces `limit` and exceeding the candidate limit
-produces `format_candidate_limit`. The formatter parses every file and
+produces `format_candidate_limit`. Layout enforces the limits before each
+append, including the intermediate layout for line selections. The formatter parses every file and
 validates all candidates before performing writes. Syntax-valid code can
 be formatted independently of type or ownership checking.
 
@@ -778,6 +796,14 @@ be formatted independently of type or ownership checking.
   A preexisting backup for any changed file aborts before the first write.
   If source replacement fails after a backup was created, the backup may
   remain and the file is omitted from `updated_files`.
+  Replacement requires a single hard link and a writable regular file
+  owned by the effective user with owner write permission. The formatter
+  checks all changed files before writing and revalidates the source bytes,
+  file state and ancestry after executable verification and backup sync,
+  immediately before replacing each file. A concurrent write in the final
+  check-to-rename interval remains possible. Atomic replacement preserves
+  read, write and execute bits, uses normal group and ACL inheritance, and
+  discards file-specific ACLs and extended attributes.
 - `--emit=stdout` prints the validated bytes for one file or buffer. Stdin
   uses raw stdout by default. The synthetic label `stdin.qli` names the
   buffer in diagnostics and identities. Stdin performs no source discovery.
@@ -809,7 +835,9 @@ Use `--config=PATH` to select an explicit UTF-8 TOML file up to 64 KiB.
 Without it, `qlifmt` looks for `qlifmt.toml` or `.qlifmt.toml` in the
 selected directory, a single file's parent, or the common parent of
 explicit inputs. `qlirgo fmt` discovers settings at its selected source
-root. Discovery stops at that directory. Two configuration files there
+root. Discovery stops at that directory. Managed discovery uses the captured
+qrate files and their absences. An explicit config inside a declared root
+also uses the captured bytes. External config files are captured separately. Two configuration files there
 are an error. Stdin uses an explicit file if requested.
 
 The built-in defaults are applied first, followed by the captured TOML file

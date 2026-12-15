@@ -230,6 +230,46 @@ fn exercise_cli(bound: bool) {
     }
     let starter = project.join("src/lib.qli");
     let source = fs::read(&starter).unwrap();
+    // Trigger a real rejected clean computation in the implementation of an
+    // observing contract. Even optional explanations must respect the pair.
+    fs::write(
+        &starter,
+        r#"
+classical fn flag(b:Bit) -> Bit { b }
+unitary fn identity(q:Q<Bit>) -> Q<Bit> { q }
+observe fn implementation(q:Q<Bit>)->Bit {
+    let t = with_computed(q,flag,identity) { |d,a| (d,x(a)) };
+    measure_z(t)
+}
+observe fn reference(q:Q<Bit>)->Bit {measure_z(q)}
+pub observe fn main()->Bit{apply_contract(implementation,reference,init0())}
+"#,
+    )
+    .unwrap();
+    let rejected = Command::new(bin.join("qlirgo"))
+        .env_clear()
+        .env("HOME", &root)
+        .env("TMPDIR", &root)
+        .env("PATH", &decoy)
+        .env("QLEISLI_KERNEL", &substitute)
+        .current_dir(&project)
+        .args(["check", "--format=json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(rejected.status.code(), Some(1), "{report}");
+    assert_eq!(report["diagnostics"][0]["category"], "compiler", "{report}");
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("contract"),
+        "{report}"
+    );
+    assert!(
+        !root.join("ran-substitute").exists(),
+        "The ambient checker ran during rejection: {report}"
+    );
     fs::remove_file(&starter).unwrap();
     let empty = invoke(&["check"], 0, true);
     assert_eq!(empty["result"]["source_count"], 0);

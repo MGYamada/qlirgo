@@ -741,7 +741,7 @@ pub const FINISH_UNIT_ROUND_TRIP: Rule = Rule {
 pub const FRESH_BIT_IMMEDIATELY_CONSUMED: Rule = Rule {
     id: "fresh_bit_immediately_consumed",
     example: "observe fn sample() -> Bit { measure_z(init0()) }",
-    corrected_example: Some("observe fn sample() -> Bit { let q = h(init0()); measure_z(q) }"),
+    corrected_example: None,
     group: Group::Resource,
     promotion: Promotion::Advisory,
     default_severity: "allow",

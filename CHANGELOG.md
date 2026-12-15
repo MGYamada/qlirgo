@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Report original manifest names and locations for lint failures. Accept
+  lint policy directory aliases while refusing symlinked files. Clarify
+  function selectors and standalone checker selection. Omit the suggested
+  rewrite for immediate consumption of a fresh Bit, which requires review.
+
+- Bind managed formatter settings to the frozen qrate, bound full and range
+  layouts during emission and stabilize wrapping after block comments.
+  Recheck sources after executable verification and backup sync. Refuse
+  in-place edits of read-only, multiply linked or differently owned sources.
+
+- Prefer resolved bundle companions, verify the launch directory and skip
+  relative PATH entries. Clean up selected-tool groups and their private
+  temporary files on interrupt or timeout. Isolate qualified checker and
+  runnable example diagnostics from ambient checker overrides.
+
 - Address builds by input and exact record digests. Preserve native checker
   observations across relocations and keep published snapshots read-only.
   Resolve conventional manifest aliases by file identity and report

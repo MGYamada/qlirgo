@@ -147,23 +147,69 @@ impl Resolved {
         overrides: &[String],
         style: Option<FormatStyle>,
     ) -> Result<Self, Diagnostic> {
-        let mut bytes = None;
         if let Some(path) = path {
-            bytes = Some(read_regular(path).map_err(|failure| config_error(failure.message))?);
-        } else if let Some(root) = root {
-            for label in ["qlifmt.toml", ".qlifmt.toml"] {
-                if let Some(content) = root
-                    .read_regular_if_exists(OsStr::new(label))
-                    .map_err(|failure| config_error(failure.message))?
-                {
-                    if bytes.replace(content).is_some() {
-                        return Err(config_error(
-                            "Both qlifmt.toml and .qlifmt.toml exist in the selected configuration directory.",
-                        ));
-                    }
+            let bytes = read_regular(path).map_err(|failure| config_error(failure.message))?;
+            return Self::resolve(Some(bytes), overrides, style);
+        }
+        Self::discover(
+            |label| {
+                root.map(|directory| directory.read_regular_if_exists(OsStr::new(label)))
+                    .transpose()
+                    .map(Option::flatten)
+                    .map_err(|failure| config_error(failure.message))
+            },
+            overrides,
+            style,
+        )
+    }
+
+    /// Resolve an explicitly selected file already included in a larger capture.
+    pub fn from_bytes(
+        bytes: &[u8],
+        overrides: &[String],
+        style: Option<FormatStyle>,
+    ) -> Result<Self, Diagnostic> {
+        Self::resolve(Some(bytes.to_vec()), overrides, style)
+    }
+
+    /// Discover both conventional files (including their absence) from one
+    /// immutable source inventory supplied by the qrate owner.
+    pub fn from_snapshot(
+        files: &Files,
+        source_root: &str,
+        overrides: &[String],
+        style: Option<FormatStyle>,
+    ) -> Result<Self, Diagnostic> {
+        Self::discover(
+            |label| Ok(files.get(&format!("{source_root}/{label}")).cloned()),
+            overrides,
+            style,
+        )
+    }
+
+    fn discover(
+        mut read: impl FnMut(&str) -> Result<Option<Vec<u8>>, Diagnostic>,
+        overrides: &[String],
+        style: Option<FormatStyle>,
+    ) -> Result<Self, Diagnostic> {
+        let mut bytes = None;
+        for label in ["qlifmt.toml", ".qlifmt.toml"] {
+            if let Some(content) = read(label)? {
+                if bytes.replace(content).is_some() {
+                    return Err(config_error(
+                        "Both qlifmt.toml and .qlifmt.toml exist in the selected configuration directory.",
+                    ));
                 }
             }
         }
+        Self::resolve(bytes, overrides, style)
+    }
+
+    fn resolve(
+        bytes: Option<Vec<u8>>,
+        overrides: &[String],
+        style: Option<FormatStyle>,
+    ) -> Result<Self, Diagnostic> {
         let mut values = toml::Table::new();
         let mut provenance = BTreeMap::new();
         if let Some(bytes) = &bytes {

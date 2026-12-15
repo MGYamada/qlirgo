@@ -336,6 +336,13 @@ impl BoundPair {
         }) {
             return Err(failure("native loader overrides are present"));
         }
+        // The CLI clears the override before entering the linked library.
+        // Embedded callers must supply an equally isolated process.
+        if std::env::var_os("QLEISLI_KERNEL").is_some_and(|value| !value.is_empty()) {
+            return Err(failure(
+                "unset QLEISLI_KERNEL before qualified verification",
+            ));
+        }
         let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
         let tool = orchestrator.to_value();
         if tool["executable_sha256"].as_str() != Some(&records.snapshot.executables.qlirgo.sha256) {

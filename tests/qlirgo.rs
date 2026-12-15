@@ -1476,3 +1476,77 @@ exec "$QLIRGO_REAL_KERNEL" "$@""#,
         json!([{"name":"main","path":"main.qli","declarations":[{"name":"identity","kind":"unitary"}]}])
     );
 }
+
+#[test]
+fn lint_manifest_locations_are_checked_and_restored_for_both_selections() {
+    let project = qrate();
+    let src = project.path().join("src");
+    fs::create_dir(src.join("sub")).unwrap();
+    fs::write(
+        src.join("sub/Qargo.toml"),
+        "schema-version=2\n[qrate\nedition=\"2026\"\n",
+    )
+    .unwrap();
+    fs::write(src.join("sub/f.qli"), "fn f(b: Bit) -> Bit { b }").unwrap();
+    let tool = concat!("--qlilint=", env!("CARGO_BIN_EXE_qlilint"));
+    for (report, label) in [
+        (run(project.path(), "lint", &[tool]), "src/sub/Qargo.toml"),
+        (
+            qlirgo::run(&["lint".into(), src.into_os_string(), tool.into()]),
+            "sub/Qargo.toml",
+        ),
+    ] {
+        let diagnostic = &report.envelope.diagnostics[0];
+        assert_eq!(diagnostic.id, "project", "{diagnostic:?}");
+        assert_eq!(diagnostic.primary.as_ref().unwrap().path, label);
+        assert!(
+            diagnostic
+                .message
+                .starts_with(&format!("{label}: invalid Qargo.toml"))
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_config_accepts_a_parent_alias_but_rejects_a_leaf_symlink() {
+    use std::os::unix::fs::symlink;
+    let project = qrate();
+    let root = project.path();
+    fs::create_dir(root.join("real")).unwrap();
+    fs::write(root.join("real/lint.json"), r#"{"version":1}"#).unwrap();
+    symlink("real", root.join("alias")).unwrap();
+    symlink("lint.json", root.join("real/link.json")).unwrap();
+    for (binary, input) in [
+        (env!("CARGO_BIN_EXE_qlirgo"), "lint"),
+        (env!("CARGO_BIN_EXE_qlilint"), "src"),
+    ] {
+        let invoke = |path: &str, code| {
+            let output = Command::new(binary)
+                .current_dir(root)
+                .arg(input)
+                .arg("--format=json")
+                .arg(format!("--lint-config={path}"))
+                .output()
+                .unwrap();
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(output.status.code(), Some(code), "{report}");
+            report
+        };
+        let direct = invoke("real/lint.json", 0);
+        let alias = invoke("alias/lint.json", 0);
+        assert!(alias["result"]["lint_config_id"].is_string());
+        assert_eq!(
+            alias["result"]["lint_config_id"],
+            direct["result"]["lint_config_id"]
+        );
+        let bad = invoke("alias/link.json", 1);
+        assert_eq!(bad["diagnostics"][0]["id"], "invalid_lint_config");
+        assert!(
+            bad["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("link.json")
+        );
+    }
+}

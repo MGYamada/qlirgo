@@ -1036,3 +1036,52 @@ fn managed_doctest_loads_the_module_of_a_qualified_enum_variant() {
     assert!(output.status.success(), "{report}");
     assert_eq!(report["result"]["examples"][0]["observed"]["1"], 1.0);
 }
+
+#[cfg(unix)]
+#[test]
+fn documentation_checker_runs_only_from_the_private_copy_without_an_override() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(checker) = std::env::var_os("QLEISLI_KERNEL").filter(|path| !path.is_empty()) else {
+        return;
+    };
+    let home = qrate();
+    let root = home.path();
+    let source = example(
+        "isolated",
+        "\"bits\":\"0\"",
+        "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+    );
+    fs::write(root.join("handbook/example.md"), source).unwrap();
+    let original = root.join("original-checker");
+    fs::write(
+        &original,
+        r#"#!/bin/sh
+if [ -n "${QLEISLI_KERNEL-}" ] || [ "$0" = "$ORIGINAL" ]; then
+    echo unexpected > "$MARKER"
+    exit 1
+fi
+exec "$NATIVE" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
+    let marker = root.join("ran-original");
+    let (output, response) = json_response(
+        Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(root)
+            .env("NATIVE", fs::canonicalize(checker).unwrap())
+            .env("MARKER", &marker)
+            .env("ORIGINAL", &original)
+            .env("QLEISLI_KERNEL", &original)
+            .args(["doc", "--test", "--format=json"])
+            .output()
+            .unwrap(),
+    );
+    assert!(output.status.success(), "{response}");
+    assert_eq!(
+        response["result"]["checker_sha256"],
+        qlirgo_tools::snapshot::digest_path(&original).unwrap()
+    );
+    assert!(!marker.exists());
+}

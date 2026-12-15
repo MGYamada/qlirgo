@@ -153,6 +153,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 *deny_warnings,
                 &orchestrator,
             )?;
+            subject.remap_lint_manifests(&mut report, &configuration);
             // The parent records only the configuration it actually staged;
             // this does not attest the child executable's bundled library.
             if let Some(result) = report.envelope.result.as_mut() {
@@ -176,12 +177,7 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
                 original_root.editable_root()?;
             }
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
-            let settings = crate::qlifmt_engine::FormatConfiguration::capture(
-                config.as_deref(),
-                Some(original_root),
-                overrides,
-                *style,
-            )?;
+            let settings = subject.format_configuration(config.as_deref(), overrides, *style)?;
             let plan = tools::prepare_format(
                 subject.sources(),
                 executable.as_deref(),
