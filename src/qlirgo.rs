@@ -20,6 +20,7 @@ mod subject;
 mod version;
 
 const FORMAT: &str = "qlirgo.result";
+const RESULT_VERSION: u32 = 2;
 
 fn error(id: &str, category: &str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(id, category, message)
@@ -124,7 +125,7 @@ fn run_request(
         Err(diagnostic) => Report::fail(FORMAT, "usage", diagnostic, 2),
     };
     // Only qlirgo's envelope evolves; shared/standalone child schemas stay at 1.
-    report.envelope.version = 2;
+    report.envelope.version = RESULT_VERSION;
     report
 }
 

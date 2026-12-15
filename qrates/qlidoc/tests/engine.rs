@@ -129,6 +129,29 @@ fn html_generation_names_a_page_exceeding_deployment_limits() {
 }
 
 #[test]
+fn oversized_html_report_is_rejected_before_publication() {
+    let (_temp, root) = canonical_temp();
+    let input = root.join("src");
+    fs::create_dir(&input).unwrap();
+    for i in 0..2_000 {
+        let label = format!("m{i:04}_{}.qli", "a".repeat(194));
+        fs::write(input.join(label), "").unwrap();
+    }
+    let output = root.join("site");
+    let mut args = command_args(&input, &output);
+    args.extend(["--output-format=html".into(), "--include-source".into()]);
+    let report = run(&args);
+    assert_eq!(report.exit_code, 1);
+    let diagnostic = &report.envelope.diagnostics[0];
+    assert_eq!(diagnostic.id, "limit");
+    assert!(diagnostic.message.contains("deployment report"), "{diagnostic}");
+    let result = report.envelope.result.unwrap();
+    assert!(result["artifact_path"].is_null());
+    assert!(result["files"].as_array().unwrap().is_empty());
+    assert!(!output.exists());
+}
+
+#[test]
 fn default_markdown_matches_v026_bytes() {
     let (_temp, root) = canonical_temp();
     let input = root.join("src");

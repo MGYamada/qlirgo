@@ -990,7 +990,11 @@ select that source explicitly.
 HTML-only generation checks the deployment limits before publication. A
 site permits 1 MiB per file, 16 MiB overall, at most 4096 entries below
 the root, and at most 64 levels of directories. The deployment report
-is a separate ordinary file of at most 1 MiB.
+is a separate ordinary file of at most 1 MiB. Both generation commands
+check the serialized success report, including the published path, final
+bindings, warnings and trailing newline, before publishing an HTML-only site.
+An oversized report produces a `limit` error with no published path or file
+inventory.
 
 Success uses the version 1 `qlidoc.result` envelope with command
 `deploy`. Its result includes the target, `deployment_status="prepared"`,

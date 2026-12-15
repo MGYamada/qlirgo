@@ -326,22 +326,23 @@ impl DocumentPlan {
         mut self,
         root: &InputDirectory,
         output: &Path,
+        bind: impl FnOnce(Report) -> Report,
         verify: impl FnOnce() -> Result<(), Diagnostic>,
     ) -> Report {
+        self.report = bind(self.report);
         if let Some(files) = self.files {
             let envelope = &mut self.report.envelope;
-            envelope.result.as_mut().expect("validated result")["artifact_path"] = Value::Null;
-            match verify().and_then(|()| qlidoc_engine::publish_at(root, output, &files)) {
-                Ok(()) => {
-                    envelope.result.as_mut().expect("validated result")["artifact_path"] =
-                        json!(output.to_string_lossy());
-                }
-                Err(diagnostic) => {
-                    envelope.outcome = "error".into();
-                    envelope.diagnostics.push(diagnostic);
-                }
+            envelope.result.as_mut().expect("validated result")["artifact_path"] =
+                json!(output.to_string_lossy());
+            if let Err(diagnostic) = qlidoc_engine::validate_generation_report(envelope)
+                .and_then(|()| verify())
+                .and_then(|()| qlidoc_engine::publish_at(root, output, &files))
+            {
+                envelope.result.as_mut().expect("validated result")["artifact_path"] = Value::Null;
+                envelope.outcome = "error".into();
+                envelope.diagnostics.push(diagnostic);
+                self.report.exit_code = 1;
             }
-            self.report.exit_code = u8::from(envelope.outcome == "error");
         }
         self.report
     }
@@ -357,15 +358,57 @@ fn rejected_effect_identity_leaves_managed_output_unpublished() {
         files: Some(qlidoc_engine::render_files(&Files::new(), false).unwrap()),
         tool_digest: String::new(),
     }
-    .publish(&root, Path::new("target/qlidoc"), || {
-        Err(Diagnostic::error(
-            "tool_identity",
-            "tool",
-            "Rejected executable identity.",
-        ))
-    });
+    .publish(
+        &root,
+        Path::new("target/qlidoc"),
+        |report| report,
+        || {
+            Err(Diagnostic::error(
+                "tool_identity",
+                "tool",
+                "Rejected executable identity.",
+            ))
+        },
+    );
     assert_eq!(response.exit_code, 1);
     assert_eq!(response.envelope.diagnostics[0].id, "tool_identity");
+    assert!(response.envelope.result.unwrap()["artifact_path"].is_null());
+    assert!(!directory.path().join("target").exists());
+}
+
+#[cfg(test)]
+#[test]
+fn deployment_budget_counts_parent_binding_and_final_newline_before_publication() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = InputDirectory::open(directory.path()).unwrap();
+    let report = Report::ok(
+        "qlidoc.result",
+        "doc",
+        json!({
+            "artifact_path": null, "output_format": "html", "files": [], "input_id": ""
+        }),
+    );
+    let response = DocumentPlan {
+        report,
+        files: Some(Files::new()),
+        tool_digest: String::new(),
+    }
+    .publish(
+        &root,
+        Path::new("target/qlidoc"),
+        |mut report| {
+            report.envelope.format = "qlirgo.result".into();
+            report.envelope.version = 2;
+            report.envelope.result.as_mut().unwrap()["artifact_path"] = json!("target/qlidoc");
+            let remaining =
+                snapshot::FILE_BYTES as usize - serde_json::to_vec(&report.envelope).unwrap().len();
+            report.envelope.result.as_mut().unwrap()["input_id"] = json!("x".repeat(remaining));
+            report
+        },
+        || panic!("an oversized result must fail before publication"),
+    );
+    assert_eq!(response.exit_code, 1);
+    assert_eq!(response.envelope.diagnostics[0].id, "limit");
     assert!(response.envelope.result.unwrap()["artifact_path"].is_null());
     assert!(!directory.path().join("target").exists());
 }

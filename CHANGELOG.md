@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check the complete HTML generation report against the deployment limit
+  before publishing a standalone or managed site.
+
 - Resolve reexport chains once for documentation pages and search, including
   cycles and unresolved targets.
 
