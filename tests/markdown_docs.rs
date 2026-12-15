@@ -649,6 +649,22 @@ fn managed_guide_resolves_captured_source_and_warns_about_a_missing_guide() {
     }
 }
 
+fn rejected_document_examples(root: &Path) -> Option<Value> {
+    let (output, missing) = document_test(root, &["doc", "--test"], false);
+    assert_eq!(output.status.code(), Some(1), "{missing}");
+    assert_eq!(
+        missing["diagnostics"][0]["id"], "doc_test_checker",
+        "{missing}"
+    );
+    assert!(missing["result"]["checker_sha256"].is_null());
+    assert_eq!(missing["result"]["examples"][0]["verification"], "not_run");
+
+    std::env::var_os("QLEISLI_KERNEL").filter(|path| !path.is_empty())?;
+    let (output, response) = document_test(root, &["doc", "--test"], true);
+    assert_eq!(output.status.code(), Some(1), "{response}");
+    Some(response)
+}
+
 #[test]
 fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
     let temp = qrate();
@@ -667,8 +683,9 @@ fn executable_examples_report_source_lines_for_parse_and_ownership_errors() {
         ),
     );
     fs::write(root.join("handbook/bad.md"), contents).unwrap();
-    let (output, response) = document_test(root, &["doc", "--test"], true);
-    assert_eq!(output.status.code(), Some(1));
+    let Some(response) = rejected_document_examples(root) else {
+        return;
+    };
     for (kind, line) in [("parse", 2), ("ownership", 4)] {
         assert!(
             response["diagnostics"]
@@ -715,8 +732,11 @@ fn executable_example_locates_the_original_invalid_source_manifest() {
     ] {
         let path = root.join(manifest);
         fs::write(&path, "schema-version = 999\n[qrate]\nedition = \"2026\"\n").unwrap();
-        let (output, response) = document_test(root, &["doc", "--test"], true);
-        assert_eq!(output.status.code(), Some(1));
+        let report = rejected_document_examples(root);
+        fs::remove_file(path).unwrap();
+        let Some(response) = report else {
+            continue;
+        };
         let diagnostic = &response["diagnostics"][0];
         assert_eq!(diagnostic["id"], "doc_test_compile");
         assert_eq!(diagnostic["primary"]["path"], "handbook/example.md");
@@ -727,7 +747,6 @@ fn executable_example_locates_the_original_invalid_source_manifest() {
             "{message}"
         );
         assert!(!message.contains("helper.qli"), "{message}");
-        fs::remove_file(path).unwrap();
     }
 }
 
