@@ -1875,36 +1875,62 @@ fn compact_function_width_includes_spaces_around_angle_comparisons() {
 #[test]
 fn wrapped_inline_comments_are_stable_after_one_write_in_both_styles() {
     for style in ["--style=standard", "--style=legacy"] {
-        let input = format!("fn f(b: Bit) -> Bit {{\n    let x = /* {} */ b;\n    x\n}}\n", "c".repeat(84));
-        let dir = root(&[("wrapped.qli",&input)]);
+        let input = format!(
+            "fn f(b: Bit) -> Bit {{\n    let x = /* {} */ b;\n    x\n}}\n",
+            "c".repeat(84)
+        );
+        let dir = root(&[("wrapped.qli", &input)]);
         let path = dir.path().join("wrapped.qli");
-        let write = Command::new(env!("CARGO_BIN_EXE_qlifmt")).arg(&path).arg(style).output().unwrap();
+        let write = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(&path)
+            .arg(style)
+            .output()
+            .unwrap();
         assert!(write.status.success(), "{write:?}");
         let first = fs::read_to_string(&path).unwrap();
         assert!(first.contains("*/\n    b;"), "{first}");
-        let check = Command::new(env!("CARGO_BIN_EXE_qlifmt")).arg(&path).args([style, "--check"]).output().unwrap();
+        let check = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(&path)
+            .args([style, "--check"])
+            .output()
+            .unwrap();
         assert!(check.status.success(), "{check:?}");
-        assert_eq!(fs::read_to_string(path).unwrap(),first);
+        assert_eq!(fs::read_to_string(path).unwrap(), first);
     }
 }
 
 #[test]
 fn indentation_expansion_is_bounded_during_full_and_range_layout() {
     let dir = root(&[]);
-    let source = format!("fn f(b: Bit) -> Bit {{\n{}{}b{}\n}}\n",
-        "g(\n".repeat(62), "//\n".repeat(3000), ")".repeat(62));
+    let source = format!(
+        "fn f(b: Bit) -> Bit {{\n{}{}b{}\n}}\n",
+        "g(\n".repeat(62),
+        "//\n".repeat(3000),
+        ")".repeat(62)
+    );
     for selection in [None, Some("--line-range=1:1")] {
         let mut args = vec!["--format=json", "--config-option=tab_spaces=16"];
         args.extend(selection);
         let output = buffer(dir.path(), source.as_bytes(), &args);
         let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(output.status.code(),Some(1));
+        assert_eq!(output.status.code(), Some(1));
         let failure = &envelope.diagnostics[0];
         assert_eq!(failure.id, "format_candidate_limit", "{failure:?}");
         // Stop at the first fragment that will not fit, not after all 3000 lines.
-        let attempted = failure.message.split(" is ").nth(1).unwrap()
-            .split_whitespace().next().unwrap().parse::<u64>().unwrap();
-        assert!((FILE_BYTES + 1..=FILE_BYTES + 16).contains(&attempted), "{failure:?}");
+        let attempted = failure
+            .message
+            .split(" is ")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert!(
+            (FILE_BYTES + 1..=FILE_BYTES + 16).contains(&attempted),
+            "{failure:?}"
+        );
         assert!(envelope.result.unwrap()["formatted"].is_null());
     }
 }
@@ -1912,23 +1938,30 @@ fn indentation_expansion_is_bounded_during_full_and_range_layout() {
 #[cfg(unix)]
 #[test]
 fn write_preflight_refuses_linked_and_read_only_inputs_before_any_effects() {
-    use std::os::unix::fs::{MetadataExt,PermissionsExt};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    for linked in [false,true] {
-        let dir=root(&[("a.qli", SOURCE), ("z.qli", SOURCE)]);
-        let path=dir.path().join("z.qli");
+    for linked in [false, true] {
+        let dir = root(&[("a.qli", SOURCE), ("z.qli", SOURCE)]);
+        let path = dir.path().join("z.qli");
         if linked {
             fs::hard_link(&path, dir.path().join("alias")).unwrap();
         } else {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
         }
-        let identity=fs::metadata(&path).unwrap().ino();
-        let output=Command::new(env!("CARGO_BIN_EXE_qlifmt")).arg(dir.path()).args(["--backup","--format=json"]).output().unwrap();
-        let envelope:Envelope=serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(output.status.code(),Some(1));
-        assert_eq!(envelope.diagnostics[0].id,"format_write");
-        assert_eq!(envelope.result.unwrap()["updated_files"],serde_json::json!([]));
-        assert_eq!(fs::metadata(&path).unwrap().ino(),identity);
+        let identity = fs::metadata(&path).unwrap().ino();
+        let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .arg(dir.path())
+            .args(["--backup", "--format=json"])
+            .output()
+            .unwrap();
+        let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(envelope.diagnostics[0].id, "format_write");
+        assert_eq!(
+            envelope.result.unwrap()["updated_files"],
+            serde_json::json!([])
+        );
+        assert_eq!(fs::metadata(&path).unwrap().ino(), identity);
         for name in ["a.qli", "z.qli"] {
             assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), SOURCE);
             assert!(!dir.path().join(format!("{name}.bk")).exists());

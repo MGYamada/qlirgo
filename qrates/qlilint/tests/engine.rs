@@ -2210,49 +2210,89 @@ fn explanation_examples_exercise_every_catalogued_rule() {
 fn compiler_diagnostics_point_to_the_captured_manifest_spelling_and_span() {
     for name in ["Qargo.toml", "Qlirgo.toml"] {
         let label = format!("nested/{name}");
-        let report = lint(&[
-            ("a.qli","fn f(b: Bit) -> Bit { b }"),
-            ("nested/b.qli","fn g(b: Bit) -> Bit { b }"),
-            (&label, "schema-version=2\n[qrate\nedition=\"2026\"\n"),
-        ],false);
-        assert_eq!(report.exit_code,1);
+        let report = lint(
+            &[
+                ("a.qli", "fn f(b: Bit) -> Bit { b }"),
+                ("nested/b.qli", "fn g(b: Bit) -> Bit { b }"),
+                (&label, "schema-version=2\n[qrate\nedition=\"2026\"\n"),
+            ],
+            false,
+        );
+        assert_eq!(report.exit_code, 1);
         let error = &report.envelope.diagnostics[0];
-        assert_eq!(error.id,"project");
+        assert_eq!(error.id, "project");
         let location = error.primary.as_ref().unwrap();
         assert_eq!(location.path, label);
-        assert_eq!((location.line, location.column),(2,7));
-        assert!(error.message.starts_with(&format!("{label}: invalid {name}")), "{error:?}");
+        assert_eq!((location.line, location.column), (2, 7));
+        assert!(
+            error
+                .message
+                .starts_with(&format!("{label}: invalid {name}")),
+            "{error:?}"
+        );
         assert!(!error.message.contains("qlirgo-snapshot-"));
     }
 }
 
 #[test]
 fn judgment_calls_have_no_mechanical_correction_in_the_catalog() {
-    for id in ["fresh_bit_immediately_consumed", "coherent_same_arms", "unit_arg",
-        "static_affine_comparison", "static_offset_cancellation", "static_shifted_comparison",
-        "symbolic_single_iteration_static_fold", "scaled_static_comparison"] {
+    for id in [
+        "fresh_bit_immediately_consumed",
+        "coherent_same_arms",
+        "unit_arg",
+        "static_affine_comparison",
+        "static_offset_cancellation",
+        "static_shifted_comparison",
+        "symbolic_single_iteration_static_fold",
+        "scaled_static_comparison",
+    ] {
         let report = qlilint::run(&[OsString::from("--explain"), OsString::from(id)]);
         assert_eq!(report.exit_code, 0, "{id}");
         let result = report.envelope.result.unwrap();
-        assert_eq!(result["explanation"].get("corrected_example"),Some(&serde_json::Value::Null),"{id}");
+        assert_eq!(
+            result["explanation"].get("corrected_example"),
+            Some(&serde_json::Value::Null),
+            "{id}"
+        );
     }
 }
 
 #[test]
 fn struct_and_enum_names_are_not_function_selectors() {
-    let dir = root(&[("m.qli","struct Wide { field: Bits<1 + 1> }\nenum Choice { Off, On }\n")]);
+    let dir = root(&[(
+        "m.qli",
+        "struct Wide { field: Bits<1 + 1> }\nenum Choice { Off, On }\n",
+    )]);
     let file = dir.path().join("lint.json");
-    let scope = |name| serde_json::json!({"module":"m.qli","function":name,"reason":"Coverage",
-        "settings":[{"kind":"rule","id":"literal_static_arithmetic","level":"allow"}]});
-    fs::write(&file, serde_json::json!({"version":1,
+    let scope = |name| {
+        serde_json::json!({"module":"m.qli","function":name,"reason":"Coverage",
+        "settings":[{"kind":"rule","id":"literal_static_arithmetic","level":"allow"}]})
+    };
+    fs::write(
+        &file,
+        serde_json::json!({"version":1,
         "settings":[{"kind":"rule","id":"literal_static_arithmetic","level":"deny"}],
-        "scopes":[scope("Wide"),scope("Choice")]}).to_string()).unwrap();
-    let report = qlilint::run(&[dir.path().as_os_str().to_owned(),"--lint-config".into(),
-        file.into_os_string(), "--report-unmatched-scopes".into()]);
-    assert_eq!(report.exit_code,1,"{:?}",report.envelope);
-    assert_eq!(report.envelope.diagnostics[0].id,"literal_static_arithmetic","{:?}",report.envelope);
-    assert_eq!(report.envelope.result.unwrap()["unmatched_scopes"],serde_json::json!([
-        {"module":"m.qli","function":"Choice","reason":"missing_function"},
-        {"module":"m.qli","function":"Wide","reason":"missing_function"}
-    ]));
+        "scopes":[scope("Wide"),scope("Choice")]})
+        .to_string(),
+    )
+    .unwrap();
+    let report = qlilint::run(&[
+        dir.path().as_os_str().to_owned(),
+        "--lint-config".into(),
+        file.into_os_string(),
+        "--report-unmatched-scopes".into(),
+    ]);
+    assert_eq!(report.exit_code, 1, "{:?}", report.envelope);
+    assert_eq!(
+        report.envelope.diagnostics[0].id, "literal_static_arithmetic",
+        "{:?}",
+        report.envelope
+    );
+    assert_eq!(
+        report.envelope.result.unwrap()["unmatched_scopes"],
+        serde_json::json!([
+            {"module":"m.qli","function":"Choice","reason":"missing_function"},
+            {"module":"m.qli","function":"Wide","reason":"missing_function"}
+        ])
+    );
 }
