@@ -22,7 +22,7 @@ class DocumentedRelease(unittest.TestCase):
             project = tomllib.loads((ROOT / "rust" / tool / "Cargo.toml").read_text(encoding="utf-8"))
             self.assertEqual(project["dependencies"]["qleisli"], linked, tool)
         for name in ("qlilint-clippy-compatibility.md", "adoption-plan.md",
-                     "qrate-extraction-plan.md", "specification.md"):
+                     "qrate-development.md", "qrate-extraction-plan.md", "specification.md"):
             with self.subTest(name=name):
                 self.assertIn(f"`{linked['version']}`", document(name))
         self.assertIn(f"Status for qlirgo {version}.", document("specification.md"))

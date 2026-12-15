@@ -272,7 +272,8 @@ check on manual runs and release tags, and verifies tag versions against Cargo.t
 For each version bump, compare the manual introduction (`manual/src/index.md`)
 with the root package version and check all four Cargo manifests against
 the pins in `docs/specification.md`, `docs/qlilint-clippy-compatibility.md`,
-`docs/adoption-plan.md` and `docs/qrate-extraction-plan.md`. Check the
+`docs/adoption-plan.md`, `docs/qrate-development.md` and
+`docs/qrate-extraction-plan.md`. Check the
 extraction plan and `docs/naming-migration.md` against the current parent,
 build-record and child protocols. Keep historical release and baseline
 references attached to their original versions. Compare archive names,
