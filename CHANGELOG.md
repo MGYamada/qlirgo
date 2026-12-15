@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check block-quoted documentation examples and escape terminal control
+  characters in human diagnostics, including annotation warnings.
+
 - Select executable example dependencies by their parsed roles. Exclude
   unrelated lookalike and parent modules from named-entry budgets.
 

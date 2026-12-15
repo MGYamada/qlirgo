@@ -488,6 +488,38 @@ fn trailing_fence_tabs_close_annotated_guides_plain_guides_and_module_docs() {
 }
 
 #[test]
+fn annotation_warnings_escape_decoded_controls_in_both_clis() {
+    let temp = qrate();
+    let root = temp.path();
+    let guide = r#"<!-- qlirgo-example {"expect":"run","\u001b]0;TITLE\u0007\u001b[2J\u001b[31mFAKE OK":1} -->"#;
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+    for (tool, args) in [
+        (
+            env!("CARGO_BIN_EXE_qlidoc"),
+            ["handbook/guide.md", "--output=site"],
+        ),
+        (
+            env!("CARGO_BIN_EXE_qlirgo"),
+            ["doc", "--output-format=html"],
+        ),
+    ] {
+        let output = Command::new(tool)
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{text:?}");
+        assert!(text.contains("warning[doc_example_annotation]"), "{text:?}");
+        assert!(text.contains(r"\u{1b}]0;TITLE\u{7}"), "{text:?}");
+        assert!(
+            !text.trim_end_matches('\n').contains(char::is_control),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn invalid_annotation_warns_and_stops_summaries_without_stopping_guide_rendering() {
     let temp = qrate();
     let root = temp.path();

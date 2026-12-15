@@ -14,6 +14,7 @@ from verify_review_records import validate
 
 MARKER = "<!-- qlirgo-example"
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+QUOTE = re.compile(r" {0,3}>[ \t]?")
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 SOURCE_PATH = re.compile(r"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.qli")
 EXPECTATIONS = {"check", "reject", "syntax", "illustrative"}
@@ -62,6 +63,18 @@ def closes_fence(line, opening):
     return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip(" \t")
 
 
+def unquote(line, depth=None):
+    """Remove exactly the enclosing quote markers, keeping fenced source bytes."""
+    offset = count = 0
+    while depth is None or count < depth:
+        marker = QUOTE.match(line, offset)
+        if marker is None:
+            break
+        offset = marker.end()
+        count += 1
+    return count, line[offset:]
+
+
 def examples_from(document, content):
     # Split on Markdown line endings and retain them in the captured examples.
     lines = [line.decode("utf-8") for line in content.splitlines(keepends=True)]
@@ -72,12 +85,18 @@ def examples_from(document, content):
         line = lines[cursor].rstrip("\r\n")
         cursor += 1
         if fence is not None:
-            if closes_fence(line, fence):
-                fence = None
-            continue
+            depth, opening = fence
+            enclosing, text = unquote(line, depth)
+            if enclosing == depth:
+                if closes_fence(text, opening):
+                    fence = None
+                continue
+            # Leaving a quote ends any ordinary fence it contained.
+            fence = None
+        depth, line = unquote(line)
         delimiter = FENCE.match(line)
         if delimiter and (delimiter[1].startswith("~") or "`" not in delimiter[2]):
-            fence = delimiter[1]
+            fence = (depth, delimiter[1])
             continue
         if not line.lstrip().startswith(MARKER):
             continue
@@ -85,18 +104,28 @@ def examples_from(document, content):
         if data["expect"] == "run":
             # This expectation belongs to qlirgo doc --test.
             continue
+
+        def quoted(index):
+            enclosing, text = unquote(lines[index], depth)
+            require(enclosing == depth, f"Example {data['id']} leaves its block quote at {document}:{index + 1}")
+            return text
+
         files = []
         for label in data["files"]:
-            while cursor < len(lines) and not lines[cursor].strip():
+            while cursor < len(lines) and not quoted(cursor).strip():
                 cursor += 1
-            require(cursor < len(lines) and lines[cursor].rstrip("\r\n") == "```qli",
+            require(cursor < len(lines) and quoted(cursor).rstrip("\r\n") == "```qli",
                     f"Expected a qli fence for {label} in {data['id']}")
             cursor += 1
-            first = cursor
-            while cursor < len(lines) and not closes_fence(lines[cursor], "```"):
+            source = []
+            while cursor < len(lines):
+                text = quoted(cursor)
+                if closes_fence(text, "```"):
+                    break
+                source.append(text)
                 cursor += 1
-            require(first < cursor < len(lines), f"Empty or unclosed qli fence for {label} in {data['id']}")
-            files.append((label, "".join(lines[first:cursor]).encode("utf-8")))
+            require(source and cursor < len(lines), f"Empty or unclosed qli fence for {label} in {data['id']}")
+            files.append((label, "".join(source).encode("utf-8")))
             cursor += 1
         yield Example(data["id"], data["edition"], data["expect"], data.get("diagnostic"), tuple(files))
 
