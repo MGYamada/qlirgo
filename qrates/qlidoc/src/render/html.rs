@@ -15,6 +15,7 @@ use crate::support::{
     snapshot::{Files, portable_relative},
 };
 
+use super::budget::{Page, Site};
 use super::model::{Declaration, Document, Module};
 use super::supplemental::{Reference, ReferenceRoot};
 use super::{
@@ -28,7 +29,7 @@ const STYLES: &str = include_str!("style.css");
 const PROSE_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
 
 pub(super) fn render(
-    output: &mut Files,
+    output: &mut Site,
     document: &Document<'_>,
     std: Option<&StdIdentity>,
     inputs: &super::super::ReferenceInputs<'_>,
@@ -69,17 +70,18 @@ pub(super) fn render(
     } else {
         DISCLAIMER
     };
-    let mut index = format!(
+    let mut index = output.page("index.html");
+    write!(
+        index,
         r#"<h1>{}</h1><p class="notice">{disclaimer}</p>"#,
         escaped(&heading)
-    );
+    )?;
     if let Some(std) = std {
         write!(
             index,
             r#"<p class="metadata">Qleisli {} · Edition {}</p>"#,
             std.version, std.edition
-        )
-        .unwrap();
+        )?;
     }
     // Keep the full module sidebar for the fixed-size bundled library.
     let sidebar = if std.is_some() {
@@ -88,7 +90,7 @@ pub(super) fn render(
         &[]
     };
     if let Some(evidence) = evidence {
-        index.push_str(r#"<p><a href="evidence.html">Stdlib verification records</a></p>"#);
+        index.push_str(r#"<p><a href="evidence.html">Stdlib verification records</a></p>"#)?;
         output.insert(
             "evidence.html".into(),
             layout(
@@ -99,21 +101,27 @@ pub(super) fn render(
                 &evidence.html(document),
             )
             .into_bytes(),
-        );
+        )?;
     }
     if document.modules.is_empty() {
-        index.push_str("<p>No source modules.</p>");
+        index.push_str("<p>No source modules.</p>")?;
     } else {
-        index.push_str(r#"<h2>Modules</h2><ul class="module-grid">"#);
+        index.push_str(r#"<h2>Modules</h2><ul class="module-grid">"#)?;
         for module in &document.modules {
             let module_url = url_path(&module.path("html"));
             write!(
                 index,
                 r#"<li><a href="{module_url}"><code>{}</code></a>"#,
                 escaped(&module.name),
-            )
-            .unwrap();
-            if let Some(summary) = module.docs.lines().find(|line| !line.trim().is_empty()) {
+            )?;
+            // A preview is optional. Never expand an unbounded first line
+            // into a list of individually rebased URLs on the index.
+            if let Some(summary) = module
+                .docs
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .filter(|line| line.len() <= 4096)
+            {
                 let markdown = normalize_fence_tabs(&module.docs);
                 let module_parser = Parser::new_ext(&markdown, PROSE_OPTIONS);
                 let references = module_parser.reference_definitions();
@@ -132,13 +140,13 @@ pub(super) fn render(
                 let from = module.path("md");
                 render_prose(&mut index, parser, |url| {
                     links.destination(&from, Some(&module_url), url)
-                });
+                })?;
             }
-            index.push_str("</li>");
+            index.push_str("</li>")?;
         }
-        index.push_str("</ul>");
+        index.push_str("</ul>")?;
     }
-    render_guides(output, &mut index, &links, brand, sidebar, &mut warnings);
+    render_guides(output, &mut index, &links, brand, sidebar, &mut warnings)?;
     let mut extra = Vec::new();
     for (root, files) in [
         (ReferenceRoot::Source, Some(inputs.html.qlt)),
@@ -153,8 +161,7 @@ pub(super) fn render(
             index,
             r#"<h2>{}</h2><ul class="module-grid">"#,
             root.heading()
-        )
-        .unwrap();
+        )?;
         for (label, bytes) in files {
             let reference = Reference::parse(label, bytes, root)?;
             write!(
@@ -162,20 +169,19 @@ pub(super) fn render(
                 r#"<li><a href="{}"><code>{}</code></a></li>"#,
                 url_path(&reference.path()),
                 escaped(reference.label)
-            )
-            .unwrap();
+            )?;
             extra.push(reference);
         }
-        index.push_str("</ul>");
+        index.push_str("</ul>")?;
     }
-    index.push_str(r#"<p><a href="search.html">Browse all declarations</a></p>"#);
+    index.push_str(r#"<p><a href="search.html">Browse all declarations</a></p>"#)?;
     output.insert(
         "index.html".into(),
-        layout("index.html", brand, &heading, &[], &index).into_bytes(),
-    );
-    output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec());
-    output.insert(SCRIPT.into(), CLIENT.as_bytes().to_vec());
-    let mut items = String::new();
+        layout("index.html", brand, &heading, &[], &index.text).into_bytes(),
+    )?;
+    output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec())?;
+    output.insert(SCRIPT.into(), CLIENT.as_bytes().to_vec())?;
+    let mut items = output.page("search.html");
     let mut languages = BTreeSet::new();
     for module in &document.modules {
         for item in &module.items {
@@ -199,7 +205,7 @@ pub(super) fn render(
                 ),
                 &item.signature,
                 &summary(&item.docs),
-            );
+            )?;
         }
     }
     for reference in extra {
@@ -212,7 +218,7 @@ pub(super) fn render(
             brand,
             inputs.html.include_source,
             &mut items,
-        );
+        )?;
     }
     output.insert(
         "search.html".into(),
@@ -221,24 +227,25 @@ pub(super) fn render(
             brand,
             "All items",
             &[],
-            &search_page(&items, &languages),
+            &search_page(&items.text, &languages),
         )
         .into_bytes(),
-    );
+    )?;
     for module in &document.modules {
         let path = module.path("html");
         let content = module_page(
+            output,
             document,
             module,
             include_source,
             &links,
             evidence,
             &mut warnings,
-        );
+        )?;
         output.insert(
             path.clone(),
             layout(&path, brand, &module.name, sidebar, &content).into_bytes(),
-        );
+        )?;
         if include_source {
             let source_path = module.source_path("html");
             let heading = format!("Source for {}", module.name);
@@ -246,19 +253,21 @@ pub(super) fn render(
                 r#"<h1>{}</h1><p><a href="{}">Module reference</a></p>{}"#,
                 escaped(&heading),
                 relative_link(&source_path, &path, None),
-                source_listing(module.source, true),
+                source_listing(output.page(&source_path), module.source, true)?,
             );
             output.insert(
                 source_path.clone(),
                 layout(&source_path, brand, &heading, sidebar, &listing).into_bytes(),
-            );
+            )?;
         }
     }
     Ok(warnings.finish())
 }
 
-struct Guide {
-    events: Vec<Event<'static>>,
+struct Guide<'a> {
+    source: &'a str,
+    heading_ids: Vec<String>,
+    summaries: BTreeMap<usize, [Event<'static>; 3]>,
     heading: Option<String>,
     aliases: BTreeMap<String, String>,
     fragments: BTreeMap<String, String>,
@@ -298,7 +307,7 @@ fn prepare_guides<'a>(
     guides: &'a Files,
     docs_root: Option<&str>,
     warnings: &mut LinkWarnings,
-) -> Result<BTreeMap<&'a str, Guide>, Diagnostic> {
+) -> Result<BTreeMap<&'a str, Guide<'a>>, Diagnostic> {
     let mut prepared = BTreeMap::new();
     for (label, bytes) in guides {
         label
@@ -309,32 +318,27 @@ fn prepare_guides<'a>(
         let source = std::str::from_utf8(bytes).map_err(|_| {
             super::super::output_error(format!("Markdown input must be UTF-8: {label}"))
         })?;
-        let mut events = Vec::new();
         let mut examples = Vec::new();
         let display_label =
             docs_root.map_or_else(|| label.clone(), |root| format!("{root}/{label}"));
         if let Err(diagnostic) = extract_document(&display_label, bytes, &mut examples) {
             warnings.annotation(diagnostic);
         }
-        let mut locations = examples.iter().peekable();
+        let summaries = examples
+            .iter()
+            .map(|example| (example.location.start, example_summary(example)))
+            .collect();
+        // Keep only information needed for links between guides. In particular,
+        // do not copy a reference definition into every use before rendering.
         let normalized = normalize_fence_tabs(source);
-        for (event, range) in prose_parser(source, &normalized) {
-            if matches!(event, Event::Html(_))
-                && locations
-                    .peek()
-                    .is_some_and(|example| example.location.start == range.start)
-            {
-                let example = locations.next().expect("matching example");
-                events.extend(example_summary(example));
-            } else {
-                events.push(event.into_static());
-            }
-        }
-        let (heading, aliases, fragments) = guide_headings(&mut events);
+        let (heading, heading_ids, aliases, fragments) =
+            guide_headings(prose_parser(source, &normalized).map(|(event, _)| event));
         prepared.insert(
             label.as_str(),
             Guide {
-                events,
+                source,
+                heading_ids,
+                summaries,
                 heading,
                 aliases,
                 fragments,
@@ -368,33 +372,47 @@ fn example_summary(example: &Example) -> [Event<'static>; 3] {
 }
 
 fn render_guides(
-    output: &mut Files,
-    index: &mut String,
+    output: &mut Site,
+    index: &mut Page,
     links: &ReferenceLinks<'_>,
     brand: &str,
     sidebar: &[Module<'_>],
     warnings: &mut LinkWarnings,
-) {
+) -> Result<(), Diagnostic> {
     if links.guides.is_empty() {
-        return;
+        return Ok(());
     }
-    index.push_str(r#"<h2>Guides</h2><ul class="module-grid">"#);
+    index.push_str(r#"<h2>Guides</h2><ul class="module-grid">"#)?;
     for (&label, guide) in links.guides {
         let stem = label.strip_suffix(".md").expect("validated guide");
         let path = format!("guides/{stem}.html");
         let origin = format!("guides/{label}");
         let title = guide.heading.as_deref().unwrap_or(label);
-        let mut content = String::new();
+        let mut content = output.page(&path);
         if guide.heading.is_none() {
-            write!(content, "<h1>{}</h1>", escaped(title)).unwrap();
+            write!(content, "<h1>{}</h1>", escaped(title))?;
         }
-        let prose = prose_events(
-            hide_markdown_comments(guide.events.iter().cloned()),
-            |url| links.guide_destination(&origin, label, url, warnings),
-        );
-        html::push_html(
+        let normalized = normalize_fence_tabs(guide.source);
+        let mut headings = guide.heading_ids.iter();
+        let events = prose_parser(guide.source, &normalized)
+            .flat_map(|(mut event, range)| {
+                if let Event::Start(Tag::Heading { id, .. }) = &mut event {
+                    *id = headings.next().map(|name| name.as_str().into());
+                }
+                if matches!(event, Event::Html(_)) {
+                    if let Some(summary) = guide.summaries.get(&range.start) {
+                        return summary.clone().map(Some);
+                    }
+                }
+                [Some(event), None, None]
+            })
+            .flatten();
+        let prose = prose_events(hide_markdown_comments(events), |url| {
+            links.guide_destination(&origin, label, url, warnings)
+        });
+        html::write_html_fmt(
             &mut content,
-            prose.into_iter().flat_map(|event| {
+            prose.flat_map(|event| {
                 let alias = match &event {
                     Event::Start(Tag::Heading { id: Some(id), .. }) => {
                         guide.aliases.get(id.as_ref())
@@ -408,20 +426,20 @@ fn render_guides(
                 });
                 [anchor, Some(event)].into_iter().flatten()
             }),
-        );
+        )
+        .map_err(|_| content.exceeded())?;
         write!(
             index,
             r#"<li><a href="{}">{}</a></li>"#,
             url_path(&path),
             escaped(title)
-        )
-        .unwrap();
+        )?;
         output.insert(
             path.clone(),
-            layout(&path, brand, title, sidebar, &content).into_bytes(),
-        );
+            layout(&path, brand, title, sidebar, &content.text).into_bytes(),
+        )?;
     }
-    index.push_str("</ul>");
+    index.push_str("</ul>")
 }
 
 fn hide_markdown_comments<'a>(
@@ -486,11 +504,12 @@ impl HeadingIds {
 
 type GuideHeadings = (
     Option<String>,
+    Vec<String>,
     BTreeMap<String, String>,
     BTreeMap<String, String>,
 );
 
-fn guide_headings(events: &mut [Event<'_>]) -> GuideHeadings {
+fn guide_headings<'a>(mut events: impl Iterator<Item = Event<'a>>) -> GuideHeadings {
     let mut title = None;
     let mut current = HeadingIds::default();
     let mut legacy = HeadingIds::default();
@@ -498,17 +517,16 @@ fn guide_headings(events: &mut [Event<'_>]) -> GuideHeadings {
     let mut fragments = BTreeMap::new();
     let mut aliases = BTreeMap::new();
     let mut headings = Vec::new();
-    for index in 0..events.len() {
-        let Event::Start(Tag::Heading { level, .. }) = &events[index] else {
+    while let Some(event) = events.next() {
+        let Event::Start(Tag::Heading { level, .. }) = event else {
             continue;
         };
-        let level = *level;
-        let text: String = events[index + 1..]
-            .iter()
+        let text: String = events
+            .by_ref()
             .take_while(|event| !matches!(event, Event::End(TagEnd::Heading(_))))
             .filter_map(|event| match event {
-                Event::Text(text) | Event::Code(text) => Some(text.as_ref()),
-                Event::SoftBreak | Event::HardBreak => Some(" "),
+                Event::Text(text) | Event::Code(text) => Some(text.into_string()),
+                Event::SoftBreak | Event::HardBreak => Some(" ".to_owned()),
                 _ => None,
             })
             .collect();
@@ -535,21 +553,20 @@ fn guide_headings(events: &mut [Event<'_>]) -> GuideHeadings {
             })
             .collect();
         let previous = legacy.allocate(old_base, 2, |_| true);
-        headings.push((index, base, previous));
+        headings.push((base, previous));
     }
     // Reserve each previously published fragment for its original heading.
-    for (index, base, previous) in headings {
+    let mut ids = Vec::with_capacity(headings.len());
+    for (base, previous) in headings {
         let fragment = authored.allocate(base.clone(), 1, |_| true);
         let anchor = current.allocate(base, 1, |id| id == previous || !legacy.used.contains(id));
         fragments.insert(fragment, anchor.clone());
         if previous != anchor {
             aliases.insert(anchor.clone(), previous);
         }
-        if let Event::Start(Tag::Heading { id, .. }) = &mut events[index] {
-            *id = Some(anchor.into());
-        }
+        ids.push(anchor);
     }
-    (title, aliases, fragments)
+    (title, ids, aliases, fragments)
 }
 
 fn html_destination(path: &str, suffix: &str) -> Option<String> {
@@ -560,37 +577,38 @@ fn html_destination(path: &str, suffix: &str) -> Option<String> {
 }
 
 fn supplemental_page(
-    output: &mut Files,
+    output: &mut Site,
     reference: Reference<'_>,
     brand: &str,
     include_source: bool,
-    items: &mut String,
-) {
+    items: &mut Page,
+) -> Result<(), Diagnostic> {
     let path = reference.path();
     let source_path = reference.source_path().filter(|_| include_source);
-    let mut content = format!(
+    let mut content = output.page(&path);
+    write!(
+        content,
         r#"<h1><code>{}</code></h1><p class="metadata">{}</p><p class="notice">{}</p>"#,
         escaped(reference.label),
         reference.root.heading(),
         escaped(reference.root.language().scope()),
-    );
+    )?;
     if let Some(source_path) = &source_path {
         write!(
             content,
             r#"<p><a href="{}">File source</a></p>"#,
             relative_link(&path, source_path, None)
-        )
-        .unwrap();
+        )?;
         let listing = format!(
             r#"<h1>Source for <code>{}</code></h1><p><a href="{}">File reference</a></p><pre class="source-code" tabindex="0"><code>{}</code></pre>"#,
             escaped(reference.label),
             relative_link(source_path, &path, None),
-            escaped_lines(reference.source),
+            escaped_lines(output.page(source_path), reference.source)?,
         );
         output.insert(
             source_path.clone(),
             layout(source_path, brand, reference.label, &[], &listing).into_bytes(),
-        );
+        )?;
     }
     if !reference.omitted.is_empty() {
         let lines = reference
@@ -602,11 +620,10 @@ fn supplemental_page(
         write!(
             content,
             "<p>Unsupported declaration headers at lines {lines}.</p>"
-        )
-        .unwrap();
+        )?;
     }
     if reference.headers.is_empty() {
-        content.push_str("<p>No supported declarations.</p>");
+        content.push_str("<p>No supported declarations.</p>")?;
     }
     for header in reference.headers {
         let anchor = format!("decl-{}-{}", header.name, header.line);
@@ -624,10 +641,14 @@ fn supplemental_page(
             &link,
             &header.signature,
             &summary(&header.docs),
-        );
-        write!(content,
+        )?;
+        write!(
+            content,
             r##"<section class="item" id="{}"><div class="item-heading"><h2><a class="item-name" href="#{}"><code>{}</code></a></h2>"##,
-            escaped(&anchor), url_path(&anchor), escaped(&header.qualified)).unwrap();
+            escaped(&anchor),
+            url_path(&anchor),
+            escaped(&header.qualified)
+        )?;
         if let Some(source_path) = &source_path {
             let location = format!("L{}", header.line);
             write!(
@@ -635,26 +656,25 @@ fn supplemental_page(
                 r#"<a class="source-link" href="{}">Source · line {}</a>"#,
                 relative_link(&path, source_path, Some(&location)),
                 header.line
-            )
-            .unwrap();
+            )?;
         }
-        content.push_str("</div>");
-        item_actions(&mut content, &anchor, &header.qualified, &link);
+        content.push_str("</div>")?;
+        item_actions(&mut content, &anchor, &header.qualified, &link)?;
         write!(
             content,
             r#"<pre tabindex="0"><code>{}</code></pre>"#,
             escaped(&header.signature)
-        )
-        .unwrap();
+        )?;
         if !header.docs.is_empty() {
-            write!(content, "<p>{}</p>", escaped(&summary(&header.docs))).unwrap();
+            write!(content, "<p>{}</p>", escaped(&summary(&header.docs)))?;
         }
-        content.push_str("</section>");
+        content.push_str("</section>")?;
     }
     output.insert(
         path.clone(),
-        layout(&path, brand, reference.label, &[], &content).into_bytes(),
-    );
+        layout(&path, brand, reference.label, &[], &content.text).into_bytes(),
+    )?;
+    Ok(())
 }
 
 fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content: &str) -> String {
@@ -738,52 +758,56 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 }
 
 fn module_page(
+    output: &Site,
     document: &Document<'_>,
     module: &Module<'_>,
     show_source: bool,
     links: &ReferenceLinks<'_>,
     evidence: Option<&Evidence>,
     warnings: &mut LinkWarnings,
-) -> String {
+) -> Result<String, Diagnostic> {
     let path = module.path("html");
     let origin = module.path("md");
     let label = format!("{}.qli", module.stem);
     let mut destination = |url| links.reported_destination(&origin, &label, url, warnings);
-    let mut page = format!("<h1><code>{}</code></h1>", escaped(&module.name));
+    let mut page = output.page(&path);
+    write!(page, "<h1><code>{}</code></h1>", escaped(&module.name))?;
     render_prose(
         &mut page,
         prose_parser(&module.docs, &normalize_fence_tabs(&module.docs))
             .map(|(event, _)| event.into_static()),
         &mut destination,
-    );
+    )?;
     if module.no_implicit_prelude {
-        page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#);
+        page.push_str(r#"<p class="metadata">Implicit prelude: disabled.</p>"#)?;
     }
     if show_source {
         let link = relative_link(&path, &module.source_path("html"), None);
-        write!(page, r#"<p><a href="{link}">Module source</a></p>"#).unwrap();
+        write!(page, r#"<p><a href="{link}">Module source</a></p>"#)?;
     }
     if module.items.is_empty() {
-        page.push_str("<p>No visible declarations.</p>");
-        return page;
+        page.push_str("<p>No visible declarations.</p>")?;
+        return Ok(page.text);
     }
-    page.push_str(r#"<nav class="items" aria-label="On this page"><h2>On this page</h2><ul>"#);
+    page.push_str(r#"<nav class="items" aria-label="On this page"><h2>On this page</h2><ul>"#)?;
     for item in &module.items {
         write!(
             page,
             r##"<li><a href="#{}"><code>{}</code></a></li>"##,
             url_path(&item.anchor),
             escaped(&item.name)
-        )
-        .unwrap();
+        )?;
     }
-    page.push_str("</ul></nav>");
+    page.push_str("</ul></nav>")?;
     for item in &module.items {
         write!(
             page,
             r##"<section class="item" id="{}"><div class="item-heading"><h2><a class="item-name" href="#{}"><code>{}</code></a></h2><span class="metadata">{}</span>"##,
-            escaped(&item.anchor), url_path(&item.anchor), escaped(&item.name), item.label(),
-        ).unwrap();
+            escaped(&item.anchor),
+            url_path(&item.anchor),
+            escaped(&item.name),
+            item.label(),
+        )?;
         if show_source {
             let location = format!("L{}", item.line);
             let link = relative_link(&path, &module.source_path("html"), Some(&location));
@@ -791,13 +815,12 @@ fn module_page(
                 page,
                 r#"<a class="source-link" href="{link}">Source · line {}</a>"#,
                 item.line
-            )
-            .unwrap();
+            )?;
         }
-        page.push_str("</div>");
+        page.push_str("</div>")?;
         let qualified = format!("{}::{}", module.name, item.name);
         let link = relative_link("index.html", &path, Some(&item.anchor));
-        item_actions(&mut page, &item.anchor, &qualified, &link);
+        item_actions(&mut page, &item.anchor, &qualified, &link)?;
         if let Declaration::Reexport(target) = &item.declaration {
             if let Some((module, declaration)) = document.resolve(target) {
                 let link = relative_link(&path, &module.path("html"), Some(&declaration.anchor));
@@ -805,17 +828,16 @@ fn module_page(
                     page,
                     r#"<p>Declaration <a href="{link}"><code>{}</code></a></p>"#,
                     escaped(&format!("{}::{}", module.name, declaration.name))
-                )
-                .unwrap();
+                )?;
             }
         }
-        page.push_str(&code_block(item.signature.trim_end()));
+        render_code(&mut page, item.signature.trim_end()).map_err(|_| page.exceeded())?;
         render_prose(
             &mut page,
             prose_parser(&item.docs, &normalize_fence_tabs(&item.docs))
                 .map(|(event, _)| event.into_static()),
             &mut destination,
-        );
+        )?;
         if let Some(evidence) = evidence {
             for (anchor, label) in evidence.links(&qualified) {
                 let link = relative_link(&path, "evidence.html", Some(anchor));
@@ -823,8 +845,7 @@ fn module_page(
                     page,
                     r#"<p><a href="{link}">Verification record: {}</a></p>"#,
                     escaped(label)
-                )
-                .unwrap();
+                )?;
             }
         }
         if let Declaration::Type {
@@ -838,23 +859,22 @@ fn module_page(
                     "<h3><code>{}</code> <span class=\"metadata\">{}</span></h3>",
                     escaped(&member.name),
                     member.kind
-                )
-                .unwrap();
-                page.push_str(&code_block(member.signature));
+                )?;
+                render_code(&mut page, member.signature).map_err(|_| page.exceeded())?;
                 render_prose(
                     &mut page,
                     prose_parser(&member.docs, &normalize_fence_tabs(&member.docs))
                         .map(|(event, _)| event.into_static()),
                     &mut destination,
-                );
+                )?;
             }
             if *omitted_fields {
-                page.push_str(r#"<p class="metadata">Private fields are omitted.</p>"#);
+                page.push_str(r#"<p class="metadata">Private fields are omitted.</p>"#)?;
             }
         }
-        page.push_str("</section>");
+        page.push_str("</section>")?;
     }
-    page
+    Ok(page.text)
 }
 
 fn summary(markdown: &str) -> String {
@@ -880,14 +900,14 @@ fn summary(markdown: &str) -> String {
 }
 
 fn search_entry(
-    output: &mut String,
+    output: &mut Page,
     language: &str,
     kind: &str,
     qualified: &str,
     link: &str,
     signature: &str,
     brief: &str,
-) {
+) -> Result<(), Diagnostic> {
     let label = language_label(language);
     write!(
         output,
@@ -895,12 +915,11 @@ fn search_entry(
         escaped(kind),
         escaped(qualified),
         escaped(signature.trim()),
-    )
-    .unwrap();
+    )?;
     if !brief.is_empty() {
-        write!(output, "<p>{}</p>", escaped(brief)).unwrap();
+        write!(output, "<p>{}</p>", escaped(brief))?;
     }
-    output.push_str("</li>");
+    output.push_str("</li>")
 }
 
 fn language_label(language: &str) -> &'static str {
@@ -942,7 +961,12 @@ fn search_page(items: &str, languages: &BTreeSet<&str>) -> String {
     )
 }
 
-fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) {
+fn item_actions(
+    output: &mut Page,
+    anchor: &str,
+    qualified: &str,
+    link: &str,
+) -> Result<(), Diagnostic> {
     let target = escaped(anchor);
     write!(
         output,
@@ -952,43 +976,45 @@ fn item_actions(output: &mut String, anchor: &str, qualified: &str, link: &str) 
 <label class="manual-copy" hidden>Copy the selected text<input type="text" readonly></label></div>"#,
         escaped(qualified),
     )
-    .unwrap();
 }
 
 fn render_prose<'a>(
-    output: &mut String,
+    output: &mut Page,
     parser: impl Iterator<Item = Event<'a>>,
     destination: impl FnMut(CowStr<'a>) -> Option<CowStr<'a>>,
-) {
-    html::push_html(output, prose_events(parser, destination).into_iter());
+) -> Result<(), Diagnostic> {
+    html::write_html_fmt(&mut *output, prose_events(parser, destination))
+        .map_err(|_| output.exceeded())
 }
 
 fn prose_events<'a>(
     parser: impl Iterator<Item = Event<'a>>,
     mut destination: impl FnMut(CowStr<'a>) -> Option<CowStr<'a>>,
-) -> Vec<Event<'a>> {
-    let mut events = Vec::new();
+) -> impl Iterator<Item = Event<'a>> {
     let mut code: Option<String> = None;
     let mut open_links = Vec::new();
-    for event in parser {
+    // Resolve at most one URL ahead of the bounded HTML writer.
+    parser.filter_map(move |event| {
         if let Some(source) = &mut code {
             match event {
                 Event::End(TagEnd::CodeBlock) => {
-                    events.push(Event::Html(code_block(source).into()));
+                    let block = code_block(source);
                     code = None;
+                    return Some(Event::Html(block.into()));
                 }
                 Event::Text(text) => source.push_str(&text),
                 _ => {}
             }
-            continue;
+            return None;
         }
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref language)))
                 if language.split_whitespace().next() == Some("qli") =>
             {
                 code = Some(String::new());
+                None
             }
-            Event::Html(text) | Event::InlineHtml(text) => events.push(Event::Text(text)),
+            Event::Html(text) | Event::InlineHtml(text) => Some(Event::Text(text)),
             Event::Start(Tag::Link {
                 link_type,
                 dest_url,
@@ -997,31 +1023,26 @@ fn prose_events<'a>(
             }) => {
                 let dest_url = destination(dest_url);
                 open_links.push(dest_url.is_some());
-                if let Some(dest_url) = dest_url {
-                    events.push(Event::Start(Tag::Link {
+                dest_url.map(|dest_url| {
+                    Event::Start(Tag::Link {
                         link_type,
                         dest_url,
                         title,
                         id,
-                    }));
-                }
+                    })
+                })
             }
-            Event::End(TagEnd::Link) => {
-                if open_links.pop() == Some(true) {
-                    events.push(event);
-                }
-            }
+            Event::End(TagEnd::Link) => (open_links.pop() == Some(true)).then_some(event),
             // Keep image descriptions as text without loading author-controlled resources.
-            Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => {}
-            event => events.push(event),
+            Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => None,
+            event => Some(event),
         }
-    }
-    events
+    })
 }
 
 struct ReferenceLinks<'a> {
     module_stems: &'a BTreeSet<&'a str>,
-    guides: &'a BTreeMap<&'a str, Guide>,
+    guides: &'a BTreeMap<&'a str, Guide<'a>>,
     qrate_roots: Option<[&'a str; 2]>,
     include_source: bool,
 }
@@ -1308,50 +1329,62 @@ fn external_link(url: &str) -> bool {
 }
 
 pub(super) fn code_block(source: &str) -> String {
-    format!(
-        r#"<pre tabindex="0"><code class="language-qli">{}</code></pre>"#,
-        highlight(source, false)
-    )
-}
-
-pub(super) fn source_listing(source: &str, color: bool) -> String {
-    let content = if color {
-        highlight(source, true)
-    } else {
-        escaped_lines(source)
-    };
-    format!(
-        r#"<pre class="source-code" tabindex="0"><code class="language-qli">{content}</code></pre>"#
-    )
-}
-
-fn escaped_lines(source: &str) -> String {
     let mut output = String::new();
-    for (index, line) in source.split_inclusive('\n').enumerate() {
-        line_start(&mut output, index + 1);
-        escape_into(&mut output, line.strip_suffix('\n').unwrap_or(line));
-        output.push_str("</span>");
-        if line.ends_with('\n') {
-            output.push('\n');
-        }
-    }
+    render_code(&mut output, source).expect("writing to a string");
     output
 }
 
-fn line_start(output: &mut String, line: usize) {
+fn render_code(output: &mut impl Write, source: &str) -> std::fmt::Result {
+    output.write_str(r#"<pre tabindex="0"><code class="language-qli">"#)?;
+    highlight(output, source, false)?;
+    output.write_str("</code></pre>")
+}
+
+pub(super) fn source_listing(
+    mut page: Page,
+    source: &str,
+    color: bool,
+) -> Result<String, Diagnostic> {
+    page.push_str(r#"<pre class="source-code" tabindex="0"><code class="language-qli">"#)?;
+    if color {
+        highlight(&mut page, source, true).map_err(|_| page.exceeded())?;
+    } else {
+        write_lines(&mut page, source).map_err(|_| page.exceeded())?;
+    }
+    page.push_str("</code></pre>")?;
+    Ok(page.text)
+}
+
+fn escaped_lines(mut page: Page, source: &str) -> Result<String, Diagnostic> {
+    write_lines(&mut page, source).map_err(|_| page.exceeded())?;
+    Ok(page.text)
+}
+
+fn write_lines(output: &mut impl Write, source: &str) -> std::fmt::Result {
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        line_start(output, index + 1)?;
+        escape_into(output, line.strip_suffix('\n').unwrap_or(line))?;
+        output.write_str("</span>")?;
+        if line.ends_with('\n') {
+            output.write_char('\n')?;
+        }
+    }
+    Ok(())
+}
+
+fn line_start(output: &mut impl Write, line: usize) -> std::fmt::Result {
     write!(
         output,
         r#"<span class="line" id="L{line}" data-line="{line}">"#
     )
-    .unwrap();
 }
 
-fn highlight(source: &str, numbered: bool) -> String {
+fn highlight(output: &mut impl Write, source: &str, numbered: bool) -> std::fmt::Result {
     let Ok(tokens) = lex(source) else {
         return if numbered {
-            escaped_lines(source)
+            write_lines(output, source)
         } else {
-            escaped(source)
+            escape_into(output, source)
         };
     };
     let mut colors = tokens
@@ -1388,52 +1421,51 @@ fn highlight(source: &str, numbered: bool) -> String {
         })
         .peekable();
 
-    let mut output = String::new();
     let mut offset = 0;
     for (number, line) in source.split_inclusive('\n').enumerate() {
         let end = offset + line.strip_suffix('\n').unwrap_or(line).len();
         if numbered {
-            line_start(&mut output, number + 1);
+            line_start(output, number + 1)?;
         }
         let mut cursor = offset;
         while colors.peek().is_some_and(|(span, _)| span.start < end) {
             let (span, class) = colors.next().expect("peeked highlight");
-            escape_into(&mut output, &source[cursor..span.start]);
+            escape_into(output, &source[cursor..span.start])?;
             write!(
                 output,
                 r#"<span class="{class}">{}</span>"#,
                 escaped(&source[span.start..span.end])
-            )
-            .unwrap();
+            )?;
             cursor = span.end;
         }
-        escape_into(&mut output, &source[cursor..end]);
+        escape_into(output, &source[cursor..end])?;
         if numbered {
-            output.push_str("</span>");
+            output.write_str("</span>")?;
         }
         if line.ends_with('\n') {
-            output.push('\n');
+            output.write_char('\n')?;
         }
         offset += line.len();
     }
-    output
+    Ok(())
 }
 
 pub(super) fn escaped(text: &str) -> String {
     let mut output = String::new();
-    escape_into(&mut output, text);
+    escape_into(&mut output, text).expect("writing to a string");
     output
 }
 
-fn escape_into(output: &mut String, text: &str) {
+fn escape_into(output: &mut impl Write, text: &str) -> std::fmt::Result {
     for ch in text.chars() {
         match ch {
-            '&' => output.push_str("&amp;"),
-            '<' => output.push_str("&lt;"),
-            '>' => output.push_str("&gt;"),
-            '"' => output.push_str("&quot;"),
-            '\'' => output.push_str("&#39;"),
-            _ => output.push(ch),
-        }
+            '&' => output.write_str("&amp;"),
+            '<' => output.write_str("&lt;"),
+            '>' => output.write_str("&gt;"),
+            '"' => output.write_str("&quot;"),
+            '\'' => output.write_str("&#39;"),
+            _ => output.write_char(ch),
+        }?
     }
+    Ok(())
 }

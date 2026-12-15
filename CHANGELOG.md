@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bound Markdown and HTML pages during generation and managed validation.
+  Stream rewritten links and omit oversized module previews on the index.
+
 - Check the complete HTML generation report against the deployment limit
   before publishing a standalone or managed site.
 

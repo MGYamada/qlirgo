@@ -488,6 +488,23 @@ fn trailing_fence_tabs_close_annotated_guides_plain_guides_and_module_docs() {
 }
 
 #[test]
+fn repeated_guide_references_stop_at_the_page_budget_before_publication() {
+    let temp = qrate();
+    let root = temp.path();
+    let guide = format!("# Links\n\n{}\n", "[x]()".repeat(70_000));
+    fs::write(root.join("handbook/guide.md"), guide).unwrap();
+    let (output, report) = document_test(root, &["doc", "--output-format=html"], false);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(report["diagnostics"][0]["id"], "limit", "{report}");
+    assert!(report["result"]["artifact_path"].is_null());
+    assert!(!root.join("target/qlidoc").exists());
+    let (output, report) = document_test(root, &["doc", "--output-format=both"], false);
+    assert!(output.status.success(), "{report}");
+    let site = root.join(report["result"]["artifact_path"].as_str().unwrap());
+    assert!(fs::metadata(site.join("guides/guide.html")).unwrap().len() > 1 << 20);
+}
+
+#[test]
 fn annotation_warnings_escape_decoded_controls_in_both_clis() {
     let temp = qrate();
     let root = temp.path();

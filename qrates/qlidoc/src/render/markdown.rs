@@ -1,35 +1,37 @@
 use std::fmt::Write;
 
-use crate::support::snapshot::Files;
+use super::budget::Site;
+use crate::support::report::Diagnostic;
 
 use super::model::{Declaration, Document, Module};
 use super::{DISCLAIMER, STDLIB_DISCLAIMER, StdIdentity, evidence::Evidence, html, relative_link};
 
 pub(super) fn render(
-    output: &mut Files,
+    output: &mut Site,
     document: &Document<'_>,
     std: Option<&StdIdentity>,
     evidence: Option<&Evidence>,
-) {
-    let mut index = if let Some(std) = std {
+) -> Result<(), Diagnostic> {
+    let mut index = output.page("index.md");
+    index.push_str(&if let Some(std) = std {
         format!(
             "# Qleisli standard library\n\nQleisli {} · edition {}\n\n{STDLIB_DISCLAIMER}\n\n",
             std.version, std.edition
         )
     } else {
         format!("# Qleisli documentation\n\n{DISCLAIMER}\n\n")
-    };
+    })?;
     if let Some(evidence) = evidence {
-        index.push_str("[Stdlib verification records](evidence.md)\n\n");
+        index.push_str("[Stdlib verification records](evidence.md)\n\n")?;
         output.insert(
             "evidence.md".into(),
             evidence.markdown(document).into_bytes(),
-        );
+        )?;
     }
     if document.modules.is_empty() {
-        index.push_str("No source modules.\n");
+        index.push_str("No source modules.\n")?;
     } else {
-        index.push_str("## Modules\n\n");
+        index.push_str("## Modules\n\n")?;
     }
     for module in &document.modules {
         let path = module.path("md");
@@ -38,71 +40,72 @@ pub(super) fn render(
             "- [{}]({})",
             markdown_text(&module.name),
             relative_link("index.md", &path, None)
-        )
-        .unwrap();
+        )?;
         output.insert(
             path,
-            module_page(document, module, std.is_some(), evidence).into_bytes(),
-        );
+            module_page(output, document, module, std.is_some(), evidence)?.into_bytes(),
+        )?;
         if std.is_some() {
             // Use real anchors on the complete source listing, with escaped code.
             let listing = format!(
                 "# Source {}\n\n[API reference]({})\n\n{}",
                 markdown_text(&module.name),
                 relative_link(&module.source_path("md"), &module.path("md"), None),
-                html::source_listing(module.source, false)
+                html::source_listing(output.page(&module.source_path("md")), module.source, false)?
             );
-            output.insert(module.source_path("md"), listing.into_bytes());
+            output.insert(module.source_path("md"), listing.into_bytes())?;
         }
     }
-    output.insert("index.md".into(), index.into_bytes());
+    output.insert("index.md".into(), index.text.into_bytes())
 }
 
 fn module_page(
+    output: &Site,
     document: &Document<'_>,
     module: &Module<'_>,
     show_source: bool,
     evidence: Option<&Evidence>,
-) -> String {
+) -> Result<String, Diagnostic> {
     let disclaimer = if evidence.is_some() {
         STDLIB_DISCLAIMER
     } else {
         DISCLAIMER
     };
-    let mut page = format!(
+    let path = module.path("md");
+    let mut page = output.page(&path);
+    write!(
+        page,
         "# Module {}\n\n{disclaimer}\n\n",
         markdown_text(&module.name)
-    );
-    page.push_str(&module.docs);
+    )?;
+    page.push_str(&module.docs)?;
     if module.no_implicit_prelude {
-        page.push_str("Implicit prelude: disabled.\n\n");
+        page.push_str("Implicit prelude: disabled.\n\n")?;
     }
-    let path = module.path("md");
     for item in &module.items {
         if show_source {
-            writeln!(page, "<a id=\"{}\"></a>\n", html::escaped(&item.anchor)).unwrap();
+            writeln!(page, "<a id=\"{}\"></a>\n", html::escaped(&item.anchor))?;
         }
         writeln!(
             page,
             "## {} ({})\n",
             markdown_text(&item.name),
             item.label()
-        )
-        .unwrap();
+        )?;
         if show_source {
             let source_path = module.source_path("md");
             let location = format!("L{}", item.line);
             let link = relative_link(&path, &source_path, Some(&location));
-            writeln!(page, "[Source, line {}]({link})\n", item.line).unwrap();
+            writeln!(page, "[Source, line {}]({link})\n", item.line)?;
             if let Declaration::Reexport(target) = &item.declaration {
                 if let Some((module, target_item)) = document.resolve(target) {
                     let link = relative_link(&path, &module.path("md"), Some(&target_item.anchor));
-                    writeln!(page, "[Declaration: {}]({link})\n", markdown_text(target)).unwrap();
+                    writeln!(page, "[Declaration: {}]({link})\n", markdown_text(target))?;
                 }
             }
         }
-        render_code(&mut page, &item.signature, "qli");
-        page.push_str(&item.docs);
+        page.push_str(&fenced_code(&item.signature, "qli"))?;
+        page.push_str(&item.docs)?;
         if let Some(evidence) = evidence {
             let api = format!("{}::{}", module.name, item.name);
             for (anchor, label) in evidence.links(&api) {
@@ -111,8 +114,7 @@ fn module_page(
                     page,
                     "[Verification record: {}]({link})\n",
                     markdown_text(label)
-                )
-                .unwrap();
+                )?;
             }
         }
         if let Declaration::Type {
@@ -126,20 +128,19 @@ fn module_page(
                     "### {} ({})\n",
                     markdown_text(&member.name),
                     member.kind
-                )
-                .unwrap();
-                render_code(&mut page, member.signature, "qli");
-                page.push_str(&member.docs);
+                )?;
+                page.push_str(&fenced_code(member.signature, "qli"))?;
+                page.push_str(&member.docs)?;
             }
             if *omitted_fields {
-                page.push_str("Private fields are omitted.\n\n");
+                page.push_str("Private fields are omitted.\n\n")?;
             }
         }
     }
     if module.items.is_empty() {
-        page.push_str("No visible declarations.\n");
+        page.push_str("No visible declarations.\n")?;
     }
-    page
+    Ok(page.text)
 }
 
 pub(super) fn markdown_text(text: &str) -> String {
@@ -156,7 +157,7 @@ pub(super) fn markdown_text(text: &str) -> String {
     output
 }
 
-pub(super) fn render_code(output: &mut String, source: &str, language: &str) {
+pub(super) fn fenced_code(source: &str, language: &str) -> String {
     let signature = source.trim_end().replace("\r\n", "\n");
     let longest = signature
         .split(|ch| ch != '`')
@@ -164,5 +165,5 @@ pub(super) fn render_code(output: &mut String, source: &str, language: &str) {
         .max()
         .unwrap_or(0);
     let fence = "`".repeat(3.max(longest + 1));
-    write!(output, "{fence}{language}\n{signature}\n{fence}\n\n").unwrap();
+    format!("{fence}{language}\n{signature}\n{fence}\n\n")
 }

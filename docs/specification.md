@@ -987,6 +987,12 @@ exists as a local source path and no deployment option (`--target` or
 `--report`) is present, it selects the source path. Use `./deploy` to
 select that source explicitly.
 
+Standalone generation and managed generation, including the parent’s
+independent render, limit output while writing pages. HTML-only generation
+uses the deployment byte limits below. Markdown and dual output allow
+8 MiB per file and 64 MiB total across all selected formats. Exceeding a
+budget returns a `limit` diagnostic without publication.
+
 HTML-only generation checks the deployment limits before publication. A
 site permits 1 MiB per file, 16 MiB overall, at most 4096 entries below
 the root, and at most 64 levels of directories. The deployment report
@@ -1116,6 +1122,8 @@ listings are part of `--stdlib` output. HTML syntax colors distinguish
 `qif`, `qfor`, and `qmatch` from `if`, contextual `for`, and `match` in
 bundled source and in `qli` code fences. The local stylesheet supports light and
 dark system settings and keeps long code lines scrollable on narrow displays.
+The HTML index previews the first nonempty line of a module comment when
+it fits in 4,096 UTF-8 bytes. Longer lines appear only on the module page.
 Relative links in HTML index summaries resolve from their module pages,
 including reference-style links defined later in the module comment. In both
 HTML modes, a relative `.md` link to a generated module is redirected to its
