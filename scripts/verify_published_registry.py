@@ -16,7 +16,7 @@ from qleisli_dependency import (
     REGISTRY, SUPPORT_NAME, check_declaration, locked_checksum, require, support_registry_receipt, unique_object,
     verify_registry_archive,
 )
-from registry_handoff import TARGETS, retain_handoff
+from registry_handoff import TARGETS, capture_tracking, retain_handoff, tracking_required
 from release_version import RegistryVersions, add_version_arguments
 from verify_release import DEFAULT_VERSIONS, TOOLS, files_under, invoke, sha256
 
@@ -129,11 +129,14 @@ def verify(work, target, qlirgo_commit, qlirgo_sha256, support_sha256, versions=
     require(verify_registry_archive(archive, source, qlirgo_sha256, package="qlirgo crate") == files
             and support_receipt() == support,
             "Registry build inputs changed during installation")
-    return dict(format="qlirgo.published-registry-build", version=1, qlirgo_version=versions.qlirgo,
-                registry=REGISTRY, target=target, rustc=compiler,
-                host=platform.platform(), qlirgo_commit=qlirgo_commit,
-                qlirgo_archive=dict(sha256=qlirgo_sha256, size=archive.stat().st_size),
-                support=support, installed=tools)
+    report = dict(format="qlirgo.published-registry-build", version=1, qlirgo_version=versions.qlirgo,
+                  registry=REGISTRY, target=target, rustc=compiler,
+                  host=platform.platform(), qlirgo_commit=qlirgo_commit,
+                  qlirgo_archive=dict(sha256=qlirgo_sha256, size=archive.stat().st_size),
+                  support=support, installed=tools)
+    if tracking_required(versions):
+        report["cargo_tracking"] = capture_tracking(prefix, versions, target, compiler)
+    return report
 
 
 def main():

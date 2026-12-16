@@ -14,6 +14,8 @@
 - Select the protected prebuilt layout for independently acquired pairs.
   Reject missing or mismatched records without switching to a developer
   checker. Exercise the actual release binaries on all three native hosts.
+- Retain and verify both original Cargo tracking files in the registry
+  build receipt for a fresh installation on the matching host.
 - Verify the published pair with the previous default still selected,
   then check the new default separately after promotion.
 - Add a Unix `qualification-trial` command for independent verifiers to

@@ -68,6 +68,14 @@ requires the previous default, compares its installer and exercises both
 the unversioned 0.3.2 installation and explicit 0.3.3 installation. It
 also verifies the public registry build and upgrade on all three hosts.
 
+For 0.3.3 and later, the registry build receipt retains Cargo's original
+`.crates.toml` and `.crates2.json` text in `cargo_tracking`. Check the
+approved handoff digest and validate both files against the native build.
+Restore those exact UTF-8 bytes beside `bin/` in a fresh protected prefix.
+They identify the tracked layout. Authenticate the installed executables,
+approved record pins and upstream package independently. Never invent a
+tracking marker for an untracked copy.
+
 Qualify the actual registry handoff and the
 [paired prebuilt installation](offline-pair-qualification.md#paired-prebuilt-installation)
 independently, including trial replay and ordinary activated commands.
