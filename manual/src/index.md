@@ -1,8 +1,9 @@
 # qlirgo User Manual
 
-> **Release status.** The 0.3.3 pair is undergoing qualification. To install
-> the current version, use the [0.3.2 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
-> and [its matching Qleisli checker](installation.md#choose-a-version).
+For this workshop, install the [standalone 0.3.3 bundle](installation.md#install-the-binary-bundle)
+and [select the matching Qleisli checker](installation.md#select-the-native-checker).
+If you installed with Cargo, read the [pairing requirements](installation.md#install-with-cargo)
+before your first check.
 
 A *qrate* is a local Qleisli package. Its `Qlirgo.toml` names the package
 and tells qlirgo where to find its source, tests and guides. In this
