@@ -19,8 +19,8 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.3.2' --locked --bins --root "$HOME/.local/qlirgo-0.3.2"
-export PATH="$HOME/.local/qlirgo-0.3.2/bin:$PATH"
+cargo install qlirgo --version '=0.3.3' --locked --bins --root "$HOME/.local/qlirgo-0.3.3"
+export PATH="$HOME/.local/qlirgo-0.3.3/bin:$PATH"
 qlirgo --version
 ```
 
@@ -28,11 +28,11 @@ This command installs `qlirgo`, `qlilint`, `qlifmt`, and `qlidoc`.
 
 ### Pair with Qleisli before checking
 
-This crate links [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2).
-Native checking with `qlirgo doctor` and `qlirgo check` requires [Qleisli 0.3.2](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
+This crate links [qleisli-tooling 0.3.3](https://crates.io/crates/qleisli-tooling/0.3.3).
+Native checking with `qlirgo doctor` and `qlirgo check` requires [Qleisli 0.3.3](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.3)
 and authenticated registry records for your installation. Cargo installs the
 four tools. It cannot create these records. Follow the
-[registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.2/docs/offline-pair-qualification.md#ordinary-cargo-installation)
+[registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.3/docs/offline-pair-qualification.md#ordinary-cargo-installation)
 before running `doctor` or `check`. Both commands select the verified checker
 automatically. If you see `pair_qualification`, check the installation with
 the distributor. A checker override cannot repair missing or expired records.
@@ -101,9 +101,9 @@ checker for these operations. QLT execution remains unavailable.
 The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable artifacts. You can remove those two directories manually when no commands are writing to them.
 
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.2/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
-- [Rust API documentation](https://docs.rs/qlirgo/0.3.2) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.3/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3)
+- [Rust API documentation](https://docs.rs/qlirgo/0.3.3) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

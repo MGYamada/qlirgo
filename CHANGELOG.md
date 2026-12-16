@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.3 — 2026-12-16
+
+- Pin the bundle and all three independent engines to the published
+  `qleisli-tooling 0.3.3` library. Check each locked source and select the
+  native checker from the matching public Qleisli distribution.
+- Upgrade all four workspaces to rustix 1.1.6 and libc 0.2.191, remove
+  the temporary exception for RUSTSEC-2026-0486 and lock linux-raw-sys
+  0.12.1. The linked support library also pins rustix 1.1.6.
+- Replay the standard library examples and pinned Lean proof for the
+  0.3.3 release. Check the installer's aligned bundle version and preserve
+  the installed version on a mismatch.
 
 - Add a Unix `qualification-trial` command for independent verifiers to
   collect test receipts from the actual release executable. Keep ordinary
@@ -70,8 +80,7 @@
   points to the existing contracts. Add a weekly `cargo-deny` audit of the
   bundle and the three engine workspaces (advisories, yanked versions,
   licenses and sources), and Dependabot version updates for the pinned
-  Actions. RUSTSEC-2026-0486 (rustix, unsound) is ignored with its reason
-  until `qleisli-tooling` moves past its `=1.1.3` pin.
+  Actions.
 - Stop the five remaining `actions/checkout` steps from keeping the token in
   the Git configuration. Sign release tags and publish each release from a
   checked draft, now that the repository's releases are immutable.

@@ -10,14 +10,20 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-The [0.3.2 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
+The 0.3.3 pair is undergoing qualification. For the current installation,
+use the [0.3.2 bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
+and its [matching instructions](https://github.com/MGYamada/qlirgo/blob/v0.3.2/README.md#installation).
+Use the versioned commands below once the matching 0.3.3 distribution
+and authenticated pairing records are available.
+
+The [0.3.3 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3)
 supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
 in a version-specific prefix.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.2/install.sh -o install.sh
-sh install.sh --version 0.3.2 --prefix "$HOME/.local/qlirgo-0.3.2"
-export PATH="$HOME/.local/qlirgo-0.3.2/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.3/install.sh -o install.sh
+sh install.sh --version 0.3.3 --prefix "$HOME/.local/qlirgo-0.3.3"
+export PATH="$HOME/.local/qlirgo-0.3.3/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -28,14 +34,14 @@ explicit command option and JSON format, see the [upgrade notes](docs/releasing.
 
 For the standalone bundle, select the matching native checker before
 checking, building or linting nonempty sources or running documentation
-examples. Follow the [Qleisli 0.3.2 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.2)
+examples. Follow the [Qleisli 0.3.3 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.3)
 and [host setup](docs/toolchains.md#native-checker-on-intel-macos).
 On macOS, including Intel, set
-`QLEISLI_KERNEL=/Library/Qleisli/0.3.2/bin/qleisli-kernel` and export it.
+`QLEISLI_KERNEL=/Library/Qleisli/0.3.3/bin/qleisli-kernel` and export it.
 On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
 Qleisli installation.
 
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.2)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.3)
 and the [crate README](README.crates.md).
 
 ## Start a qrate
@@ -123,7 +129,7 @@ The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerabl
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
-Generate both reference formats for the standard library embedded in Qleisli 0.3.2.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.3.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh

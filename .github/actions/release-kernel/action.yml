@@ -1,4 +1,4 @@
-name: Select the Qleisli 0.3.2 checker
+name: Select the Qleisli 0.3.3 checker
 description: Extract the reviewed native checker for developer and package tests
 runs:
   using: composite

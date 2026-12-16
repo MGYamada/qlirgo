@@ -26,7 +26,7 @@ DEFAULT_VERSIONS = RegistryVersions(PRODUCT_VERSION, QLEISLI_VERSION)
 QRATE_VERSION = qrate_version(PRODUCT_VERSION)
 DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
 
-# The published v0.3.2 tag and the development tree share a product version.
+# The published v0.3.2 tag and later pre-bump development builds share a version.
 # Identify the frozen catalog by its tagged source, never by a binary's output.
 PUBLISHED_032_RULES_SHA256 = "01dd516d6f824b6bde5eb119d714a1757bb5c42159f2d397ee139f7996298b14"
 

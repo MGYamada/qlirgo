@@ -29,6 +29,29 @@ class DocumentedRelease(unittest.TestCase):
         manual = (ROOT / "manual/src/index.md").read_text(encoding="utf-8")
         self.assertIn(f"This manual follows the {version} release.", manual)
 
+    def test_public_support_and_unix_locks_match_the_release(self):
+        from qleisli_dependency import REGISTRY, SUPPORT_NAME, SUPPORT_SHA256, SUPPORT_VERSION
+
+        self.assertIn(SUPPORT_SHA256, document("releasing.md"))
+        for folder in (".", "rust/qlidoc", "rust/qlifmt", "rust/qlilint"):
+            with self.subTest(folder=folder):
+                root = ROOT / folder
+                manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+                locked = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+                unix = manifest["target"]["cfg(unix)"]["dependencies"]
+                rustix, = [p for p in locked if p["name"] == "rustix"]
+                self.assertEqual(unix["rustix"]["version"], "=" + rustix["version"])
+                self.assertEqual(rustix["source"], REGISTRY)
+                support, = [p for p in locked if p["name"] == SUPPORT_NAME]
+                self.assertEqual((support["version"], support["source"], support["checksum"]),
+                                 (SUPPORT_VERSION, REGISTRY, SUPPORT_SHA256))
+                if SUPPORT_VERSION == "0.3.3":
+                    self.assertEqual(rustix["version"], "1.1.6")
+
+        policy = tomllib.loads((ROOT / "deny.toml").read_text(encoding="utf-8"))
+        ignored = policy["advisories"].get("ignore", [])
+        self.assertNotIn("RUSTSEC-2026-0486", [i if isinstance(i, str) else i["id"] for i in ignored])
+
     def test_release_names_and_independent_schemas(self):
         distribution = document("specification.md").split("## Published binary distribution and installation", 1)[1]
         distribution = distribution.split("## ", 1)[0]

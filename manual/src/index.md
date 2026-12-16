@@ -1,5 +1,9 @@
 # qlirgo User Manual
 
+> **Release status.** The 0.3.3 pair is undergoing qualification. To install
+> the current version, use the [0.3.2 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
+> and [its matching Qleisli checker](installation.md#choose-a-version).
+
 A *qrate* is a local Qleisli package. Its `Qlirgo.toml` names the package
 and tells qlirgo where to find its source, tests and guides. In this
 workshop you will create a small library called `bit-lab`, check it, make
@@ -29,7 +33,7 @@ The other three executables also work on explicitly selected inputs.
 | `qlilint` | Inspect the lint catalog or check Qleisli source under a policy. |
 | `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
 
-This manual follows the 0.3.2 release. The
+This manual follows the 0.3.3 release. The
 [installation guide](installation.md#choose-a-version) describes the
 available bundle versions and checker pairing.
 

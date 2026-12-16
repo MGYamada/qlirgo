@@ -2,6 +2,12 @@
 
 ## Choose a version
 
+The 0.3.3 pair is undergoing qualification. Its four tools link
+`qleisli-tooling = "=0.3.3"` and require the matching 0.3.3 checker.
+Use the [0.3.2 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
+for the installation examples below until the 0.3.3 pair is approved.
+Keep 0.3.2 and 0.3.3 in separate prefixes.
+
 The product version selects the four qlirgo executables. The 0.3.2 bundle
 links qleisli-tooling **0.3.2** and uses the Qleisli **0.3.2** checker. A qrate's own version and language
 edition are declared in its manifest. From 0.3.1, use `qlilint` and
