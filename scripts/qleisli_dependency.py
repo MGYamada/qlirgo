@@ -15,9 +15,9 @@ from release_version import RegistryVersions, add_version_arguments
 
 EXPECTED = "0.3.1"
 SUPPORT_NAME = "qleisli-tooling"
-DEVELOPER_VERSIONS = RegistryVersions(qlirgo="0.3.2", support="0.3.2")
+DEVELOPER_VERSIONS = RegistryVersions(qlirgo="0.3.3", support="0.3.3")
 SUPPORT_VERSION = DEVELOPER_VERSIONS.support
-SUPPORT_SHA256 = "7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93"
+SUPPORT_SHA256 = "2e4e7b777dff57b04e3bb2193ba8b0275e7047e76ba5ae54e072a5eadd361edb"
 ENGINE_NAMES = {"qlilint-engine", "qlifmt-engine", "qlidoc-engine"}
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEAN_031 = "leanprover/lean4:v4.35.0"
@@ -33,7 +33,9 @@ def require(condition, message):
 def check_product_pin(manifest, versions=None):
     """Check the literal linked dependency in a bundle or standalone engine."""
     version = manifest["package"]["version"]
-    if versions is None and version != EXPECTED:
+    if versions is None and version == "0.3.2":
+        versions = RegistryVersions("0.3.2", "0.3.2")
+    elif versions is None and version != EXPECTED:
         require(version == DEVELOPER_VERSIONS.qlirgo, "Unreviewed companion release")
         versions = DEVELOPER_VERSIONS
     if versions is not None:

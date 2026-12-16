@@ -10,24 +10,24 @@ import sys
 import tarfile
 import tempfile
 
-# Qleisli v0.3.2, c194dfdaf. Compare the outer public asset AND the extracted
+# Qleisli v0.3.3, 27f99702d. Compare the outer public asset AND the extracted
 # executable against the reviewed release inventory. This development fixture
 # neither provisions an end-user pair nor authorizes offline acquisition.
 HOSTS = {
     ("Linux", "x86_64"): (
         "x86_64-unknown-linux-gnu",
-        "7c061e384797cfaefef5f0e38895c58fdcbc815a899b8a8d21737454c5f03c01",
-        "dd3bd69dc1cd3f747adb4ec008a10a5860851af745029f75290c1788e5ac78bd",
+        "5854ed574e1b48ee8f2941d1327c19d498874a0da83026396de4d8b0bd4c81d2",
+        "940b127e157fd28e790f997720b447b055b399852911bb9d927c086bd05db152",
     ),
     ("Darwin", "arm64"): (
         "aarch64-apple-darwin",
-        "f659259ebe2a8a8d6cb57aa3bde17732061f7f860cb61be2be78247d7a224f31",
-        "cf106f7241352a64c9631a365ff42b1f5be74c6c69cd492c23cef77313949381",
+        "4b42865842aac89dc5453c76ad2522a264943ada8d6868c4aad96fcdb251c9cb",
+        "53b4d67de0ff17a7ecdab9987e6d719aa5ca135df20c4319255171931829bfea",
     ),
     ("Darwin", "x86_64"): (
         "x86_64-apple-darwin",
-        "9e68350bb8e4385b58527d4c01f1db0dc714ec249875fdd6c0a7162a874d65c4",
-        "36206ba97ca64bf5c105269f5396c261c2a5a717f586a0290ad36193c4c57571",
+        "3d3443d11064ea53b3ff94c347d998b556e0db8102ec97463f265714d5605f83",
+        "f78f1efe6069317991bf55b4ead5a0f8f870ec0d4209c014eef808d2edadeba1",
     ),
 }
 
@@ -49,7 +49,7 @@ def extract(asset, target, destination, scratch):
             raise ValueError("Missing regular checker in installer")
         shutil.copyfile(kernel, destination)
     else:
-        label = f"qleisli-0.3.2-{target}/bin/qleisli-kernel"
+        label = f"qleisli-0.3.3-{target}/bin/qleisli-kernel"
         with tarfile.open(asset, "r:gz") as archive:
             member, = (item for item in archive if item.name == label)
             if not member.isfile():
@@ -61,7 +61,7 @@ def extract(asset, target, destination, scratch):
 def prepare(output, host, local=None):
     target, package_hash, kernel_hash = HOSTS[host]
     suffix = ".pkg" if host[0] == "Darwin" else ".tar.gz"
-    filename = f"qleisli-0.3.2-{target}{suffix}"
+    filename = f"qleisli-0.3.3-{target}{suffix}"
     output.mkdir()
     with tempfile.TemporaryDirectory(dir=output) as work:
         scratch = Path(work)
@@ -69,7 +69,7 @@ def prepare(output, host, local=None):
         if local is None:
             subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
                             "--proto", "=https", "--retry", "3", "--output", asset,
-                            f"https://github.com/MGYamada/Qleisli/releases/download/v0.3.2/{filename}"],
+                            f"https://github.com/MGYamada/Qleisli/releases/download/v0.3.3/{filename}"],
                            check=True)
         check(asset, package_hash)
         checker = scratch / "qleisli-kernel"

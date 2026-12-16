@@ -2,7 +2,7 @@
 
 This is the v0.3.3 design and shared corpus for [qlirgo #177](https://github.com/MGYamada/qlirgo/issues/177).
 It requires a future Qleisli linked API. Today the exact
-`qleisli-tooling = "=0.3.2"` frontend checks one project. Schema 2 continues to
+`qleisli-tooling = "=0.3.3"` frontend checks one project. Schema 2 continues to
 reject dependency tables. The integrated v0.3.4 work owns project dependency
 syntax, lockfiles and public commands. Do not ship a resolver-only command.
 

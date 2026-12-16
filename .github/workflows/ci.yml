@@ -105,7 +105,7 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path=Cargo.toml > "$RUNNER_TEMP/qlirgo-dependencies.json"
           qleisli_source_root="$(python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/qlirgo-dependencies.json" --manifest-path=Cargo.toml)"
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
-      - name: Verify the published Qleisli 0.3.2 checker
+      - name: Verify the published Qleisli 0.3.3 checker
         uses: ./.github/actions/release-kernel
       - name: Check formatting
         if: matrix.toolchain == '1.99.1'

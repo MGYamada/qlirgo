@@ -1428,23 +1428,28 @@ fn build_metadata_keeps_the_project_captured_before_native_checking() {
     // request to the real checker. Captured user inputs remain untouched.
     let wrapper = script(
         tool.path(),
-        r#"set -eu
-if [ ! -e "$QLIRGO_MUTATION_LOG" ]; then
-    find "$TMPDIR" -type f -name Qlirgo.toml -exec sh -c '
+        &format!(
+            r#"set -eu
+if [ ! -e {mutation} ]; then
+    /usr/bin/find {stages} -type f -name Qlirgo.toml -exec /bin/sh -c '
+        log=$1
+        shift
         for path do
             printf "%s\n" "schema-version=2" "[qrate]" "edition=\"2027\"" > "$path"
-            printf "%s\n" "$path" >> "$QLIRGO_MUTATION_LOG"
+            printf "%s\n" "$path" >> "$log"
         done
-    ' sh {} +
+    ' sh {mutation} {{}} +
 fi
-exec "$QLIRGO_REAL_KERNEL" "$@""#,
+exec {kernel} "$@""#,
+            mutation = quoted(&mutation),
+            stages = quoted(stages.path()),
+            kernel = quoted(&kernel),
+        ),
     );
     let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
         .current_dir(qrate.path())
         .env("TMPDIR", stages.path())
         .env("QLEISLI_KERNEL", &wrapper)
-        .env("QLIRGO_REAL_KERNEL", kernel)
-        .env("QLIRGO_MUTATION_LOG", &mutation)
         .args(["build", "--format=json"])
         .output()
         .unwrap();

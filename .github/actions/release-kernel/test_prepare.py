@@ -20,12 +20,12 @@ class ReleaseCheckerTests(unittest.TestCase):
         self.output = self.root / "result"
         self.host = ("Linux", "x86_64")
         self.target = prepare.HOSTS[self.host][0]
-        self.asset = self.root / f"qleisli-0.3.2-{self.target}.tar.gz"
+        self.asset = self.root / f"qleisli-0.3.3-{self.target}.tar.gz"
 
     def fixture(self, members=1, link=False):
         with tarfile.open(self.asset, "w:gz") as archive:
             for _ in range(members):
-                entry = tarfile.TarInfo(f"qleisli-0.3.2-{self.target}/bin/qleisli-kernel")
+                entry = tarfile.TarInfo(f"qleisli-0.3.3-{self.target}/bin/qleisli-kernel")
                 if link:
                     entry.type = tarfile.SYMTYPE
                     entry.linkname = "other"

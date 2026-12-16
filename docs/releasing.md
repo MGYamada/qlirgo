@@ -2,6 +2,38 @@
 
 ## Preparing the v0.3.3 official pair
 
+### Registry support crate for 0.3.3
+
+The bundle and the three engines use the [published support library](https://crates.io/crates/qleisli-tooling/0.3.3)
+under the alias `qleisli`. The archive is 1,109,140 bytes with SHA-256
+`2e4e7b777dff57b04e3bb2193ba8b0275e7047e76ba5ae54e072a5eadd361edb`.
+Compare the index checksum, the actual Cargo archive and its extracted files.
+Each workspace fixes rustix 1.1.6 and libc 0.2.191. Run the advisory,
+license and source audits against all four locks with the shared
+[policy](../deny.toml). Keep RUSTSEC-2026-0486 out of the ignore list.
+
+The [developer checker action](../.github/actions/release-kernel/prepare.py)
+pins the [public Qleisli assets](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.3)
+from [27f99702](https://github.com/MGYamada/Qleisli/commit/27f99702dfaba6e9940f1823e1e86dd0d363db47).
+It checks the package and extracted kernel separately on all three hosts
+and checks the macOS executable signature. This is a development fixture.
+Keep the source rehearsal at
+[`d1ab7413`](https://github.com/MGYamada/qlirgo/commit/d1ab741303eaa1f6543c6c62ae9fb942b30958e0)
+separate from this registry build. Its temporary link and development
+locks are confined to the rehearsal.
+
+For the documentation evidence, select the same upstream checkout for
+the runtime and proof, the signed Apple Silicon CLI and checker, and
+a Cargo 1.99.1 development build of the registry-linked qlirgo with
+`CARGO_PROFILE_DEV_DEBUG=0`. Review the expected executable digests
+independently. Run `scripts/verify_stdlib_evidence.py` with
+`--qleisli-version 0.3.3`, the paths and all three digests. Use
+`--check qrates/qlidoc/src/evidence/stdlib-record.json` to compare the
+observed output and the pinned Lean theorem. Rebuilds may have different
+executable identities. Preserve the exact selected build for replay.
+
+### Qualify the distribution routes
+
 Follow [the stage procedure](pair-trials.md) and
 [Qleisli #858](https://github.com/MGYamada/Qleisli/issues/858).
 Keep v0.3.2 records and all published assets intact. Repeat on the final
@@ -308,7 +340,7 @@ repository before staging the candidate.
 
 ### Registry support crate for 0.3.2
 
-All four workspaces pin [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2)
+The four v0.3.2 workspaces pin [qleisli-tooling 0.3.2](https://crates.io/crates/qleisli-tooling/0.3.2)
 as `qleisli`. The approved 1,089,621-byte archive has SHA-256
 `7a309f2b0107dd2e3ccb41538e50c8f618f4df06389b3963c59db88c0f87ca93`.
 CI verifies the locked archive and its extracted contents. For developer tests

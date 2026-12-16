@@ -50,7 +50,7 @@ Rust project are separate artifacts. No qlirgo result schema is extended.
 
 On Linux x86_64 and both Intel and ARM64 macOS, CI selects the native
 checker from the Qleisli release matching the `qleisli-tooling` pin
-`=0.3.2`. The `release-kernel` action checks the SHA-256 of both the
+`=0.3.3`. The `release-kernel` action checks the SHA-256 of both the
 downloaded archive or package and the extracted checker. It also verifies
 the code signature on macOS. The historical `beta-kernel` action handles
 Qleisli 0.3.0 and 0.3.1, including their Intel Mac source builds.

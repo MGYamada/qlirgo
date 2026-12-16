@@ -19,8 +19,8 @@ from registry_handoff import RECEIPT, check_handoff, main as handoff_main, retai
 from release_version import RegistryVersions
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
-QLIRGO_CRATE = "qlirgo-0.3.2.crate"
-SUPPORT_CRATE = "qleisli-tooling-0.3.2.crate"
+QLIRGO_CRATE = "qlirgo-0.3.3.crate"
+SUPPORT_CRATE = "qleisli-tooling-0.3.3.crate"
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class DependencyAssociationTests(unittest.TestCase):
             self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
         else:
             self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"],
-                             {"package": "qleisli-tooling", "version": "=0.3.2"})
+                             {"package": "qleisli-tooling", "version": "=0.3.3"})
             with self.assertRaisesRegex(RuntimeError, "Expected the matching normalized qlirgo release root"):
                 dependency_root(self.metadata, self.manifest)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
@@ -89,7 +89,9 @@ class DependencyAssociationTests(unittest.TestCase):
 
     def test_source_pair_rejects_compiler_substitution_and_overrides(self):
         support = {"package": "qleisli-tooling", "version": "=0.3.2"}
-        for version, expected, wrong in (("0.3.1", "=0.3.1", support), ("0.3.2", support, "=0.3.1")):
+        candidate = dict(support, version="=0.3.3")
+        for version, expected, wrong in (("0.3.1", "=0.3.1", support), ("0.3.2", support, "=0.3.1"),
+                                         ("0.3.3", candidate, support)):
             for name in ("qlirgo", "qlilint-engine"):
                 deps = {"qleisli": expected}
                 data = {"package": {"name": name, "version": version}, "dependencies": deps}
@@ -98,7 +100,9 @@ class DependencyAssociationTests(unittest.TestCase):
                 check_product_pin(data)
                 with self.assertRaises(RuntimeError):
                     check_product_pin(dict(data, patch={}))
-                for pin in (wrong, "=0.3.2", dict(support, path="../local"), dict(support, version="0.3.2")):
+                exact = expected if isinstance(expected, dict) else support
+                for pin in (wrong, exact["version"], dict(exact, path="../local"),
+                            dict(exact, version=exact["version"].removeprefix("="))):
                     deps["qleisli"] = pin
                     with self.subTest(name=name, version=version, pin=pin), self.assertRaises(RuntimeError):
                         check_product_pin(data)
@@ -309,7 +313,7 @@ class DependencyAssociationTests(unittest.TestCase):
 
 class SupportRegistryTests(unittest.TestCase):
     def setUp(self):
-        self.prepare_registry("0.3.2", "0.3.2")
+        self.prepare_registry("0.3.3", "0.3.3")
 
     def prepare_registry(self, product, support):
         self.versions = RegistryVersions(product, support)
@@ -555,7 +559,7 @@ class SupportRegistryTests(unittest.TestCase):
         self.check_registry_cli()
 
     def test_later_registry_releases_keep_the_product_and_support_versions_distinct(self):
-        for product, support in (("0.3.3", "0.3.2"), ("0.3.4-beta.2", "0.3.3")):
+        for product, support in (("0.3.2", "0.3.2"), ("0.3.3", "0.3.2"), ("0.3.4-beta.2", "0.3.3")):
             with self.subTest(product=product, support=support):
                 self.prepare_registry(product, support)
                 self.check_registry_cli()
@@ -712,7 +716,7 @@ class SupportRegistryTests(unittest.TestCase):
         prefix = self.manifest.parent / "installed"
         prefix.mkdir()
         (prefix / ".crates2.json").write_text(json.dumps({
-            "installs": {"qlirgo 0.3.2 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
+            "installs": {"qlirgo 0.3.3 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
         }))
         with self.assertRaisesRegex(RuntimeError, "exact crates.io qlirgo installation"):
             installed_tools(prefix, TARGETS[0], "fixture compiler", {})

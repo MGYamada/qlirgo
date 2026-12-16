@@ -7,13 +7,6 @@
 # unsound advisories keep the cargo-deny default and fail for direct
 # dependencies only. Ignore an advisory only with an ID and a stated reason.
 yanked = "deny"
-ignore = [
-    # Every qlirgo manifest pins rustix =1.1.3 to match the exact pin in
-    # qleisli-tooling 0.3.2. Moving to 1.1.6 (which needs libc 0.2.182 or later)
-    # has to change Qleisli, its pinned qlirgo companion and these manifests
-    # together. Remove this entry when that lands.
-    { id = "RUSTSEC-2026-0486", reason = "rustix =1.1.3 is pinned to match qleisli-tooling 0.3.2, and neither qlirgo nor Qleisli calls the affected xattr functions" },
-]
 
 [licenses]
 # Each license expression in the graph must be satisfiable from this list.

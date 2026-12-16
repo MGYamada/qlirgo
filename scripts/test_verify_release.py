@@ -189,13 +189,18 @@ class ReleaseMetadataTests(unittest.TestCase):
         legacy = dict(name="qleisli", req="=0.3.1", source=verify_package.REGISTRY)
         support = dict(name="qleisli-tooling", rename="qleisli", req="=0.3.2", source=verify_package.REGISTRY)
         verify_package.check_packaged_dependency([legacy], "0.3.1")
-        verify_package.check_packaged_dependency([support], "0.3.2")
-        for invalid in ([], [legacy], [support, legacy], [dict(support, rename=None)],
-                        [dict(support, source=None)], [dict(support, name="qleisli")],
-                        [dict(support, req="0.3.2")], [dict(support, kind="dev")],
-                        [dict(support, optional=True)], [dict(support, target="cfg(unix)")]):
-            with self.subTest(dependencies=invalid), self.assertRaisesRegex(RuntimeError, "registry Qleisli"):
-                verify_package.check_packaged_dependency(invalid, "0.3.2")
+        for version, other in (("0.3.2", "0.3.3"), ("0.3.3", "0.3.2")):
+            linked = dict(support, req="=" + version)
+            verify_package.check_packaged_dependency([linked], version)
+            for invalid in ([], [legacy], [linked, legacy], [dict(linked, rename=None)],
+                            [dict(linked, source=None)], [dict(linked, name="qleisli")],
+                            [dict(linked, req=version)], [dict(linked, req="=" + other)],
+                            [dict(linked, kind="dev")], [dict(linked, optional=True)],
+                            [dict(linked, target="cfg(unix)")]):
+                with self.subTest(version=version, dependencies=invalid), self.assertRaisesRegex(RuntimeError, "registry Qleisli"):
+                    verify_package.check_packaged_dependency(invalid, version)
+        with self.assertRaisesRegex(RuntimeError, "Unreviewed"):
+            verify_package.check_packaged_dependency([dict(support, req="=0.3.4")], "0.3.4")
 
     def test_explicit_symlink_kernel_is_normalized_in_actual_execution_environment(self):
         real = self.root / "kernel"
