@@ -190,6 +190,42 @@ The in-process qualification APIs reject a nonempty override. Call them in
 a process started without it. A missing optional explanation cannot turn a
 checker rejection into acceptance.
 
+## Paired prebuilt installation
+
+The four ordinary release binaries support a separate installer-managed
+layout from 0.3.3. Use a fresh protected prefix for each acquisition. Place
+the six verified members of the exact public target archive under
+`<prefix>/lib/qlirgo/paired/`, preserving `LICENSE`, `NOTICE` and `bin/`.
+On Linux the companion target is x86_64 musl and the upstream package is
+x86_64 GNU. Keep the two Apple architectures separate. Authenticate and
+verify the archive and the installed files before running any of the tools.
+
+The physical suffix `lib/qlirgo/paired/bin` selects the prebuilt route
+without consulting the current directory, project, PATH, environment,
+Cargo markers or record contents. This selection survives deletion of
+the entire record directory. An explicit build-time binding still takes
+precedence. The standalone `install.sh` layout under `releases/` retains
+the developer workflow. A standalone installation does not activate a pair.
+
+After the [trial and replay](pair-trials.md), the independent installer
+authenticates the installed-stage policy, both pins, acquisition time,
+host, route, clock and three archives. Supply those archives, ordinary
+schema-1 records and physical paths to
+`qlirgo::qualification::provision_prebuilt_pair` on the native companion
+target. Keep the protected hierarchy under exclusive installer control.
+The function verifies the records, archives and installed inventory and
+publishes the four files together at
+`<prefix>/lib/qlirgo/paired/share/qlirgo/prebuilt`. It refuses replacement.
+The record for a different physical bin directory cannot activate this
+installation. Moving it requires a newly authenticated installation.
+
+Run `qlirgo doctor`, `qlirgo new first`, then `qlirgo check` in `first`
+from the paired bin directory on PATH. Require the `prebuilt` qualification
+and the selected native checker for both verifying commands. Missing,
+untrusted, stale, revoked or mixed records leave checking unavailable.
+The installer must supply the external authorization. A trial, a directory
+name, or a passing developer check alone grants none.
+
 ## Installed CLI rehearsal
 
 On Unix an explicit build-time binding takes precedence over automatic
@@ -206,8 +242,8 @@ With a bound build, users run `qlirgo doctor`, `qlirgo new first`, then
 network service is needed by these commands. Changing the binding in the
 runtime environment has no effect. Missing or invalid records stop native
 verification even when `QLEISLI_KERNEL` or a checker on PATH is available.
-Without a build-time binding, the CLI checks for the Cargo layout above
-before using source behavior. An empty or malformed binding fails closed.
+Without a build-time binding, the CLI checks for the paired prebuilt layout
+and then the Cargo layout above before using source behavior. An empty or malformed binding fails closed.
 
 The acquisition verifier must authenticate the expected pins independently,
 call `verify_acquired_assets` with the three archives, check the installation,
@@ -237,7 +273,7 @@ stored verification time or unknown clock. This assumes a trustworthy system
 clock and provides no independent rollback protection. Production issuers,
 trusted time, maximum lifetime and provisioning policy are still open.
 
-Both installed modes support native decisions for `doctor` and `check` only.
+All installed modes support native decisions for `doctor` and `check` only.
 They reject `build`, `lint` and `doc --test` until those operations can use
 the same verified pair. Scaffolding and syntax-only operations retain their
 existing behavior. The standalone tools have separate command interfaces.

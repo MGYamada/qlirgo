@@ -59,7 +59,7 @@
   "tools": {
     "checker": "sha256:53b4d67de0ff17a7ecdab9987e6d719aa5ca135df20c4319255171931829bfea",
     "qleisli": "sha256:6a7208ee83de0566f04073bc9441d185954b63265f92aa89c4b7634d4d1a188c",
-    "qlirgo": "sha256:587e21b3a21f4bea75de7b13896606496be060924b8be101e9018de9dae64c3e"
+    "qlirgo": "sha256:fe82d62cafce23700c670715962ea8d20607a95a7b35e23cb5aa1f67ee2bacaa"
   },
   "version": 1
 }

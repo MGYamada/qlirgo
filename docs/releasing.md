@@ -57,6 +57,25 @@ v0.3.3 bytes with a separately reviewed matching checker profile.
   checker, source and native requests. Require independent approval for
   each publication and for promotion after successful replay.
 
+### Verify public 0.3.3 before promotion
+
+Publish only after separate authorization. Leave Latest on v0.3.2 during
+qualification. After publication run **Verify published release** for
+`0.3.3`, previous version `0.3.2`, with `before_promotion` selected.
+Provide the verified commit, the two approved registry archive digests
+and the digest of the exact candidate's `SHA256SUMS`. This read-only mode
+requires the previous default, compares its installer and exercises both
+the unversioned 0.3.2 installation and explicit 0.3.3 installation. It
+also verifies the public registry build and upgrade on all three hosts.
+
+Qualify the actual registry handoff and the
+[paired prebuilt installation](offline-pair-qualification.md#paired-prebuilt-installation)
+independently, including trial replay and ordinary activated commands.
+The developer installation checks alone do not qualify these routes.
+After separate approval and promotion, repeat the workflow with
+`before_promotion` off. Standard verification requires the new formal
+release to be Latest and checks its default installer.
+
 ## qlirgo 0.3.2 pair qualification
 
 Follow the [offline pair qualification draft](offline-pair-qualification.md)

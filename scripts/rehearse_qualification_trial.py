@@ -114,10 +114,17 @@ def exercise(root, binaries, target, route, registry_bin):
     for stage in ("candidate", "public", "pair"):
         if stage == "pair" and route == "candidate":
             break
-        if stage == "pair" and route == "crates_io":
-            image = registry_bin / "qlirgo"
+        if stage == "pair":
+            if route == "prebuilt":
+                paired = root / "lib/qlirgo/paired/bin"
+                paired.mkdir(parents=True)
+                for name in ("qlirgo", "qlifmt", "qlilint", "qlidoc"):
+                    shutil.copy(binaries / name, paired / name)
+            else:
+                paired = registry_bin
+            image = paired / "qlirgo"
             for name in ("qlirgo", "qlifmt", "qlilint", "qlidoc"):
-                tools[name] = identity(registry_bin / name)
+                tools[name] = identity(paired / name)
             invoke("doctor", exit_code=1)
             invoke("check", "--manifest-path", manifest, exit_code=1)
         platform = {
@@ -198,11 +205,12 @@ def exercise(root, binaries, target, route, registry_bin):
         replay = collect("replay", issued_sha256=issue_pin)
         prior = review(kind="replay", replay=replay, issued_sha256=issue_pin)
         require(prior == (state / "replay-receipt.json").read_bytes(), "different replay bytes")
-        if stage == "pair" and route == "crates_io":
+        if stage == "pair":
             # Even a complete trial must leave the installation unprovisioned.
             invoke("doctor", exit_code=1)
             invoke("check", "--manifest-path", manifest, exit_code=1)
-            require(not (registry_bin.parent / "share/qlirgo/crates-io").exists(), "provisioned")
+            leaf = "prebuilt" if route == "prebuilt" else "crates-io"
+            require(not (paired.parent / "share/qlirgo" / leaf).exists(), "provisioned")
         lineage[stage + "_id"] = issue_pin
         print(version, target, stage, platform["route"], "three passes reviewed, synthetic only",
               tools["qlirgo"]["sha256"], flush=True)

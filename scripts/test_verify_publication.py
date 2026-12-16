@@ -11,6 +11,7 @@ import unittest
 from distribution import TARGETS, bundle_name
 from verify_publication import (
     HISTORICAL_COMMITS, REVIEWED_032, bind_tag, linked_support_version, tagged_release, verify_downloads,
+    verify_latest,
 )
 
 
@@ -92,6 +93,19 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(bind_tag(version, "", recorded, {})["registry"], "false")
             with self.assertRaisesRegex(ValueError, "recorded release commit"):
                 bind_tag(version, "", commit, {})
+
+    def test_before_promotion_requires_the_retained_default(self):
+        verify_latest("0.3.3", "0.3.2", "v0.3.2", True)
+        for fields in (("0.3.3", "0.3.2", "v0.3.3"), ("0.3.3", "0.3.2", "v0.3.1"),
+                       ("0.3.3", "", "v0.3.2"), ("0.3.3-beta", "0.3.2", "v0.3.2"),
+                       ("0.3.4", "0.3.3", "v0.3.3")):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                verify_latest(*fields, before_promotion=True)
+        verify_latest("0.3.3", "0.3.2", "v0.3.3")
+        verify_latest("0.3.3-beta", "", "v0.3.2")
+        for version, latest in (("0.3.3", "v0.3.2"), ("0.3.3-beta", "v0.3.3-beta")):
+            with self.assertRaises(ValueError):
+                verify_latest(version, "", latest)
 
     def test_all_five_downloads_match_metadata_and_reviewed_inventory(self):
         version = "0.3.2"

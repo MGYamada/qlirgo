@@ -15,8 +15,11 @@ or a retired linter name leaves the current installation in place.
 
 On Unix, [ordinary Cargo installations](offline-pair-qualification.md#ordinary-cargo-installation)
 select the acquired registry pair from the physical installation prefix.
-An [explicit installer binding](offline-pair-qualification.md#installed-cli-rehearsal)
-takes precedence. Both routes run `doctor` and `check` without manual checker
+An installer placing the reviewed four-tool bundle in the protected
+[prebuilt layout](offline-pair-qualification.md#paired-prebuilt-installation)
+selects only that route, even before the records exist. An
+[explicit installer binding](offline-pair-qualification.md#installed-cli-rehearsal)
+takes precedence. These routes run `doctor` and `check` without manual checker
 selection. Success adds
 `result.qualification` to schema 2. Invalid acquisition state exits 1 with
 `pair_qualification`, without developer fallback. On those routes, other native

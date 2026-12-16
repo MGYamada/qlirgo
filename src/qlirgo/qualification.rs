@@ -26,7 +26,7 @@ pub(super) mod installed;
 pub(super) mod operator;
 pub mod trial;
 pub use compatibility::RinfProfile;
-pub use installed::provision_registry_pair;
+pub use installed::{provision_prebuilt_pair, provision_registry_pair};
 
 const RECORD_LIMIT: usize = 1 << 20;
 const FILE_LIMIT: u64 = 256 << 20;

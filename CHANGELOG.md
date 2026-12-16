@@ -11,7 +11,11 @@
 - Replay the standard library examples and pinned Lean proof for the
   0.3.3 release. Check the installer's aligned bundle version and preserve
   the installed version on a mismatch.
-
+- Select the protected prebuilt layout for independently acquired pairs.
+  Reject missing or mismatched records without switching to a developer
+  checker. Exercise the actual release binaries on all three native hosts.
+- Verify the published pair with the previous default still selected,
+  then check the new default separately after promotion.
 - Add a Unix `qualification-trial` command for independent verifiers to
   collect test receipts from the actual release executable. Keep ordinary
   installed commands and issuance separate (#81, #176).
