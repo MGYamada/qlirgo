@@ -9,13 +9,52 @@ import os
 from pathlib import Path
 import tarfile
 import tempfile
+import tomllib
 
 from qleisli_dependency import REGISTRY, SUPPORT_NAME, require, unique_object
-from release_version import RegistryVersions, add_version_arguments
+from release_version import RegistryVersions, add_version_arguments, release_order
 from verify_release import DEFAULT_VERSIONS, TOOLS
 
 TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin")
 RECEIPT = "registry-build.json"
+
+
+TRACKING = (".crates.toml", ".crates2.json")
+
+
+def tracking_required(versions):
+    return release_order(versions.qlirgo) >= release_order("0.3.3")
+
+
+def check_tracking(files, versions, target, rustc):
+    """Keep Cargo's original layout markers. They never supply paths or trust."""
+    require(type(files) is dict and set(files) == set(TRACKING)
+            and all(type(raw) is str and 0 < len(raw.encode()) <= 65536 for raw in files.values()),
+            "Expected two bounded Cargo tracking files")
+    key = f"qlirgo {versions.qlirgo} ({REGISTRY})"
+    legacy = tomllib.loads(files[".crates.toml"])
+    current = json.loads(files[".crates2.json"], object_pairs_hook=unique_object)
+    require(set(legacy) == {"v1"} and set(legacy["v1"]) == {key}
+            and set(current) == {"installs"} and set(current["installs"]) == {key},
+            "Different Cargo tracking source or installation")
+    record = current["installs"][key]
+    require(type(record) is dict and sorted(legacy["v1"][key]) == sorted(TOOLS)
+            and sorted(record["bins"]) == sorted(TOOLS) and record["all_features"] is False
+            and record["no_default_features"] is False and record == dict(
+                version_req="=" + versions.qlirgo, bins=record["bins"], features=[],
+                all_features=False, no_default_features=False, target=target, rustc=rustc, profile="release"),
+            "Different Cargo tracking binaries, compiler or install options")
+
+
+def capture_tracking(prefix, versions, target, rustc):
+    files = {}
+    for name in TRACKING:
+        path = prefix / name
+        require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 65536,
+                "Missing or invalid Cargo tracking file")
+        files[name] = path.read_bytes().decode()
+    check_tracking(files, versions, target, rustc)
+    return files
 
 
 def payload_identities(receipt, target, versions):
@@ -29,6 +68,8 @@ def payload_identities(receipt, target, versions):
             and receipt["qlirgo_version"] == versions.qlirgo and support["package_version"] == versions.support
             and support["package"] == SUPPORT_NAME and set(receipt["installed"]) == set(TOOLS),
             "Registry handoff has the wrong build, packages, tools or target")
+    if tracking_required(versions):
+        check_tracking(receipt.get("cargo_tracking"), versions, target, receipt["rustc"])
     qlirgo = receipt["qlirgo_archive"]
     identities = {
         f"qlirgo-{versions.qlirgo}.crate": (qlirgo["sha256"], qlirgo["size"]),
@@ -72,6 +113,9 @@ def check_handoff(path, expected_sha256, target, versions=DEFAULT_VERSIONS):
 
 def retain_handoff(output, receipt, cache, bin_dir, versions=DEFAULT_VERSIONS):
     """Stage and recheck the complete handoff before linking it into an unused destination."""
+    if tracking_required(versions):
+        require(capture_tracking(bin_dir.parent, versions, receipt["target"], receipt["rustc"])
+                == receipt.get("cargo_tracking"), "Cargo tracking changed before handoff")
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         staged = Path(temporary) / "registry.tar"
         with tarfile.open(staged, "w:", format=tarfile.USTAR_FORMAT) as archive:

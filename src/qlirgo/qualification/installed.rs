@@ -59,30 +59,64 @@ pub fn provision_registry_pair(
     assets: super::AcquiredAssets<'_>,
     installed: Installed<'_>,
 ) -> Result<(), Diagnostic> {
+    provision(Route::CratesIo, acquisition, records, assets, installed)
+}
+
+/// Activate the exact native prebuilt bundle under a protected
+/// `lib/qlirgo/paired/bin` after external authentication of the acquisition
+/// and approval of the system UTC clock. The installer controls writes to
+/// this fresh hierarchy. A developer installation is never converted.
+pub fn provision_prebuilt_pair(
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    assets: super::AcquiredAssets<'_>,
+    installed: Installed<'_>,
+) -> Result<(), Diagnostic> {
+    provision(Route::Prebuilt, acquisition, records, assets, installed)
+}
+
+const PREBUILT_BIN: &str = "lib/qlirgo/paired/bin";
+
+fn provision(
+    route: Route,
+    acquisition: &Acquisition<'_>,
+    records: PairRecords<'_>,
+    assets: super::AcquiredAssets<'_>,
+    installed: Installed<'_>,
+) -> Result<(), Diagnostic> {
     use crate::snapshot::{Files, InputDirectory};
     use rustix::fs::mkdirat;
 
     let bin = installed.companion_bin;
     let upstream = installed.upstream_prefix;
-    if acquisition.route != Route::CratesIo
+    let records_dir = match route {
+        Route::CratesIo if !bin.ends_with(PREBUILT_BIN) => "crates-io",
+        Route::Prebuilt if bin.ends_with(PREBUILT_BIN) => "prebuilt",
+        _ => {
+            return Err(failure(
+                "installation layout differs from the requested route",
+            ));
+        }
+    };
+    if acquisition.route != route
         || super::running_companion_target() != Some(acquisition.companion_target)
         || !bin.is_absolute()
         || !bin.ends_with("bin")
         || !upstream.is_absolute()
     {
         return Err(failure(
-            "expected a native crates.io pair and absolute installation paths",
+            "expected a matching native pair and absolute installation paths",
         ));
     }
     authority(bin)?;
     let prefix = bin
         .parent()
-        .ok_or_else(|| failure("missing Cargo prefix"))?;
+        .ok_or_else(|| failure("missing installation prefix"))?;
     let verified = super::verified_assets(acquisition, records, assets)?;
     super::verify_installed(&verified.snapshot, installed)?;
     let handoff = Handoff {
         schema: 1,
-        route: Route::CratesIo,
+        route,
         target: acquisition.target.into(),
         companion_target: acquisition.companion_target.into(),
         os_abi: acquisition.os_abi.into(),
@@ -116,9 +150,9 @@ pub fn provision_registry_pair(
     }
     authority(&parent)?;
     let held = InputDirectory::open(&parent)
-        .map_err(|err| failure(format!("cannot retain registry directory: {err}")))?;
-    crate::publication::publish_new_at(&held, Path::new("crates-io"), &files, &Default::default())
-        .map_err(|err| failure(format!("cannot install registry records: {err}")))
+        .map_err(|err| failure(format!("cannot retain qualification directory: {err}")))?;
+    crate::publication::publish_new_at(&held, Path::new(records_dir), &files, &Default::default())
+        .map_err(|err| failure(format!("cannot install qualification records: {err}")))
 }
 
 // Only the physical Cargo prefix may supply registry records. Tracking files
@@ -148,15 +182,26 @@ fn cargo_bin(image: &Path, version: &str) -> Result<Option<PathBuf>, Diagnostic>
     }
 }
 
-fn installed_bin() -> Result<Option<PathBuf>, Diagnostic> {
-    let image = std::env::current_exe()
-        .and_then(|p| p.canonicalize())
-        .map_err(|err| failure(format!("cannot locate the running qlirgo: {err}")))?;
-    cargo_bin(&image, crate::VERSION)
+// The installer selects the route by physical layout, independently of
+// the record files. Removing the entire handoff must still fail closed.
+fn automatic(image: &Path) -> Result<Option<Selection>, Diagnostic> {
+    let (bin, route, leaf) = if let Some(bin) = image.parent().filter(|p| p.ends_with(PREBUILT_BIN))
+    {
+        (bin.to_owned(), Route::Prebuilt, "prebuilt")
+    } else if let Some(bin) = cargo_bin(image, crate::VERSION)? {
+        (bin, Route::CratesIo, "crates-io")
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(Selection {
+        route,
+        directory: bin.with_file_name("share").join("qlirgo").join(leaf),
+        bin: Some(bin),
+    }))
 }
 
 pub(in crate::qlirgo) fn qualified_cli() -> Result<bool, Diagnostic> {
-    Ok(option_env!("QLIRGO_INSTALLED_PAIR").is_some() || installed_bin()?.is_some())
+    Ok(selection(option_env!("QLIRGO_INSTALLED_PAIR"))?.is_some())
 }
 
 struct Selection {
@@ -166,25 +211,22 @@ struct Selection {
 }
 
 fn selection(binding: Option<&str>) -> Result<Option<Selection>, Diagnostic> {
-    let (route, directory, bin) = if let Some(binding) = binding {
-        let (route, path) = match binding.split_once(':') {
-            Some(("candidate", path)) => (Route::Candidate, path),
-            Some(("crates_io", path)) => (Route::CratesIo, path),
-            Some(("prebuilt", path)) => (Route::Prebuilt, path),
-            _ => return Err(failure("invalid installed pair build configuration")),
-        };
-        (route, PathBuf::from(path), None)
-    } else {
-        let Some(bin) = installed_bin()? else {
-            return Ok(None);
-        };
-        let path = bin.with_file_name("share").join("qlirgo/crates-io");
-        (Route::CratesIo, path, Some(bin))
+    let Some(binding) = binding else {
+        let image = std::env::current_exe()
+            .and_then(|p| p.canonicalize())
+            .map_err(|err| failure(format!("cannot locate the running qlirgo: {err}")))?;
+        return automatic(&image);
+    };
+    let (route, path) = match binding.split_once(':') {
+        Some(("candidate", path)) => (Route::Candidate, path),
+        Some(("crates_io", path)) => (Route::CratesIo, path),
+        Some(("prebuilt", path)) => (Route::Prebuilt, path),
+        _ => return Err(failure("invalid installed pair build configuration")),
     };
     Ok(Some(Selection {
         route,
-        directory,
-        bin,
+        directory: PathBuf::from(path),
+        bin: None,
     }))
 }
 
@@ -203,8 +245,13 @@ pub(super) fn trial_route(route: Route, companion_bin: &Path) -> Result<(), Diag
     }
     if let Some(bin) = selected.bin {
         authority(&bin)?;
-        if companion_bin != bin
-            || ![".crates2.json", ".crates.toml"].iter().any(|name| {
+        if companion_bin != bin {
+            return Err(failure(
+                "trial requires the physical installation bin directory",
+            ));
+        }
+        if route == Route::CratesIo
+            && ![".crates2.json", ".crates.toml"].iter().any(|name| {
                 bin.with_file_name(name)
                     .symlink_metadata()
                     .is_ok_and(|state| state.is_file())
@@ -216,7 +263,7 @@ pub(super) fn trial_route(route: Route, companion_bin: &Path) -> Result<(), Diag
         // installation must not turn into a trial installation.
         match selected.directory.symlink_metadata() {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            _ => return Err(failure("expected an unprovisioned Cargo installation")),
+            _ => return Err(failure("expected an unprovisioned installation")),
         }
     }
     authority(&selected.directory)?;
@@ -283,7 +330,7 @@ fn run(
     request: &Request,
     route: Route,
     path: &Path,
-    cargo_bin: Option<&Path>,
+    physical_bin: Option<&Path>,
 ) -> Result<Report, Diagnostic> {
     let directory = authority(path)?;
     let handoff: Handoff = serde_json::from_slice(&read(&directory, "acquisition.json")?)
@@ -298,11 +345,13 @@ fn run(
             "acquisition.json requires absolute installation paths",
         ));
     }
-    if let Some(bin) = cargo_bin {
+    if let Some(bin) = physical_bin {
         if handoff.companion_bin != bin {
-            return Err(failure(
-                "acquisition.json names a different Cargo bin directory",
-            ));
+            return Err(failure(if route == Route::Prebuilt {
+                "acquisition.json names a different prebuilt bin directory"
+            } else {
+                "acquisition.json names a different Cargo bin directory"
+            }));
         }
         authority(bin)?;
     }
@@ -401,6 +450,35 @@ pub(super) fn read(directory: &File, name: &str) -> Result<Vec<u8>, Diagnostic> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_bundle_has_a_physical_route_before_and_after_provisioning() {
+        let state = tempfile::tempdir().unwrap();
+        let prefix = state.path().join("lib/qlirgo/paired");
+        let bin = prefix.join("bin");
+        let image = bin.join("qlirgo");
+        let records = prefix.join("share/qlirgo/prebuilt");
+        let check = || {
+            let selected = automatic(&image).unwrap().unwrap();
+            assert_eq!(selected.route, Route::Prebuilt);
+            assert_eq!(selected.bin.as_deref(), Some(bin.as_path()));
+            assert_eq!(selected.directory, records);
+        };
+        check();
+        std::fs::create_dir_all(&records).unwrap();
+        check();
+        // Registry files cannot redirect the protected prebuilt layout.
+        std::fs::write(prefix.join(".crates2.json"), b"").unwrap();
+        std::fs::create_dir(prefix.join("share/qlirgo/crates-io")).unwrap();
+        check();
+        for path in [
+            "bin/qlirgo",
+            "lib/qlirgo/releases/bundle/bin/qlirgo",
+            "lib/other/paired/bin/qlirgo",
+        ] {
+            assert!(automatic(&state.path().join(path)).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn registry_selection_does_not_require_readable_records_or_cargo_metadata() {

@@ -24,16 +24,36 @@ fn broken_bindings_never_select_the_developer_checker() {
 #[test]
 #[ignore = "builds a separate bound executable and needs a matching QLEISLI_KERNEL"]
 fn installed_cli_uses_only_the_acquired_pair() {
-    exercise_cli(true);
+    exercise_cli(Layout::Bound);
 }
 
 #[test]
 #[ignore = "installs the four Cargo binaries and needs a matching QLEISLI_KERNEL"]
 fn cargo_install_uses_registry_records_without_a_build_binding() {
-    exercise_cli(false);
+    exercise_cli(Layout::Cargo);
 }
 
-fn exercise_cli(bound: bool) {
+#[test]
+#[ignore = "requires the four release binaries on a supported prebuilt target and a native checker"]
+fn prebuilt_install_uses_only_its_own_records() {
+    exercise_cli(Layout::Prebuilt);
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Layout {
+    Bound,
+    Cargo,
+    Prebuilt,
+}
+
+fn exercise_cli(layout: Layout) {
+    let bound = layout == Layout::Bound;
+    let prebuilt = layout == Layout::Prebuilt;
+    let route = if prebuilt {
+        Route::Prebuilt
+    } else {
+        Route::CratesIo
+    };
     // Only the acquisition hierarchy and actual Cargo installation must be
     // under a protected prefix. The checker fixture stays in temporary storage.
     let state = tempfile::tempdir_in(std::env::var_os("HOME").unwrap()).unwrap();
@@ -45,30 +65,43 @@ fn exercise_cli(bound: bool) {
     cargo
         .env("CARGO_PROFILE_DEV_OPT_LEVEL", "1")
         .env("CARGO_PROFILE_DEV_DEBUG", "0");
-    let (directory, bin) = if bound {
-        cargo.arg("build").env(
-            "QLIRGO_INSTALLED_PAIR",
-            format!("crates_io:{}", prefix.display()),
-        );
-        (prefix.clone(), output.join("debug"))
+    let (directory, bin) = if prebuilt {
+        let bundle = prefix.join("lib/qlirgo/paired");
+        let bin = bundle.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let source =
+            PathBuf::from(std::env::var_os("QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN").unwrap());
+        for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
+            fs::copy(source.join(name), bin.join(name)).unwrap();
+        }
+        (bundle.join("share/qlirgo/prebuilt"), bin)
     } else {
-        cargo
-            .args(["install", "--path", ".", "--debug", "--root"])
-            .arg(&prefix)
-            .env_remove("QLIRGO_INSTALLED_PAIR");
-        (prefix.join("share/qlirgo/crates-io"), prefix.join("bin"))
+        let paths = if bound {
+            cargo.arg("build").env(
+                "QLIRGO_INSTALLED_PAIR",
+                format!("crates_io:{}", prefix.display()),
+            );
+            (prefix.clone(), output.join("debug"))
+        } else {
+            cargo
+                .args(["install", "--path", ".", "--debug", "--root"])
+                .arg(&prefix)
+                .env_remove("QLIRGO_INSTALLED_PAIR");
+            (prefix.join("share/qlirgo/crates-io"), prefix.join("bin"))
+        };
+        // Cargo 1.85 install still tries to refresh the index with --frozen.
+        let build = cargo
+            .args(["--locked", "--offline", "--bins", "--target-dir"])
+            .arg(&output)
+            .status()
+            .unwrap();
+        assert!(build.success());
+        if !bound {
+            assert!(prefix.join(".crates2.json").is_file());
+            fs::create_dir_all(paths.0.parent().unwrap()).unwrap();
+        }
+        paths
     };
-    // Cargo 1.85 install still tries to refresh the index with --frozen.
-    let build = cargo
-        .args(["--locked", "--offline", "--bins", "--target-dir"])
-        .arg(&output)
-        .status()
-        .unwrap();
-    assert!(build.success());
-    if !bound {
-        assert!(prefix.join(".crates2.json").is_file());
-        fs::create_dir_all(directory.parent().unwrap()).unwrap();
-    }
     fixture_layout(&root);
     let checker = root.join("bin/qleisli-kernel");
     if let Some(prefix) = std::env::var_os(PAIRED_PREFIX).map(PathBuf::from) {
@@ -78,7 +111,6 @@ fn exercise_cli(bound: bool) {
     } else {
         fs::copy(std::env::var_os("QLEISLI_KERNEL").unwrap(), &checker).unwrap();
     }
-    let route = Route::CratesIo;
     let (mut snapshot, mut revocations) = records(route);
     for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
         snapshot["executables"][name] = file_id(&bin.join(name));
@@ -192,7 +224,7 @@ fn exercise_cli(bound: bool) {
             result["diagnostics"][0]["suggestion"]
                 .as_str()
                 .unwrap()
-                .contains("crates.io")
+                .contains(if prebuilt { "prebuilt" } else { "crates.io" })
         );
     }
     if bound {
@@ -205,16 +237,16 @@ fn exercise_cli(bound: bool) {
         }
         fs::write(&receipt, encode(&handoff)).unwrap();
     } else {
-        activate_cargo(&fixture, &root, &bin, &directory, now);
+        activate(route, &fixture, &root, &bin, &directory, now);
     }
     let retained: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
     assert_eq!(retained, handoff);
-    rejected_trial("pair", Route::CratesIo, "unprovisioned");
+    rejected_trial("pair", route, "unprovisioned");
     for name in ["doctor", "check"] {
         for poison in [false, true] {
             let report = invoke(&[name], 0, poison);
             let qualified = &report["result"]["qualification"];
-            assert_eq!(qualified["route"], "crates_io");
+            assert_eq!(qualified["route"], json!(route));
             assert_eq!(qualified["checker_path"], json!(checker));
             assert_eq!(
                 qualified["checker_sha256"],
@@ -234,7 +266,7 @@ fn exercise_cli(bound: bool) {
     }
     if !bound {
         // A second installation with byte-identical companions is still
-        // not the physical Cargo prefix of this executable.
+        // not the physical installation of this executable.
         for name in ["qlirgo", "qlilint", "qlifmt", "qlidoc"] {
             fs::copy(bin.join(name), root.join(name)).unwrap();
         }
@@ -247,10 +279,23 @@ fn exercise_cli(bound: bool) {
                 rejected["diagnostics"][0]["message"]
                     .as_str()
                     .unwrap()
-                    .contains("different Cargo bin")
+                    .contains(if prebuilt {
+                        "different prebuilt bin"
+                    } else {
+                        "different Cargo bin"
+                    })
             );
         }
         fs::write(&receipt, encode(&handoff)).unwrap();
+        if prebuilt {
+            let share = bin.with_file_name("share");
+            let removed = prefix.join("removed-share");
+            fs::rename(&share, &removed).unwrap();
+            for command in ["doctor", "check"] {
+                invoke(&[command], 1, true);
+            }
+            fs::rename(&removed, &share).unwrap();
+        }
         let original = prefix.join("retained");
         fs::rename(&directory, &original).unwrap();
         invoke(&["check"], 1, true);
@@ -429,7 +474,14 @@ pub observe fn main()->Bit{apply_contract(implementation,reference,init0())}
     }
 }
 
-fn activate_cargo(fixture: &FixtureRecords, root: &Path, bin: &Path, directory: &Path, now: u64) {
+fn activate(
+    expected: Route,
+    fixture: &FixtureRecords,
+    root: &Path,
+    bin: &Path,
+    directory: &Path,
+    now: u64,
+) {
     let upstream = root.join("upstream.pkg");
     let companion = root.join("qlirgo.crate");
     let support = root.join("qleisli-tooling.crate");
@@ -443,7 +495,12 @@ fn activate_cargo(fixture: &FixtureRecords, root: &Path, bin: &Path, directory: 
             max_offline_seconds: 3600,
             ..fixture.acquisition(route)
         };
-        provision_registry_pair(
+        let install = if expected == Route::Prebuilt {
+            provision_prebuilt_pair
+        } else {
+            provision_registry_pair
+        };
+        install(
             &acquisition,
             fixture.records(),
             AcquiredAssets {
@@ -457,27 +514,22 @@ fn activate_cargo(fixture: &FixtureRecords, root: &Path, bin: &Path, directory: 
             },
         )
     };
-    assert!(
-        provision(Route::CratesIo)
-            .unwrap_err()
-            .message
-            .contains("SHA-256")
-    );
+    assert!(provision(expected).unwrap_err().message.contains("SHA-256"));
     fs::write(&support, b"support").unwrap();
-    assert!(provision(Route::Prebuilt).is_err());
+    let other = if expected == Route::Prebuilt {
+        Route::CratesIo
+    } else {
+        Route::Prebuilt
+    };
+    assert!(provision(other).is_err());
     let companion_tool = bin.join("qlilint");
     let moved = bin.join("retained");
     fs::rename(&companion_tool, &moved).unwrap();
-    assert!(
-        provision(Route::CratesIo)
-            .unwrap_err()
-            .message
-            .contains("qlilint")
-    );
+    assert!(provision(expected).unwrap_err().message.contains("qlilint"));
     fs::rename(moved, companion_tool).unwrap();
     assert!(!directory.exists());
-    provision(Route::CratesIo).unwrap();
-    assert!(provision(Route::CratesIo).is_err());
+    provision(expected).unwrap();
+    assert!(provision(expected).is_err());
     for path in [upstream, companion, support] {
         fs::remove_file(path).unwrap();
     }

@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from qleisli_dependency import (check_product_pin, complete_qleisli_vendor, dependency_root, main, package_files,
                                 same_packaged_source, support_registry_receipt, verify_lean_sources)
-from registry_handoff import RECEIPT, check_handoff, main as handoff_main, retain_handoff
+from registry_handoff import RECEIPT, check_handoff, check_tracking, main as handoff_main, retain_handoff
 from release_version import RegistryVersions
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
@@ -514,10 +514,13 @@ class SupportRegistryTests(unittest.TestCase):
                 self.assertEqual(args[11:], ["--root", work / "installed"])
                 prefix = work / "installed"
                 (prefix / "bin").mkdir(parents=True)
+                (prefix / ".crates.toml").write_text(
+                    f'[v1]\n"qlirgo {product} ({REGISTRY})" = {json.dumps(list(TOOLS))}\n')
                 (prefix / ".crates2.json").write_text(json.dumps({
                     "installs": {f"qlirgo {product} ({REGISTRY})": {
                         "target": target, "bins": list(TOOLS), "rustc": compiler,
                         "profile": "release", "version_req": f"={product}",
+                        "features": [], "all_features": False, "no_default_features": False,
                     }}
                 }))
                 for name in TOOLS:
@@ -631,6 +634,33 @@ class SupportRegistryTests(unittest.TestCase):
             check_handoff(output, identity["sha256"], TARGETS[1])
         with self.assertRaisesRegex(RuntimeError, "SHA-256 differs"):
             check_handoff(output, "a" * 64, receipt["target"])
+
+    def test_actual_tracking_bytes_are_checked_before_and_after_transfer(self):
+        work, receipt = self.verified_build()
+        target, rustc = receipt["target"], receipt["rustc"]
+        tracking = receipt["cargo_tracking"]
+        prefix = work / "installed"
+        self.assertEqual(set(tracking), {".crates.toml", ".crates2.json"})
+        for name, text in tracking.items():
+            self.assertEqual(text.encode(), (prefix / name).read_bytes())
+            for changed in (text.replace(REGISTRY, "path+file:///untrusted"),
+                            text.replace("qlifmt", "other"), " " * 65537):
+                with self.subTest(file=name), self.assertRaises(RuntimeError):
+                    check_tracking({**tracking, name: changed}, self.versions, target, rustc)
+        for selected, compiler in ((TARGETS[1], rustc), (target, "other")):
+            with self.assertRaises(RuntimeError):
+                check_tracking(tracking, self.versions, selected, compiler)
+        cache = work / "cargo" / self.archive.parent.relative_to(self.home)
+        path = prefix / ".crates.toml"
+        path.write_text(tracking[path.name] + "\n")
+        output = work.parent / "registry.tar"
+        with self.assertRaisesRegex(RuntimeError, "tracking changed"):
+            retain_handoff(output, receipt, cache, prefix / "bin")
+        path.unlink()
+        path.symlink_to(prefix / ".crates2.json")
+        with self.assertRaisesRegex(RuntimeError, "tracking file"):
+            retain_handoff(output, receipt, cache, prefix / "bin")
+        self.assertFalse(output.exists())
 
     def test_public_registry_handoff_refuses_substitution_and_existing_destinations(self):
         work, receipt = self.verified_build()

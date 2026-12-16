@@ -49,8 +49,10 @@ Use a closed JSON object for `trial.json`. All fields below are required.
 An installer-bound build keeps its compiled route and requires the
 protected handoff directory to be present without ordinary records.
 An automatically selected registry installation must retain its Cargo
-tracking file and physical bin directory. Without a binding or a tracked
-installation only candidate and prebuilt trials are available. Do not run
+tracking file and physical bin directory. The
+[paired prebuilt layout](offline-pair-qualification.md#paired-prebuilt-installation)
+requires an unprovisioned physical bin directory and the prebuilt route.
+Outside these layouts an unbound build accepts only candidate and prebuilt trials. Do not run
 trials after activation. Ordinary `doctor` and `check` cannot read a
 trial in place of a qualification.
 
