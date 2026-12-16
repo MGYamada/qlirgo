@@ -10,19 +10,22 @@ qlidoc for generating Markdown and searchable HTML documentation.
 
 ## Installation
 
-The 0.3.3 pair is undergoing qualification. For the current installation,
-use the [0.3.2 bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2)
-and its [matching instructions](https://github.com/MGYamada/qlirgo/blob/v0.3.2/README.md#installation).
-Use the versioned commands below once the matching 0.3.3 distribution
-and authenticated pairing records are available.
+For development, install the standalone bundle and select the matching
+Qleisli checker as shown below. A tracked Cargo installation or a managed
+prebuilt pair needs [authenticated records](docs/offline-pair-qualification.md)
+for the exact files before `doctor` or `check` will run. Neither the
+download nor a checker override supplies those records.
 
 The [0.3.3 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3)
 supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
-in a version-specific prefix.
+in a version-specific prefix. The example checks the SHA-256 of the
+0.3.3 installer with `shasum`. On Linux you can use `sha256sum -c -`
+in place of `shasum -a 256 -c -`.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.3/install.sh -o install.sh
-sh install.sh --version 0.3.3 --prefix "$HOME/.local/qlirgo-0.3.3"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.3/install.sh -o install.sh &&
+printf '%s  %s\n' 9df8ef0acdf8d65b41d2be2aac4d73cc2dcd429a11badae9f1a1dd5ae5129a49 install.sh | shasum -a 256 -c - &&
+sh install.sh --version 0.3.3 --prefix "$HOME/.local/qlirgo-0.3.3" &&
 export PATH="$HOME/.local/qlirgo-0.3.3/bin:$PATH"
 ```
 
