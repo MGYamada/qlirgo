@@ -45,9 +45,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Check advisories, yanked versions, licenses, and sources
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: ${{ matrix.manifest }}
-          arguments: --all-features --locked
-          command: check
-          command-arguments: advisories licenses sources
+        shell: bash
+        env:
+          MANIFEST: ${{ matrix.manifest }}
+        run: |
+          set -euo pipefail
+          tool="$(mktemp -d "$RUNNER_TEMP/cargo-deny.XXXXXXXX")"
+          release=0.22.2
+          package="cargo-deny-$release-x86_64-unknown-linux-musl"
+          digest=9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+          archive="$tool/$package.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 120 --output "$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$release/$package.tar.gz"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          tar -xOzf "$archive" "$package/cargo-deny" > "$tool/cargo-deny"
+          chmod +x "$tool/cargo-deny"
+          "$tool/cargo-deny" --manifest-path "$GITHUB_WORKSPACE/$MANIFEST" \
+            --config "$GITHUB_WORKSPACE/deny.toml" --all-features --locked \
+            check advisories licenses sources

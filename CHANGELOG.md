@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recheck historical releases independently of Latest, validate signed
+  release tags against the pinned SSH signer and verify the fixed elan
+  and cargo-deny downloads before extraction (#286, #298, #299).
+
 - Classify small unexpected outcomes in distribution examples with the same
   exact-zero check used for deterministic results (#301). Track Markdown
   list and quote boundaries while checking examples (#293).
