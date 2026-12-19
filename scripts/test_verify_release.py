@@ -16,26 +16,39 @@ from release_version import check_changelog
 
 
 class ReleaseMetadataTests(unittest.TestCase):
-    def test_phase_and_bit_example_enables_only_the_added_rules(self):
+    def test_example_policies_cover_distinct_sets_of_added_rules(self):
         root = Path(__file__).resolve().parents[1]
-        policy = json.loads((root / "docs/qlilint-phase-and-bit.json").read_text())
-        names = sorted(verifier.additional_lint_rules(root, verifier.PRODUCT_VERSION))
-        self.assertEqual(policy, {"version": 1, "settings": [
-            {"kind": "rule", "id": name, "level": "warn"} for name in names
-        ]})
+        names = set()
+        for policy, expected in (("phase-and-bit", 10), ("gate-context", 6)):
+            sample = json.loads((root / f"docs/qlilint-{policy}.json").read_text())
+            ids = sorted({entry["id"] for entry in sample["settings"]})
+            self.assertEqual(len(ids), expected)
+            self.assertTrue(names.isdisjoint(ids))
+            self.assertEqual(sample, {"version": 1, "settings": [
+                {"kind": "rule", "id": name, "level": "warn"} for name in ids
+            ]})
+            names.update(ids)
+        self.assertEqual(verifier.additional_lint_rules(root, verifier.PRODUCT_VERSION),
+                         dict.fromkeys(names, "allow"))
 
     def test_additional_lints_depend_on_the_tagged_catalog_and_product(self):
         rules = self.root / "qrates/qlilint/src/rules.rs"
         rules.parent.mkdir(parents=True)
-        rules.write_bytes(b"frozen")
-        digest = hashlib.sha256(rules.read_bytes()).hexdigest()
-        with patch.object(verifier, "PUBLISHED_032_RULES_SHA256", digest):
-            self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.2"), {})
-            expanded = verifier.additional_lint_rules(self.root, "0.3.3")
-            self.assertEqual(len(expanded), 10)
-            self.assertEqual(set(expanded.values()), {"allow"})
-            rules.write_bytes(b"development")
-            self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.2"), expanded)
+        rules.write_bytes(b"development")
+        expanded = verifier.additional_lint_rules(self.root, "0.3.3")
+        self.assertEqual(len(expanded), 16)
+        self.assertEqual(set(expanded.values()), {"allow"})
+        for version, constant, size in [("0.3.2", "PUBLISHED_032_RULES_SHA256", 0),
+                                        ("0.3.3", "PUBLISHED_033_RULES_SHA256", 10)]:
+            rules.write_bytes(b"frozen")
+            digest = hashlib.sha256(rules.read_bytes()).hexdigest()
+            with patch.object(verifier, constant, digest):
+                frozen = verifier.additional_lint_rules(self.root, version)
+                self.assertEqual(len(frozen), size)
+                self.assertNotIn("x_before_z_measurement", frozen)
+                self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.4"), expanded)
+                rules.write_bytes(b"development")
+                self.assertEqual(verifier.additional_lint_rules(self.root, version), expanded)
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="release-verifier-host-")

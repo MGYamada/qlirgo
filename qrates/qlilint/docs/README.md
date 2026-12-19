@@ -12,8 +12,11 @@ Use an explicit `--lint-config` to enable other rules, including
 `static_factor_common_nat` for checked natural arithmetic, and
 `split_join_round_trip` for a structural quantum ownership round trip.
 `bit_conditional_select` finds a Bit choice expressed with guarded
-conjunctions. `repeated_standard_involution` finds two nested calls to the
-same standard X or Z gate.
+conjunctions. `repeated_standard_involution` and `repeated_hadamard`
+report each maximal run of identical X, Z or H gates once, with its
+count and result. The [gate policy](../../../docs/qlilint-gate-context.json)
+enables six more checks for mixed phases, scalar factors, fresh plus
+states, flipped readout and gates just before discard.
 Use `inverse_standard_phases` for adjacent S/Sdg and T/Tdg calls,
 `hadamard_conjugation` for H-X-H and H-Z-H, and
 `phase_before_z_measurement` to review a diagonal gate at readout.

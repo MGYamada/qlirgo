@@ -26,16 +26,18 @@ DEFAULT_VERSIONS = RegistryVersions(PRODUCT_VERSION, QLEISLI_VERSION)
 QRATE_VERSION = qrate_version(PRODUCT_VERSION)
 DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
 
-# The published v0.3.2 tag and later pre-bump development builds share a version.
+# Tagged releases and later pre-bump development builds can share a version.
 # Identify the frozen catalog by its tagged source, never by a binary's output.
 PUBLISHED_032_RULES_SHA256 = "01dd516d6f824b6bde5eb119d714a1757bb5c42159f2d397ee139f7996298b14"
+PUBLISHED_033_RULES_SHA256 = "a962e03b60cf69b4e1c66722b5eb58c86fbee043a63b05d3ce8ec489c433d073"
 
 
 def additional_lint_rules(source_root, product_version):
     rules = source_root / "qrates/qlilint/src/rules.rs"
-    if product_version == "0.3.2" and hashlib.sha256(rules.read_bytes()).hexdigest() == PUBLISHED_032_RULES_SHA256:
+    digest = hashlib.sha256(rules.read_bytes()).hexdigest()
+    if product_version == "0.3.2" and digest == PUBLISHED_032_RULES_SHA256:
         return {}
-    return {
+    phase_and_bit = {
         "adjoint_of_standard_phase": "allow",
         "bit_equality_products": "allow",
         "bit_inequality_products": "allow",
@@ -46,6 +48,17 @@ def additional_lint_rules(source_root, product_version):
         "power_of_standard_phase": "allow",
         "repeated_hadamard": "allow",
         "repeated_standard_phase": "allow",
+    }
+    if product_version == "0.3.3" and digest == PUBLISHED_033_RULES_SHA256:
+        return phase_and_bit
+    return {
+        **phase_and_bit,
+        "gate_before_discard": "allow",
+        "mixed_standard_phases": "allow",
+        "phase_sandwich": "allow",
+        "x_before_z_measurement": "allow",
+        "x_conjugated_phase": "allow",
+        "x_on_fresh_plus": "allow",
     }
 
 

@@ -1372,6 +1372,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "eq_op",
             "finish_unit_round_trip",
             "fresh_bit_immediately_consumed",
+            "gate_before_discard",
             "hadamard_conjugation",
             "if_bit_mask",
             "if_bit_or",
@@ -1396,11 +1397,13 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "match_same_arms",
             "match_variant_identity",
             "merge_adjacent_imports",
+            "mixed_standard_phases",
             "needless_bool",
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
             "phase_before_z_measurement",
             "phase_on_fresh_zero",
+            "phase_sandwich",
             "power_of_standard_involution",
             "power_of_standard_phase",
             "redundant_locals",
@@ -1442,6 +1445,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "unused_static_fold_index",
             "unused_static_local",
             "unused_static_parameter",
+            "x_before_z_measurement",
+            "x_conjugated_phase",
+            "x_on_fresh_plus",
         ]
     );
     for rule in rules {
@@ -1499,7 +1505,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
             .args(["--format=json", "--explain", rule.id])
             .output()
             .unwrap();
-        assert!(json.status.success());
+        assert!(json.status.success(), "{}: {json:?}", rule.id);
         assert!(json.stderr.is_empty());
         assert_eq!(json.stdout.iter().filter(|&&byte| byte == b'\n').count(), 1);
         let explanation: Envelope = serde_json::from_slice(&json.stdout).unwrap();
@@ -2251,6 +2257,166 @@ observe fn flip() -> Bit { measure_z(x(init0())) }
                 .message
                 .contains(&format!("std::gate::{replacement}`"))
         );
+    }
+}
+
+#[test]
+fn maximal_involutions_report_outer_spans_and_keep_other_input_checks() {
+    let source = r#"
+unitary fn hhh(q: Q<Bit>) -> Q<Bit> { h(h(h(q))) }
+unitary fn hhhh(q: Q<Bit>) -> Q<Bit> { h(h(h(h(q)))) }
+unitary fn ttt(q: Q<Bit>) -> Q<Bit> { t(t(t(q))) }
+unitary fn separate(q: Q<Bit>) -> Q<Bit> { h(h(t(h(h(q))))) }
+unitary fn odd(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(x(q))) }
+unitary fn even(q: Q<Bit>) -> Q<Bit> { z(z(z(z(q)))) }
+observe fn nested() -> Bit { measure_z(h(h(t(init0())))) }
+"#;
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"repeated_hadamard","level":"deny"},
+        {"kind":"rule","id":"repeated_standard_involution","level":"deny"},
+        {"kind":"rule","id":"repeated_standard_phase","level":"deny"},
+        {"kind":"rule","id":"phase_on_fresh_zero","level":"deny"}
+    ]}"#;
+    let report = lint_with_policy(&[("runs.qli", source)], policy);
+    let items = &report.envelope.diagnostics;
+    assert_eq!(report.exit_code, 1, "{items:?}");
+    let expected = [
+        ("repeated_hadamard", "h(h(h(q)))", "one Hadamard"),
+        ("repeated_hadamard", "h(h(h(h(q))))", "identity"),
+        ("repeated_standard_phase", "t(t(t(q)))", "std::gate::s"),
+        ("repeated_hadamard", "h(h(t(h(h(q)))))", "identity"),
+        ("repeated_hadamard", "h(h(q))", "identity"),
+        (
+            "repeated_standard_involution",
+            "x(std::gate::x(x(q)))",
+            "one standard X",
+        ),
+        ("repeated_standard_involution", "z(z(z(z(q))))", "identity"),
+        ("repeated_hadamard", "h(h(t(init0())))", "identity"),
+        ("phase_on_fresh_zero", "t(init0())", "fresh zero"),
+    ];
+    assert_eq!(items.len(), expected.len(), "{items:?}");
+    for (item, (id, span, message)) in items.iter().zip(expected) {
+        assert_eq!(item.id, id);
+        assert_eq!(item.severity, "error");
+        assert!(item.message.contains(message), "{item:?}");
+        let loc = item.primary.as_ref().unwrap();
+        assert_eq!(&source[loc.start..loc.end], span);
+    }
+}
+
+#[test]
+fn gate_context_respects_resolved_names_and_measurement_boundaries() {
+    let checked = r#"
+#![no_implicit_prelude]
+use facade::{x, s, sdg, tdg};
+unitary fn merged(q: Q<Bit>) -> Q<Bit> { s(tdg(q)) }
+unitary fn sandwich(q: Q<Bit>) -> Q<Bit> { sdg(x(std::gate::sdg(q))) }
+unitary fn conjugated(q: Q<Bit>) -> Q<Bit> { x(s(std::gate::x(q))) }
+observe fn fixed() -> Bit { measure_z(h(x(h(std::state::init0())))) }
+observe fn flip(q: Q<Bit>) -> Bit { measure_z(x(q)) }
+observe fn dropped(q: Q<Bit>) -> Unit { discard(std::gate::z(q)) }
+observe fn drop_h(q: Q<Bit>) -> Unit { discard(h(q)) }
+unitary fn different(q: Q<Bit>) -> Q<Bit> { s(x(sdg(q))) }
+unitary fn unnamed(q: Q<Bit>) -> Q<Bit> { s(std::gate::t(q)) }
+unitary fn inverse(q: Q<Bit>) -> Q<Bit> { s(sdg(q)) }
+unitary fn same(q: Q<Bit>) -> Q<Bit> { s(s(q)) }
+observe fn arbitrary(q: Q<Bit>) -> Bit { measure_z(h(x(h(q)))) }
+observe fn separate(q: Q<Bit>) -> Bit { let r = x(q); measure_z(r) }
+observe fn indirect(q: Q<Bit>) -> Unit { discard(merged(q)) }
+"#;
+    let local = r#"
+unitary fn x(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn s(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn local_pair(q: Q<Bit>) -> Q<Bit> { s(std::gate::tdg(q)) }
+unitary fn local_gate(q: Q<Bit>) -> Q<Bit> { x(t(x(q))) }
+observe fn read() -> Bit { measure_z(x(h(init0()))) }
+observe fn drop_local(q: Q<Bit>) -> Unit { discard(s(q)) }
+"#;
+    let files = [
+        ("facade.qli", "pub use std::gate::{x, s, sdg, tdg};"),
+        ("gates.qli", checked),
+        ("local.qli", local),
+    ];
+    let ids = [
+        "mixed_standard_phases",
+        "phase_sandwich",
+        "x_conjugated_phase",
+        "x_on_fresh_plus",
+        "x_before_z_measurement",
+        "gate_before_discard",
+    ];
+    let clean = lint(&files, true);
+    assert_eq!(clean.exit_code, 0, "{:?}", clean.envelope.diagnostics);
+    let settings = ids.map(|id| serde_json::json!({"kind":"rule","id":id,"level":"deny"}));
+    let policy = serde_json::json!({"version":1,"settings":settings});
+    let report = lint_with_policy(&files, &policy.to_string());
+    let items = &report.envelope.diagnostics;
+    assert_eq!(report.exit_code, 1, "{items:?}");
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let found = items
+        .iter()
+        .map(|item| {
+            assert_eq!(item.severity, "error");
+            let loc = item.primary.as_ref().unwrap();
+            assert_eq!(loc.path, "gates.qli");
+            (item.id.as_str(), &checked[loc.start..loc.end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found,
+        [
+            (ids[0], "s(tdg(q))"),
+            (ids[1], "sdg(x(std::gate::sdg(q)))"),
+            (ids[2], "x(s(std::gate::x(q)))"),
+            (ids[3], "x(h(std::state::init0()))"),
+            (ids[4], "measure_z(x(q))"),
+            (ids[5], "discard(std::gate::z(q))"),
+            (ids[5], "discard(h(q))"),
+        ]
+    );
+    assert!(items[0].message.contains("std::gate::t"));
+    assert!(items[1].message.contains("scalar -i."));
+    assert!(items[2].message.contains("std::gate::sdg"));
+    assert!(items[2].message.contains("scalar i."));
+}
+
+#[test]
+fn mixed_phase_pairs_require_a_single_named_result_in_either_order() {
+    let gates = ["z", "s", "sdg", "t", "tdg"];
+    let mut source = String::new();
+    let mut expected = Vec::new();
+    for a in gates {
+        for b in gates {
+            let calls = format!("std::gate::{a}(std::gate::{b}(q))");
+            source.push_str(&format!(
+                "unitary fn pair_{a}_{b}(q: Q<Bit>) -> Q<Bit> {{ {calls} }}\n"
+            ));
+            let result = match (a, b) {
+                ("z", "s") | ("s", "z") => "sdg",
+                ("z", "sdg") | ("sdg", "z") => "s",
+                ("s", "tdg") | ("tdg", "s") => "t",
+                ("sdg", "t") | ("t", "sdg") => "tdg",
+                _ => continue,
+            };
+            expected.push((calls, result));
+        }
+    }
+    let policy =
+        r#"{"version":1,"settings":[{"kind":"rule","id":"mixed_standard_phases","level":"warn"}]}"#;
+    let report = lint_with_policy(&[("pairs.qli", &source)], policy);
+    let items = &report.envelope.diagnostics;
+    assert_eq!(report.exit_code, 0, "{items:?}");
+    assert_eq!(items.len(), expected.len());
+    for (item, (calls, gate)) in items.iter().zip(expected) {
+        assert_eq!(item.id, "mixed_standard_phases");
+        assert_eq!(item.severity, "warning");
+        let loc = item.primary.as_ref().unwrap();
+        assert_eq!(&source[loc.start..loc.end], calls);
+        assert!(item.message.ends_with(&format!("to `std::gate::{gate}`.")));
     }
 }
 
