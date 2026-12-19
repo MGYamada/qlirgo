@@ -46,6 +46,7 @@ class ProjectBoundaryTests(unittest.TestCase):
         output = self.root.parent / "verification"
         work = output / "work"
         work.mkdir(parents=True)
+        old_path = work / "build-access-1.log"
         binary = self.root / "compiler"
         captured = f'1 execve("{binary}", [], []) = 0\n'.encode()
         result = SimpleNamespace(check_returncode=lambda: None)
@@ -59,15 +60,22 @@ class ProjectBoundaryTests(unittest.TestCase):
             self.assertNotIn("pass_fds", kwargs)
             self.assertFalse((output / "build-access-1.log").exists())
             os.write(descriptor, captured)
+            # A file at the former log location is ordinary workspace data.
+            self.assertFalse(old_path.exists())
+            old_path.write_bytes(b"first workspace file")
+            old_path.unlink()
+            old_path.write_bytes(b"replacement workspace file")
             return result
 
         with patch("capture_build.platform.system", return_value="Linux"), \
                 patch("capture_build.Path.is_file", return_value=True):
             guard = BuildGuard(self.root, work, self.root, {"inventories": {}})
-        with patch("capture_build.subprocess.run", side_effect=trace_command):
+        with patch("capture_build.subprocess.run", side_effect=trace_command), \
+                patch("capture_build.audit_linux_access", wraps=audit_linux_access) as audit_trace:
             self.assertIs(guard.run([binary], check=True), result)
+        audit_trace.assert_called_once_with(captured.decode("utf-8"), guard.roots)
         self.assertEqual((output / "build-access-1.log").read_bytes(), captured)
-        self.assertFalse((work / "build-access-1.log").exists())
+        self.assertEqual(old_path.read_bytes(), b"replacement workspace file")
 
     @unittest.skipUnless(sys.platform == "linux" and Path("/usr/bin/strace").is_file(),
                          "requires Linux strace")
