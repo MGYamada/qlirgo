@@ -603,6 +603,96 @@ impl<'a> Visitor<'a> {
         Some((&callee.text, input))
     }
 
+    // Match only unary calls resolved in the current scope. Primitive H is
+    // not a bundled name and cannot participate in the static X/Z rules.
+    fn involution_call(&self, name: &str) -> Option<&'static str> {
+        if name == "h"
+            && self.bare_primitives.contains("h")
+            && !self.active_binders.contains_key("h")
+        {
+            Some("h")
+        } else {
+            self.standard_involution(name)
+        }
+    }
+
+    fn repeated_involution(
+        &self,
+        gate: &str,
+        mut rest: &Expr,
+        parent: Option<&str>,
+        span: Span,
+    ) -> Option<Finding> {
+        if parent.and_then(|name| self.involution_call(name)) == Some(gate) {
+            return None;
+        }
+        let mut count = 2;
+        while let Some((name, next)) = Self::unary_call(rest) {
+            if self.involution_call(name) != Some(gate) {
+                break;
+            }
+            count += 1;
+            rest = next;
+        }
+        let (rule, label) = match gate {
+            "h" => (&rules::REPEATED_HADAMARD, "Hadamard"),
+            "x" => (&rules::REPEATED_STANDARD_INVOLUTION, "standard X"),
+            _ => (&rules::REPEATED_STANDARD_INVOLUTION, "standard Z"),
+        };
+        let result = if count % 2 == 0 {
+            "the identity".to_owned()
+        } else {
+            format!("one {label} gate")
+        };
+        Some(Finding::new(
+            rule,
+            span,
+            format!("These {count} {label} applications give {result}."),
+        ))
+    }
+
+    fn phase_around_x(
+        &self,
+        outer: &str,
+        inner: &str,
+        argument: &Expr,
+        span: Span,
+    ) -> Option<Finding> {
+        let (third, _) = Self::unary_call(argument)?;
+        // For D = diag(1, w), X D X = w D† and D X D = w X.
+        let (rule, turns, gate) = if self.standard_function(outer, "std::gate", "x")
+            && self.standard_function(third, "std::gate", "x")
+        {
+            let turns = self.standard_phase(inner)?;
+            (
+                &rules::X_CONJUGATED_PHASE,
+                turns,
+                Self::phase_name(8 - turns)?,
+            )
+        } else {
+            let turns = self.standard_phase(outer)?;
+            if !self.standard_function(inner, "std::gate", "x")
+                || self.standard_phase(third) != Some(turns)
+            {
+                return None;
+            }
+            (&rules::PHASE_SANDWICH, turns, "x")
+        };
+        let scalar = match turns {
+            1 => "exp(iπ/4)",
+            2 => "i",
+            4 => "-1",
+            6 => "-i",
+            7 => "exp(-iπ/4)",
+            _ => return None,
+        };
+        Some(Finding::new(
+            rule,
+            span,
+            format!("This sequence equals `std::gate::{gate}` multiplied by the scalar {scalar}."),
+        ))
+    }
+
     pub(super) fn nested_gates(&self, expression: &Expr, parent: Option<&str>) -> Option<Finding> {
         let (outer, input) = Self::unary_call(expression)?;
         let span = expression.span;
@@ -614,32 +704,35 @@ impl<'a> Visitor<'a> {
             ));
         }
         let (inner, argument) = Self::unary_call(input)?;
-        if self.primitive_call(expression, "h").is_some() {
-            if self.primitive_call(input, "h").is_some() {
+        if let Some(gate) = self.involution_call(outer) {
+            if self.involution_call(inner) == Some(gate) {
+                return self.repeated_involution(gate, argument, parent, span);
+            }
+            if gate == "h" {
+                let conjugate = match self.standard_involution(inner)? {
+                    "x" => "z",
+                    _ => "x",
+                };
+                return matches!(self.primitive_call(argument, "h"), Some([_])).then(|| {
+                    Finding::new(
+                        &rules::HADAMARD_CONJUGATION,
+                        span,
+                        format!(
+                            "Conjugating `{inner}` by Hadamards gives `std::gate::{conjugate}`."
+                        ),
+                    )
+                });
+            }
+            if gate == "x" && self.involution_call(inner) == Some("h") && self.fresh_bit(argument) {
                 return Some(Finding::new(
-                    &rules::REPEATED_HADAMARD,
+                    &rules::X_ON_FRESH_PLUS,
                     span,
-                    rules::REPEATED_HADAMARD.description,
+                    rules::X_ON_FRESH_PLUS.description,
                 ));
             }
-            let gate = self.standard_involution(inner)?;
-            let conjugate = if gate == "x" { "z" } else { "x" };
-            return matches!(self.primitive_call(argument, "h"), Some([_])).then(|| {
-                Finding::new(
-                    &rules::HADAMARD_CONJUGATION,
-                    span,
-                    format!("Conjugating `{inner}` by Hadamards gives `std::gate::{conjugate}`."),
-                )
-            });
         }
-        if let Some(gate) = self.standard_involution(outer) {
-            return (self.standard_involution(inner) == Some(gate)).then(|| {
-                Finding::new(
-                    &rules::REPEATED_STANDARD_INVOLUTION,
-                    span,
-                    format!("These nested applications of standard `{gate}` give the identity."),
-                )
-            });
+        if let Some(finding) = self.phase_around_x(outer, inner, argument, span) {
+            return Some(finding);
         }
         let a = self.standard_phase(outer)?;
         let b = self.standard_phase(inner)?;
@@ -676,7 +769,12 @@ impl<'a> Visitor<'a> {
                 format!("These {count} applications of `{outer}` give {replacement}."),
             ))
         } else {
-            None
+            let gate = Self::phase_name(a + b)?;
+            Some(Finding::new(
+                &rules::MIXED_STANDARD_PHASES,
+                span,
+                format!("The phase gates `{inner}` and `{outer}` combine to `std::gate::{gate}`."),
+            ))
         }
     }
 
@@ -714,6 +812,25 @@ impl<'a> Visitor<'a> {
                 (
                     &rules::PHASE_BEFORE_Z_MEASUREMENT,
                     rules::PHASE_BEFORE_Z_MEASUREMENT.description,
+                )
+            }
+            "measure_z"
+                if Self::unary_call(arg)
+                    .is_some_and(|(name, _)| self.standard_function(name, "std::gate", "x")) =>
+            {
+                (
+                    &rules::X_BEFORE_Z_MEASUREMENT,
+                    rules::X_BEFORE_Z_MEASUREMENT.description,
+                )
+            }
+            "discard"
+                if Self::unary_call(arg).is_some_and(|(name, _)| {
+                    self.involution_call(name).is_some() || self.standard_phase(name).is_some()
+                }) =>
+            {
+                (
+                    &rules::GATE_BEFORE_DISCARD,
+                    rules::GATE_BEFORE_DISCARD.description,
                 )
             }
             "measure_z" if self.fresh_bit(arg) => (

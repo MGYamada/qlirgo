@@ -769,7 +769,7 @@ Both rules default to `allow` in catalog 12 and point to the whole expression.
 | Rule | Group | Finding |
 | --- | --- | --- |
 | `bit_conditional_select` | complexity | In a runtime or basis expression, two conjunctions under xor select between distinct bare local Bits using `s` and `not s` as guards. The guards and both values are distinct bindings. A conditional expresses the same result. When both values are the same Bit, `bit_complemented_conjunctions` applies. |
-| `repeated_standard_involution` | complexity | Two directly nested calls resolve to the same bundled X or Z. Their composition preserves the exact phase and the input owner. Any rewrite preserves evaluation of the innermost argument. User-defined functions and different gates are outside the rule. |
+| `repeated_standard_involution` | complexity | Report each maximal run of two or more directly nested applications of the same bundled X or Z once at the outermost call. An even count gives the identity and an odd count leaves one gate. Preserve the innermost input and its evaluation. User-defined functions and different gates are outside the rule. |
 
 #### Phase gates, readout and two-Bit comparisons
 
@@ -791,7 +791,7 @@ or rewrite source. Suggestions preserve evaluation of the original input.
 | `power_of_standard_phase` | complexity | A literal power of one of these four gates with count greater than one reduces to a single named phase gate or identity. Highlight the constructor. For example, T to the third power has no such name and is skipped. |
 | `inverse_standard_phases` | complexity | Directly nested S and Sdg, or T and Tdg, cancel in either order. |
 | `repeated_standard_phase` | complexity | Report each maximal run of two or more nested calls to the same S, Sdg, T or Tdg once. Combine eighth turns modulo eight and suggest the identity or a sequence of at most two gates. |
-| `repeated_hadamard` | complexity | Two consecutive primitive Hadamard calls preserve the input. |
+| `repeated_hadamard` | complexity | Report each maximal run of two or more nested primitive Hadamard calls once at the outermost call. State the count and result. Even counts give the identity and odd counts leave one Hadamard. |
 | `hadamard_conjugation` | complexity | Two primitive Hadamards directly enclose standard X or Z. The result is Z or X respectively. |
 | `phase_on_fresh_zero` | resource | Standard Z, S, Sdg, T or Tdg directly wraps standard `init0()`. All fix the fresh zero with coefficient one. |
 | `phase_before_z_measurement` | resource | Primitive `measure_z` directly consumes one of these five phase gates. Review whether a basis change is missing. The observation concerns Z probabilities only. |
@@ -804,6 +804,31 @@ order, and require each factor to be a bare local name or its single negation.
 The phase calculations use exact eighth turns. Existing X and Z involution
 rules retain priority for their original patterns. A group-level policy
 that enables `resource` or `complexity` also enables the new members.
+
+#### Single-wire gates in context
+
+The [gate policy](qlilint-gate-context.json) enables six advisory rules as
+warnings. Each defaults to `allow` in catalog 12. A group setting also covers
+new members. These checks use the same name resolution and direct call
+boundaries as the other gate rules and highlight the complete expression.
+The input must be evaluated once, preserving its ownership and effects.
+
+Let D be one of the bundled Z, S, Sdg, T and Tdg gates, with diagonal
+entries 1 and w. X denotes the bundled bit flip. The scalar w is part of
+the operation and can appear as a relative phase under coherent control.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `mixed_standard_phases` | complexity | Two distinct directly nested phase gates give one named phase gate. Add their eighth turns modulo eight. Inverse pairs, identical gates and totals with no single name are excluded. |
+| `phase_sandwich` | complexity | D(X(D(q))) equals X(q) multiplied by w. Both phase gates must be the same. |
+| `x_conjugated_phase` | complexity | X(D(X(q))) equals the inverse of D applied to q and multiplied by w. Report the inverse and the scalar. |
+| `x_on_fresh_plus` | resource | X fixes the positive eigenstate prepared by primitive H on a fresh standard zero. |
+| `x_before_z_measurement` | resource | A primitive Z measurement directly consumes X. The result is the complement of measuring its input in Z. |
+| `gate_before_discard` | resource | A primitive discard directly consumes primitive H, X or D. A local unitary on the discarded wire leaves the reduced state of retained wires unchanged. Preserve the discard itself. |
+
+Readout and discard observations apply only at the specified consuming call.
+A basis change or a user-defined operation in between falls outside the rule.
+For example, `measure_z(h(x(q)))` does not trigger `x_before_z_measurement`.
 
 ## Formatting and documentation
 

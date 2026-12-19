@@ -1051,9 +1051,9 @@ pub const REPEATED_STANDARD_INVOLUTION: Rule = Rule {
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
-    description: "Two nested calls apply the same bundled X or Z gate.",
+    description: "A run of nested calls repeats the same bundled X or Z gate.",
     rationale: "Two successive applications of the same bundled involution give the identity, including its exact phase.",
-    suggestion: "Use the innermost input once if the two applications are unnecessary. Preserve its evaluation and ownership.",
+    suggestion: "Evaluate the innermost input once and retain one application for an odd count. Preserve ownership.",
 };
 
 pub const ADJOINT_OF_STANDARD_PHASE: Rule = Rule {
@@ -1111,9 +1111,9 @@ pub const REPEATED_HADAMARD: Rule = Rule {
     group: Group::Complexity,
     promotion: Promotion::Advisory,
     default_severity: "allow",
-    description: "Two consecutive primitive Hadamard calls act on the same input.",
-    rationale: "The primitive Hadamard is its own exact inverse.",
-    suggestion: "Preserve the inner input once if the basis changes are unnecessary.",
+    description: "A run of at least two primitive Hadamard calls acts on one input.",
+    rationale: "An even number of Hadamards gives the identity. An odd number leaves one Hadamard.",
+    suggestion: "Evaluate the input once. Retain one Hadamard for an odd count.",
 };
 
 pub const HADAMARD_CONJUGATION: Rule = Rule {
@@ -1176,8 +1176,82 @@ pub const BIT_INEQUALITY_PRODUCTS: Rule = Rule {
     suggestion: "Use a xor b to express the test directly.",
 };
 
+pub const GATE_BEFORE_DISCARD: Rule = Rule {
+    id: "gate_before_discard",
+    example: "observe fn sample(q: Q<Bit>) -> Unit { discard(h(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Unit { discard(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A local single-qubit unitary acts immediately before discard.",
+    rationale: "Tracing out a wire removes any local unitary applied only to that wire, even when it is entangled. The input and the discard still matter.",
+    suggestion: "Check whether a measurement was intended. Otherwise preserve discard and evaluate its original gate input once.",
+};
+
+pub const MIXED_STANDARD_PHASES: Rule = Rule {
+    id: "mixed_standard_phases",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { std::gate::s(std::gate::tdg(q)) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { t(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two different bundled phase gates combine into one named phase gate.",
+    rationale: "Their eighth turns add modulo eight with coefficient one on zero. The reduction retains the exact scalar phase.",
+    suggestion: "Consider the indicated bundled phase gate and preserve evaluation of the input.",
+};
+
+pub const PHASE_SANDWICH: Rule = Rule {
+    id: "phase_sandwich",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { t(x(t(q))) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { global_phase_eighth(x(q)) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Identical bundled phase gates enclose a bundled X.",
+    rationale: "The two basis states acquire the same scalar because X exchanges zero and one. That scalar can change interference under control.",
+    suggestion: "Keep the indicated scalar with X. Replacing the entire expression by X alone changes the exact operation.",
+};
+
+pub const X_BEFORE_Z_MEASUREMENT: Rule = Rule {
+    id: "x_before_z_measurement",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(x(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { not measure_z(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled X immediately precedes a primitive Z measurement.",
+    rationale: "X exchanges the two readout labels. Complementing the measured Bit preserves the outcome and its correlations with other wires.",
+    suggestion: "If the flip only relabels readout, consider negating the measured Bit. Keep a single measurement of the original input.",
+};
+
+pub const X_CONJUGATED_PHASE: Rule = Rule {
+    id: "x_conjugated_phase",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { x(t(x(q))) }",
+    corrected_example: Some(
+        "unitary fn sample(q: Q<Bit>) -> Q<Bit> { global_phase_eighth(std::gate::tdg(q)) }",
+    ),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two bundled X gates enclose a bundled phase gate.",
+    rationale: "Conjugation exchanges the diagonal entries. Factoring out the new first entry leaves the inverse phase gate. A controlled use can observe the scalar.",
+    suggestion: "Keep the indicated scalar when using the inverse phase gate, including under coherent control.",
+};
+
+pub const X_ON_FRESH_PLUS: Rule = Rule {
+    id: "x_on_fresh_plus",
+    example: "isometry fn sample() -> Q<Bit> { x(h(init0())) }",
+    corrected_example: Some("isometry fn sample() -> Q<Bit> { h(init0()) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled X acts directly on a fresh plus state.",
+    rationale: "Hadamard on a fresh zero prepares the positive X eigenstate. X preserves that state with coefficient one.",
+    suggestion: "Keep the preparation and consider omitting X. Check whether a different basis or sign was intended.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 94] = [
+pub const RULES: [Rule; 100] = [
     ABSOLUTE_PATHS,
     ADJOINT_OF_STANDARD_INVOLUTION,
     ADJOINT_OF_STANDARD_PHASE,
@@ -1202,6 +1276,7 @@ pub const RULES: [Rule; 94] = [
     EQ_OP,
     FINISH_UNIT_ROUND_TRIP,
     FRESH_BIT_IMMEDIATELY_CONSUMED,
+    GATE_BEFORE_DISCARD,
     HADAMARD_CONJUGATION,
     IF_BIT_MASK,
     IF_BIT_OR,
@@ -1226,11 +1301,13 @@ pub const RULES: [Rule; 94] = [
     MATCH_SAME_ARMS,
     MATCH_VARIANT_IDENTITY,
     MERGE_ADJACENT_IMPORTS,
+    MIXED_STANDARD_PHASES,
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
     PHASE_BEFORE_Z_MEASUREMENT,
     PHASE_ON_FRESH_ZERO,
+    PHASE_SANDWICH,
     POWER_OF_STANDARD_INVOLUTION,
     POWER_OF_STANDARD_PHASE,
     REDUNDANT_LOCALS,
@@ -1272,6 +1349,9 @@ pub const RULES: [Rule; 94] = [
     UNUSED_STATIC_FOLD_INDEX,
     UNUSED_STATIC_LOCAL,
     UNUSED_STATIC_PARAMETER,
+    X_BEFORE_Z_MEASUREMENT,
+    X_CONJUGATED_PHASE,
+    X_ON_FRESH_PLUS,
 ];
 
 pub fn find(id: &str) -> Option<&'static Rule> {

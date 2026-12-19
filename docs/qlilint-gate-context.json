@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "gate_before_discard", "level": "warn"},
+    {"kind": "rule", "id": "mixed_standard_phases", "level": "warn"},
+    {"kind": "rule", "id": "phase_sandwich", "level": "warn"},
+    {"kind": "rule", "id": "x_before_z_measurement", "level": "warn"},
+    {"kind": "rule", "id": "x_conjugated_phase", "level": "warn"},
+    {"kind": "rule", "id": "x_on_fresh_plus", "level": "warn"}
+  ]
+}

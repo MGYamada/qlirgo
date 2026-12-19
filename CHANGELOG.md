@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add six opt-in qlilint rules for exact phase factors, fresh plus states,
+  readout and discard. The catalog now contains 100 rules. Existing
+  default warnings are unchanged.
+- Report each maximal run of nested primitive H or bundled X or Z once,
+  including the count and the even or odd result (#296).
+
 ## qlirgo 0.3.3 — 2026-12-16
 
 - Pin the bundle and all three independent engines to the published

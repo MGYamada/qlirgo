@@ -114,7 +114,7 @@ installed catalog in a script.
 ## Try the expanded catalog
 
 The 0.3.0 release added 22 opt-in rules to catalog 12. The current catalog
-contains 94 rules. Run `qlilint --list-rules
+contains 100 rules. Run `qlilint --list-rules
 --format=json` to inspect the installed catalog. Try this Bit expression in
 `src/masks.qli`.
 
@@ -143,7 +143,8 @@ and the result is `b xor c`. For other starting points, try
 for bindings, or `split_join_round_trip` for quantum ownership structure.
 Enable `bit_conditional_select` to find guarded Bit choices that can be
 written as `if` expressions. Enable `repeated_standard_involution` to find
-nested calls that apply the same standard X or Z gate twice to one owner.
+runs of the same standard X or Z gate on one owner. A run produces one
+finding with the number of calls and the resulting operation.
 The [full list](https://github.com/MGYamada/qlirgo/blob/main/docs/specification.md#catalog-12-additions)
 describes each rule's scope and which arithmetic checks or effects a
 rewrite needs to preserve.
@@ -177,3 +178,43 @@ to measure Z directly, review whether the T gate is needed. If you intended
 to observe interference, review the choice of basis. For example,
 `measure_z(h(t(q)))` changes basis before readout and falls outside this rule.
 The linter leaves that choice to you.
+
+## Review a sequence of gates
+
+In this example, the three Hadamards reduce to a single Hadamard. The two
+T gates around X contribute a scalar phase that matters if the operation
+is later controlled.
+
+<!-- qlirgo-example {"id":"manual-gate-context","edition":"2026","expect":"check","files":["sequence.qli"]} -->
+
+```qli
+unitary fn sequence(q: Q<Bit>) -> Q<Bit> {
+    t(x(t(h(h(h(q))))))
+}
+```
+
+Save these settings as `gates.json`.
+
+```json
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "repeated_hadamard", "level": "warn"},
+    {"kind": "rule", "id": "phase_sandwich", "level": "warn"}
+  ]
+}
+```
+
+```sh
+qlirgo lint --lint-config=gates.json
+qlilint --explain phase_sandwich
+```
+
+Expect one finding for the whole Hadamard run and one for the surrounding
+phase gates. The expression is equivalent to `global_phase_eighth(x(h(q)))`.
+Dropping the scalar changes the operation. Review the result in its circuit
+before editing the source.
+
+The [gate policy](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-gate-context.json)
+also checks mixed phase gates, conjugation by X, fresh plus states,
+readout flips and gates immediately before discard. All six are opt-in.
