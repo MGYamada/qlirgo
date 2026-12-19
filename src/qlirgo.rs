@@ -92,6 +92,7 @@ pub fn run_cli(args: &[OsString]) -> Report {
                 | request::Request::Lint { .. }
                 | request::Request::Format { .. }
                 | request::Request::Document { .. }
+                | request::Request::DocumentTest(_)
         ) {
             crate::tools::install_cli_handlers()?;
         }

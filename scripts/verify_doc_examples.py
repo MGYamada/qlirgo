@@ -63,16 +63,41 @@ def closes_fence(line, opening):
     return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip(" \t")
 
 
-def unquote(line, depth=None):
-    """Remove exactly the enclosing quote markers, keeping fenced source bytes."""
-    offset = count = 0
-    while depth is None or count < depth:
+LIST = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?:[ ]{1,4}(?! )|[ ]|$)")
+
+
+def continuation(line, containers):
+    """Match existing quote markers (None) and list indentation widths."""
+    offset = 0
+    for index, width in enumerate(containers):
+        if width is None:
+            marker = QUOTE.match(line, offset)
+            if marker is None:
+                return containers[:index], line[offset:]
+            offset = marker.end()
+        elif line.startswith(" " * width, offset):
+            offset += width
+        elif not line[offset:].strip():
+            offset += len(line[offset:]) - len(line[offset:].lstrip(" \t"))
+        else:
+            return containers[:index], line[offset:]
+    return containers, line[offset:]
+
+
+def opening_containers(line, parents):
+    result = list(parents)
+    offset = 0
+    while True:
         marker = QUOTE.match(line, offset)
-        if marker is None:
-            break
+        if marker:
+            result.append(None)
+        else:
+            marker = LIST.match(line, offset)
+            if marker is None:
+                break
+            result.append(marker.end() - offset)
         offset = marker.end()
-        count += 1
-    return count, line[offset:]
+    return tuple(result), line[offset:]
 
 
 def examples_from(document, content):
@@ -80,23 +105,24 @@ def examples_from(document, content):
     lines = [line.decode("utf-8") for line in content.splitlines(keepends=True)]
     cursor = 0
     fence = None
+    containers = ()
     while cursor < len(lines):
         start = cursor
         line = lines[cursor].rstrip("\r\n")
         cursor += 1
+        parents, line = continuation(line, containers)
         if fence is not None:
-            depth, opening = fence
-            enclosing, text = unquote(line, depth)
-            if enclosing == depth:
-                if closes_fence(text, opening):
+            if parents == containers:
+                if closes_fence(line, fence):
                     fence = None
                 continue
-            # Leaving a quote ends any ordinary fence it contained.
+            # A fence ends at its container boundary. Process this same
+            # line again as content of the surviving parents.
             fence = None
-        depth, line = unquote(line)
+        containers, line = opening_containers(line, parents)
         delimiter = FENCE.match(line)
         if delimiter and (delimiter[1].startswith("~") or "`" not in delimiter[2]):
-            fence = (depth, delimiter[1])
+            fence = delimiter[1]
             continue
         if not line.lstrip().startswith(MARKER):
             continue
@@ -106,8 +132,8 @@ def examples_from(document, content):
             continue
 
         def quoted(index):
-            enclosing, text = unquote(lines[index], depth)
-            require(enclosing == depth, f"Example {data['id']} leaves its block quote at {document}:{index + 1}")
+            enclosing, text = continuation(lines[index], containers)
+            require(enclosing == containers, f"Example {data['id']} leaves its block quote or list item at {document}:{index + 1}")
             return text
 
         files = []

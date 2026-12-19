@@ -222,7 +222,9 @@ impl Renderer<'_, '_> {
         self.choose_inline(index, rule)?;
 
         match rule.signature {
-            Signature::ClauseStart { end, width } if !self.fits(width, slot.space) => {
+            Signature::ClauseStart { end, width }
+                if !self.writer.occupied() || !self.fits(width, slot.space) =>
+            {
                 self.clause_until = end;
                 self.writer.line()?;
             }

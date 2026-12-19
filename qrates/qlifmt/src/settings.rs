@@ -148,7 +148,24 @@ impl Resolved {
         style: Option<FormatStyle>,
     ) -> Result<Self, Diagnostic> {
         if let Some(path) = path {
-            let bytes = read_regular(path).map_err(|failure| config_error(failure.message))?;
+            // As for --lint-config, resolve external parent aliases only.
+            // The anchored reader must still refuse a symlink at the leaf.
+            let name = path
+                .file_name()
+                .ok_or_else(|| config_error(format!("--config {path:?} must name a file")))?;
+            let parent = path
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let directory = std::fs::canonicalize(parent).map_err(|error| {
+                config_error(format!("Cannot resolve --config {path:?}: {error}"))
+            })?;
+            let bytes = read_regular(&directory.join(name)).map_err(|failure| {
+                config_error(format!(
+                    "Cannot read --config {path:?}: {}",
+                    failure.message
+                ))
+            })?;
             return Self::resolve(Some(bytes), overrides, style);
         }
         Self::discover(

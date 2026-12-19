@@ -58,14 +58,20 @@ jobs:
           persist-credentials: false
       - name: Confirm the pinned Lean declaration
         run: test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          auto-config: 'false'
-          build: 'false'
-          test: 'false'
-          lint: 'false'
-          use-github-cache: 'false'
-          use-mathlib-cache: 'false'
+      - name: Install the checksum-pinned elan archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d "$RUNNER_TEMP/elan.XXXXXXXX")"
+          archive="$dir/elan.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 120 --output "$archive" \
+            https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          printf '%s  %s\n' 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4 "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$dir" elan-init
+          "$dir/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
       - name: Build and check an import from the pinned Mathlib source
         shell: bash
         run: |

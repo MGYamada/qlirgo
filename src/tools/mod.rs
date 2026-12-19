@@ -16,7 +16,7 @@ mod response;
 mod selection;
 
 #[cfg(unix)]
-pub(crate) use process::{check_interruption, install_cli_handlers};
+pub(crate) use process::{ToolScope, check_interruption, install_cli_handlers};
 
 pub(crate) use document::prepare as prepare_document;
 pub(crate) use executable::SelectedExecutable;

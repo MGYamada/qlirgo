@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::rc::Rc;
 
 use qleisli::frontend::ast::{Decl, FnBody, TypeDeclKind};
 use qleisli::frontend::documentation::DocComment;
@@ -15,9 +16,12 @@ use crate::support::source::parse_diagnostic;
 
 use super::super::output_error;
 
+// Keep one path key per module. Names stay local even under deep roots.
+type Symbols = HashMap<String, HashMap<String, Option<(usize, usize)>>>;
+
 pub(super) struct Document<'a> {
     pub modules: Vec<Module<'a>>,
-    declarations: HashMap<String, Option<(usize, usize)>>,
+    declarations: Symbols,
 }
 
 pub(super) struct Module<'a> {
@@ -34,7 +38,7 @@ pub(super) struct Item<'a> {
     pub anchor: String,
     pub declaration: Declaration<'a>,
     pub signature: Cow<'a, str>,
-    pub docs: String,
+    pub docs: Rc<str>,
     pub visibility: &'static str,
     pub line: usize,
 }
@@ -67,9 +71,10 @@ impl Item<'_> {
 impl<'a> Document<'a> {
     pub fn parse(files: &'a Files, include_private: bool) -> Result<Self, Diagnostic> {
         let mut modules = Vec::new();
-        let mut declarations = HashMap::new();
+        let mut declarations = Symbols::new();
         for (label, bytes) in files {
             let mut module = Module::parse(label, bytes, include_private)?;
+            let local = declarations.entry(module.name.clone()).or_default();
             let mut anchor_counts = BTreeMap::<String, usize>::new();
             for (index, item) in module.items.iter_mut().enumerate() {
                 let count = anchor_counts.entry(item.anchor.clone()).or_default();
@@ -77,8 +82,8 @@ impl<'a> Document<'a> {
                 if *count > 1 {
                     item.anchor = format!("{}-{count}", item.anchor);
                 }
-                declarations
-                    .entry(format!("{}::{}", module.name, item.name))
+                local
+                    .entry(item.name.clone())
                     .and_modify(|entry| *entry = None)
                     .or_insert(Some((modules.len(), index)));
             }
@@ -92,11 +97,13 @@ impl<'a> Document<'a> {
                 if !matches!(item.declaration, Declaration::Reexport(_)) {
                     continue;
                 }
-                let root = format!("{}::{}", module.name, item.name);
-                let mut name = root.as_str();
+                let mut key = (module.name.as_str(), item.name.as_str());
                 let mut chain = Vec::new();
                 let target = loop {
-                    let Some(slot) = declarations.get_mut(name) else {
+                    let Some(slot) = declarations
+                        .get_mut(key.0)
+                        .and_then(|local| local.get_mut(key.1))
+                    else {
                         break None;
                     };
                     let Some((owner, index)) = *slot else {
@@ -107,11 +114,17 @@ impl<'a> Document<'a> {
                         break *slot;
                     };
                     *slot = None;
-                    chain.push(name);
-                    name = next;
+                    chain.push(key);
+                    let Some(next_key) = next.rsplit_once("::") else {
+                        break None;
+                    };
+                    key = next_key;
                 };
-                for alias in chain {
-                    *declarations.get_mut(alias).expect("visited alias") = target;
+                for (owner, alias) in chain {
+                    *declarations
+                        .get_mut(owner)
+                        .and_then(|local| local.get_mut(alias))
+                        .expect("visited alias") = target;
                 }
             }
         }
@@ -122,7 +135,13 @@ impl<'a> Document<'a> {
     }
 
     pub fn resolve(&self, name: &str) -> Option<(&Module<'a>, &Item<'a>)> {
-        let (module, item) = self.declarations.get(name).copied().flatten()?;
+        let (owner, symbol) = name.rsplit_once("::")?;
+        let (module, item) = self
+            .declarations
+            .get(owner)?
+            .get(symbol)
+            .copied()
+            .flatten()?;
         let module = &self.modules[module];
         Some((module, &module.items[item]))
     }
@@ -153,9 +172,17 @@ impl<'a> Module<'a> {
         line_starts.extend(source.match_indices('\n').map(|(offset, _)| offset + 1));
         let line = |offset| line_starts.partition_point(|&start| start <= offset);
         let mut items = Vec::new();
+        // The parser expands each public group consecutively. Retain one
+        // normalized string for all names with the same source comments.
+        let mut previous: &[DocComment] = &[];
+        let mut shared = Rc::<str>::from("");
         for (export, docs) in documented.syntax.uses.iter().zip(&documented.import_docs) {
             if !export.public {
                 continue;
+            }
+            if previous != docs.as_slice() {
+                shared = comments(docs).into();
+                previous = docs;
             }
             let name = export.path.last().expect("parsed public import");
             let target = export
@@ -169,7 +196,7 @@ impl<'a> Module<'a> {
                 anchor: format!("reexport-{}", name.text),
                 signature: format!("pub use {target};").into(),
                 declaration: Declaration::Reexport(target),
-                docs: comments(docs),
+                docs: Rc::clone(&shared),
                 visibility: "public",
                 line: line(export.span.start),
             });
@@ -225,7 +252,7 @@ impl<'a> Module<'a> {
                     members,
                     omitted_fields,
                 },
-                docs: comments(docs),
+                docs: comments(docs).into(),
                 visibility: visibility(decl.public),
                 line: line(decl.span.start),
             });
@@ -244,7 +271,7 @@ impl<'a> Module<'a> {
                 anchor: format!("decl-{}", decl.name.text),
                 signature: signature(source, decl, &tokens).into(),
                 declaration: Declaration::Function,
-                docs: comments(docs),
+                docs: comments(docs).into(),
                 visibility: visibility(decl.public),
                 line: line(decl.span.start),
             });
@@ -311,6 +338,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deep_grouped_imports_share_module_keys_and_documentation() {
+        let stem = format!("{}m", format!("{}/", "d".repeat(240)).repeat(15));
+        let names = (0..600)
+            .map(|n| format!("A{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let text = format!(
+            "/// {}\npub use other::{{{names}}};\n/// next\npub use other::B;",
+            "c".repeat(1700)
+        );
+        let files = Files::from([(format!("{stem}.qli"), text.into_bytes())]);
+        let doc = Document::parse(&files, false).unwrap();
+        let items = &doc.modules[0].items;
+        assert_eq!(doc.declarations.len(), 1);
+        let local = &doc.declarations[&stem.replace('/', "::")];
+        assert_eq!(local.len(), 601);
+        assert!(local.keys().all(|key| key.len() <= 4));
+        assert!(
+            items[..600]
+                .iter()
+                .all(|item| Rc::ptr_eq(&items[0].docs, &item.docs))
+        );
+        assert_ne!(items[0].docs, items[600].docs);
+    }
+
+    #[test]
     fn long_reexport_chains_are_flattened_including_cycles_and_unknown_targets() {
         let mut files = Files::new();
         for i in 0..3200 {
@@ -330,14 +383,14 @@ mod tests {
                 .to_vec(),
         );
         let document = Document::parse(&files, false).unwrap();
-        let target = document.declarations["m3200::item"];
+        let target = document.declarations["m3200"]["item"];
         assert!(target.is_some());
         for i in 0..3200 {
             let name = format!("m{i:04}::item");
-            assert_eq!(document.declarations[&name], target);
+            assert_eq!(document.declarations[&format!("m{i:04}")]["item"], target);
             assert_eq!(document.resolve(&name).unwrap().0.name, "m3200");
             for key in ["looped", "unknown", "duplicate"] {
-                assert!(document.declarations[&format!("m{i:04}::{key}")].is_none());
+                assert!(document.declarations[&format!("m{i:04}")][key].is_none());
             }
         }
     }

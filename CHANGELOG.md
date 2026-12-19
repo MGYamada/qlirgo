@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Recheck historical releases independently of Latest, validate signed
+  release tags against the pinned SSH signer and verify the fixed elan
+  and cargo-deny downloads before extraction (#286, #298, #299).
+
+- Classify small unexpected outcomes in distribution examples with the same
+  exact-zero check used for deterministic results (#301). Track Markdown
+  list and quote boundaries while checking examples (#293).
+- Stabilize formatting after inline comments and resolve explicit config
+  directory aliases (#292, #295). Escape controls in human paths and diffs
+  while preserving structured fields and patch output (#297).
+- Share module paths and grouped import comments in documentation indexes
+  (#287, #294). Protect artifact aliases and deployment destinations
+  (#290, #291). Clean up managed documentation and checker stages on a
+  first interrupt (#288, #289).
+
 - Add six opt-in qlilint rules for exact phase factors, fresh plus states,
   readout and discard. The catalog now contains 100 rules. Existing
   default warnings are unchanged.

@@ -411,31 +411,6 @@ pub fn cli(args: &[OsString]) -> ExitCode {
                 return emit_preview(text.as_bytes(), &report);
             }
         }
-        let color = match options.color.as_deref() {
-            Some("always") => true,
-            Some("never") => false,
-            _ => io::stdout().is_terminal(),
-        };
-        if color {
-            if let Some(diff) = result["diff"].as_str().filter(|diff| !diff.is_empty()) {
-                let mut colored = String::with_capacity(diff.len());
-                for line in diff.split_inclusive('\n') {
-                    let prefix = match line.as_bytes().first() {
-                        Some(b'+') => "\x1b[32m",
-                        Some(b'-') => "\x1b[31m",
-                        Some(b'@') => "\x1b[36m",
-                        _ => {
-                            colored.push_str(line);
-                            continue;
-                        }
-                    };
-                    colored.push_str(prefix);
-                    colored.push_str(line.trim_end_matches('\n'));
-                    colored.push_str("\x1b[0m\n");
-                }
-                report.envelope.result.as_mut().expect("formatted result")["diff"] = json!(colored);
-            }
-        }
     }
     if options.emit == Some(EmitMode::Diff)
         || !options.check
@@ -448,7 +423,12 @@ pub fn cli(args: &[OsString]) -> ExitCode {
     if options.quiet && report.exit_code == 0 {
         report.envelope.result = None;
     }
-    emit(report, false)
+    let color = match options.color.as_deref() {
+        Some("always") => true,
+        Some("never") => false,
+        _ => io::stdout().is_terminal(),
+    };
+    support::report::emit_with_color(report, false, color)
 }
 
 fn emit_preview(text: &[u8], report: &Report) -> ExitCode {

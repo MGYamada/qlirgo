@@ -54,6 +54,21 @@ class DocumentationExamples(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "leaves its block quote"):
             list(examples_from("example.md", ("> " + EXAMPLE).encode()))
 
+    def test_list_annotations_are_live_and_container_fences_stop_on_exit(self):
+        bogus = '<!-- qlirgo-example {"id":"listed-bogus","expect":"bogus"} -->'
+        for marker in ("- ", "+ ", "* ", "12. ", "2) "):
+            with self.subTest(marker=marker):
+                pad = " " * len(marker)
+                source = marker + EXAMPLE.replace("\n", "\n" + pad).rstrip() + "\n"
+                nested = "".join("> " + line for line in source.splitlines(keepends=True))
+                for text in (source, nested):
+                    item, = examples_from("list.md", text.encode())
+                    self.assertEqual(item.files, (("sample.qli", b"supplied_operation(q)\n"),))
+                for text in (source + "\n" + marker + bogus,
+                             marker + "item\n" + pad + "```text\n" + pad + "unclosed\n\n" + bogus):
+                    with self.assertRaisesRegex(RuntimeError, "Unsupported expectation"):
+                        list(examples_from("list.md", text.encode()))
+
     def test_inline_code_with_backticks_does_not_hide_the_next_annotation(self):
         required = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"syntax"')

@@ -281,7 +281,7 @@ Create every release in this order:
 
 ```sh
 git tag -s vVERSION -m "qlirgo vVERSION" RELEASE_COMMIT
-git tag -v vVERSION
+git -c gpg.ssh.allowedSignersFile="$PWD/scripts/release-signers" -c gpg.minTrustLevel=fully verify-tag vVERSION
 git push origin vVERSION
 gh release create vVERSION --draft --verify-tag \
   --title "qlirgo vVERSION" --notes-file NOTES ASSET_DIR/*
@@ -295,12 +295,15 @@ from the draft: its `targetCommitish` field holds a branch name. Each asset in
 the `gh release view` output carries its SHA-256 `digest`. Compare it with
 `SHA256SUMS` and with the local file.
 
-Signing needs a GPG or SSH key that Git is configured to sign with
-(`user.signingkey`, and `gpg.format ssh` for an SSH key). GitHub marks the tag
-verified only when that key is registered on the maintainer's account as a
-signing key. `git tag -v` fails for an unsigned tag, and for an SSH signature
-it also fails until `gpg.ssh.allowedSignersFile` names the key. Tags up to
-v0.3.2 are unsigned annotated tags and stay as they are.
+For tags from v0.3.3, configure Git for SSH signing with the approved
+release key. The published-release verifier checks the annotated tag's
+embedded name, direct target and signature against
+[the pinned signer](../scripts/release-signers). The initial key is the
+one that verified the official v0.3.3 tag, object
+`9a86d0988bed58d4b5228f8326b8eb9b21035385`, and has fingerprint
+`SHA256:TV6bemSJekDGwb/TZfM4uh7ZKWwoqh9x6Pxz+rJAwj0`. Review any
+rotation independently before first use. The historical exceptions
+through v0.3.2 require their exact recorded release commits.
 
 Verify before pushing. The `protect-release-tags` ruleset refuses to update or
 delete a `v*` tag, so a pushed tag cannot be signed again or corrected.
@@ -404,8 +407,16 @@ that record. Run the verifier from the updated branch, since the immutable
 0.3.2 tag contains the earlier workflow.
 
 ```sh
-gh workflow run release-verify.yml --ref main -f version=0.3.2 -f previous_version=0.3.1
+gh workflow run release-verify.yml --ref main -f version=0.3.2 -f previous_version=0.3.1 -f pinned_only=true
 ```
+
+Use `pinned_only=true` for historical verification after Latest changes.
+This checks the tag, reviewed commit, registry inputs, release metadata,
+checksums, versioned installer and requested upgrade. It skips Latest and
+the default installation path. Leave it off for promotion checks. Before
+promotion, `before_promotion=true` requires the previous default. After
+promotion, leave both options off to verify the promoted default. The two
+flags cannot be enabled together.
 
 For later releases, supply the full source commit (`qlirgo_commit`),
 the two approved crates.io archive digests (`qlirgo_sha256` and

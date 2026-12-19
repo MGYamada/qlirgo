@@ -8,6 +8,11 @@ on:
         required: true
         default: "0.3.2"
         type: string
+      pinned_only:
+        description: Recheck a historical version without claiming Latest or default installer verification
+        type: boolean
+        required: false
+        default: false
       before_promotion:
         description: Verify public 0.3.3 with Latest still at 0.3.2
         type: boolean
@@ -94,6 +99,7 @@ jobs:
       SUPPORT_VERSION: ${{ needs.review.outputs.support_version }}
       SUPPORT_SHA256: ${{ needs.review.outputs.support_sha256 }}
       RELEASE_COMMIT: ${{ needs.review.outputs.commit }}
+      PINNED_ONLY: ${{ inputs.pinned_only }}
       BEFORE_PROMOTION: ${{ inputs.before_promotion }}
       PREVIOUS_RELEASE_VERSION: ${{ needs.review.outputs.previous }}
       PREVIOUS_COMMIT: ${{ needs.review.outputs.previous_commit }}
@@ -127,11 +133,16 @@ jobs:
           gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$assets"
           python3 -B scripts/verify_publication.py assets "$RELEASE_VERSION" \
             --directory="$assets" --metadata="$RUNNER_TEMP/release-metadata.json" --checksums-sha256="$CHECKSUMS_SHA256"
-          latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           selection=()
-          if [[ "$BEFORE_PROMOTION" == true ]]; then selection=(--before-promotion); fi
+          if [[ "$BEFORE_PROMOTION" == true ]]; then selection+=(--before-promotion); fi
+          if [[ "$PINNED_ONLY" == true ]]; then
+            selection+=(--pinned-only)
+          else
+            latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            selection+=(--latest-tag="$latest_tag")
+          fi
           python3 -B scripts/verify_publication.py latest "$RELEASE_VERSION" \
-            --previous="$PREVIOUS_RELEASE_VERSION" --latest-tag="$latest_tag" "${selection[@]}"
+            --previous="$PREVIOUS_RELEASE_VERSION" "${selection[@]}"
           if [[ -n "$PREVIOUS_RELEASE_VERSION" ]]; then
             test "$(git rev-parse --verify "refs/tags/v$PREVIOUS_RELEASE_VERSION^{commit}")" = "$PREVIOUS_COMMIT"
             git merge-base --is-ancestor "$PREVIOUS_COMMIT" HEAD
@@ -207,7 +218,9 @@ jobs:
           test ! -e "$RUNNER_TEMP/unexpected-developer-tool"
           cmp "$RUNNER_TEMP/archive.sha256" "$RUNNER_TEMP/versioned prefix/lib/qlirgo/current/.archive-sha256"
           python3 "$VERIFIER/scripts/verify_release.py" "${versions[@]}" --source-root="$RELEASE_SOURCE" --bin-dir="$RUNNER_TEMP/versioned prefix/bin" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
-          if [[ "$BEFORE_PROMOTION" == true ]]; then
+          if [[ "$PINNED_ONLY" == true ]]; then
+            echo "Pinned verification only. Latest and the default installer were not checked."
+          elif [[ "$BEFORE_PROMOTION" == true ]]; then
             curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" -o "$RUNNER_TEMP/current-install.sh"
             cmp "$RUNNER_TEMP/current-install.sh" "$RUNNER_TEMP/previous-assets/install.sh"
             PATH="$traps:$PATH" sh "$RUNNER_TEMP/current-install.sh" --prefix "$RUNNER_TEMP/current prefix"
@@ -223,6 +236,7 @@ jobs:
           fi
           {
             printf '### Published release verification\n\n'
+            printf 'Pinned only: `%s`\n\n' "$PINNED_ONLY"
             printf 'Before promotion: `%s`\n\n' "$BEFORE_PROMOTION"
             printf 'Tag: `v%s`; commit: `%s`; target: `%s`\n\n' "$RELEASE_VERSION" "$RELEASE_COMMIT" "$RELEASE_TARGET"
             uname -a

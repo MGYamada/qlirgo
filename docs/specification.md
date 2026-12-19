@@ -221,7 +221,7 @@ accept a successfully verified signature.
 - `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
-All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr and escape control characters in diagnostic fields, including paths and decoded annotation names. JSON preserves the original field values. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
+All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr and escape control characters in diagnostic fields, including paths and decoded annotation names. Human result paths, check diffs and changed-file lists also escape control characters. Only the renderer adds terminal colors. Explicit source and patch output retain their own byte contracts. JSON preserves the original field values. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
 
 For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlilint retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
 
@@ -349,12 +349,12 @@ Outcomes list classical bits in the order returned by the simulator. An empty
 bit string represents a result with zero bits. Distributions require unique
 keys of the same width, strictly positive finite probabilities, total
 probability within `1e-9` of 1, and exactly the expected outcomes. Probability
-differences up to `1e-9` are accepted. A deterministic expectation matches
-when the declared bit string is the sole observed outcome, or when the
-linked bounded terminal exact-zero calculation classifies every small
-residual outcome as zero. If that calculation is unavailable for small
-residuals, the comparison reports `uncertain` and fails the example. A
-known nonzero branch remains a mismatch. Actual endpoint roundoff up to
+differences up to `1e-9` are accepted. For either expectation, every requested
+outcome must be present and match its probability (1 for `bits`). When
+extra outcomes total at most `1e-9`, accept them only if the linked bounded
+terminal calculation classifies each as exactly zero. If that calculation
+is unavailable for these residuals, report `uncertain` and fail the example.
+A known nonzero extra branch remains a mismatch. Actual endpoint roundoff up to
 2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. Zero classification
 does not change the recorded observations.
 
@@ -928,7 +928,7 @@ selected directory, a single file's parent, or the common parent of
 explicit inputs. `qlirgo fmt` discovers settings at its selected source
 root. Discovery stops at that directory. Managed discovery uses the captured
 qrate files and their absences. An explicit config inside a declared root
-also uses the captured bytes. External config files are captured separately. Two configuration files there
+also uses the captured bytes. External config files are captured separately. Explicit configuration paths resolve parent aliases before the anchored read. The selected file itself must be a regular file without a symlink. Two configuration files there
 are an error. Stdin uses an explicit file if requested.
 
 The built-in defaults are applied first, followed by the captured TOML file
@@ -1071,6 +1071,12 @@ A first argument `deploy` selects deployment preparation. When `deploy`
 exists as a local source path and no deployment option (`--target` or
 `--report`) is present, it selects the source path. Use `./deploy` to
 select that source explicitly.
+
+The documentation index stores item names under shared module paths.
+Public names from one grouped import share its normalized documentation.
+The example verifier follows bullet and decimal list items with space
+indentation and block quotes. An ordinary fenced block ends when its
+container ends. Annotated sources must remain inside their containers.
 
 Standalone generation and managed generation, including the parent’s
 independent render, limit output while writing pages. HTML-only generation
@@ -1267,6 +1273,8 @@ Nominal type pages render the original type header followed by member signatures
 Complete documentation directories are staged and published atomically without replacing existing output. Exact repeated contents are validated and reused. Conflicting contents, symlinks, and unsafe paths fail. Generated files cannot feed back into captured qrate inputs.
 
 Projects inside `target/qlirgo/` or `target/qlidoc/` are read-only.
+This includes aliases of the existing directories on case-insensitive
+volumes. Standalone `qlidoc deploy` also checks its output destination.
 Inspection commands, `fmt --check` and version previews remain available.
 Building, publishing nested documentation, scaffolding, writing versions or
 formatting sources there fails with `read_only_artifact`. Copy a snapshot
@@ -1288,6 +1296,15 @@ points whose directory entries may report a covered inode. The validation pass
 does not consume the 4096-entry traversal budget a
 second time. These checks detect concurrent changes; they do not provide a
 filesystem-wide atomic snapshot or lock out other writers.
+
+During managed documentation generation on Unix, a first SIGINT or
+SIGTERM stops the selected tool group and allows private stages to drop.
+During `doc --test`, cleanup can wait for the current linked checker call
+or simulation to return. An interrupt then stops further examples. A second
+signal or forced termination can leave private copies behind. After the
+processes have stopped, inspect the command's temporary directory. Remove
+only its abandoned stages, restoring owner write access on its private
+checker directory if needed.
 
 Selected-tool executable identity uses one captured executable object for hashing and launch across explicit, sibling and PATH selection. Linux/Android use sealed anonymous executable snapshots; macOS uses verified private read-only copies. Host identity uses the running image object on Linux/Android and kernel vnode identity with conservative post-launch change rejection on macOS. Unsupported facilities/platforms fail explicitly. The [executable identity contract](executable-identity.md) specifies platform requirements, capture limits, private-stage validation and host-change handling.
 

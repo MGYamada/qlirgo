@@ -31,6 +31,31 @@ REVIEWED_032 = {
 }
 
 
+RELEASE_SIGNERS = Path(__file__).resolve().with_name("release-signers")
+
+
+def verify_signature(repository, version, commit):
+    """Verify the signed tag object, including its embedded name and direct commit."""
+    ref = f"refs/tags/v{version}"
+    git = ["git", "--no-replace-objects"]
+    oid = subprocess.check_output([*git, "show-ref", "--verify", "--hash", ref],
+                                  cwd=repository, text=True).strip()
+    if subprocess.check_output([*git, "cat-file", "-t", oid], cwd=repository) != b"tag\n":
+        raise ValueError("Expected an annotated release tag")
+    tag = subprocess.check_output([*git, "cat-file", "tag", oid], cwd=repository)
+    if not tag.startswith(f"object {commit}\ntype commit\ntag v{version}\n".encode()):
+        raise ValueError("Wrong release tag name or direct commit")
+    markers = re.findall(rb"^-----BEGIN (.*SIGNATURE|PGP MESSAGE)-----$", tag, re.MULTILINE)
+    if markers != [b"SSH SIGNATURE"]:
+        raise ValueError("Expected a single SSH signature on the release tag")
+    check = subprocess.run([*git, "-c", "gpg.ssh.program=ssh-keygen",
+                            "-c", f"gpg.ssh.allowedSignersFile={RELEASE_SIGNERS}",
+                            "-c", "gpg.minTrustLevel=fully", "verify-tag", "--raw", oid],
+                           cwd=repository, capture_output=True)
+    if check.returncode:
+        raise ValueError("Release tag signature did not verify against the pinned signers")
+
+
 def tagged_release(repository, version):
     """Read the tagged manifest without checking out or importing tagged code."""
     release_order(version)
@@ -48,6 +73,9 @@ def tagged_release(repository, version):
     package = manifest["package"]
     if package["name"] != "qlirgo" or package["version"] != version:
         raise ValueError("Tagged Cargo.toml differs from the requested qlirgo version")
+    # Only known unsigned releases with an exact historical commit have an exception.
+    if expected is None:
+        verify_signature(repository, version, commit)
     return commit, manifest
 
 
@@ -88,9 +116,15 @@ def bind_tag(version, previous, commit, supplied):
     return outputs
 
 
-def verify_latest(version, previous, latest_tag, before_promotion=False):
+def verify_latest(version, previous, latest_tag, before_promotion=False, *, pinned_only=False):
     """Keep public qualification separate from checking a promoted default."""
     release_order(version)
+    if pinned_only:
+        if before_promotion:
+            raise ValueError("Pinned-only and before-promotion checks are mutually exclusive")
+        return
+    if not latest_tag:
+        raise ValueError("Strict verification requires the observed Latest tag")
     if before_promotion:
         if (version, previous, latest_tag) != ("0.3.3", "0.3.2", "v0.3.2"):
             raise ValueError("Before promotion verify 0.3.3 against the retained v0.3.2 default")
@@ -135,7 +169,8 @@ def main():
     latest = commands.add_parser("latest")
     latest.add_argument("version")
     latest.add_argument("--previous", required=True)
-    latest.add_argument("--latest-tag", required=True)
+    latest.add_argument("--latest-tag")
+    latest.add_argument("--pinned-only", action="store_true")
     latest.add_argument("--before-promotion", action="store_true")
     assets = commands.add_parser("assets")
     assets.add_argument("version")
@@ -144,7 +179,8 @@ def main():
     assets.add_argument("--checksums-sha256", required=True)
     args = parser.parse_args()
     if args.command == "latest":
-        verify_latest(args.version, args.previous, args.latest_tag, args.before_promotion)
+        verify_latest(args.version, args.previous, args.latest_tag, args.before_promotion,
+                      pinned_only=args.pinned_only)
     elif args.command == "tag":
         commit, manifest = tagged_release(args.source, args.version)
         reviewed = {key: getattr(args, key) for key in REVIEWED_032}

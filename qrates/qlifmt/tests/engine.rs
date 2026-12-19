@@ -1968,3 +1968,27 @@ fn write_preflight_refuses_linked_and_read_only_inputs_before_any_effects() {
         }
     }
 }
+
+#[test]
+fn inline_comments_before_clauses_and_list_elements_stabilize_after_one_write() {
+    let first = format!("fn f[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> /* {} */ requires Applicable(U) {{\n    U(q)\n}}\n", "c".repeat(40));
+    let second = format!("observe fn main(message: Bit, left: Q<Bit>, right: Q<Bit>) -> (Bit, (Bit, Bit)) {{\n    (message, measure(left, /* {} */ right))\n}}\n", "c".repeat(59));
+    let dir = root(&[("a.qli", &first), ("b.qli", &second)]);
+    for args in [vec!["."], vec![".", "--check"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_qlifmt")).current_dir(dir.path()).args(args).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    assert!(fs::read_to_string(dir.path().join("a.qli")).unwrap().contains("\n        requires Applicable(U)"));
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_config_resolves_parent_alias_but_refuses_leaf_alias() {
+    let dir = root(&[("src/a.qli", SOURCE), ("real/style.toml", "tab_spaces = 2\n")]);
+    std::os::unix::fs::symlink("real", dir.path().join("alias")).unwrap();
+    std::os::unix::fs::symlink("style.toml", dir.path().join("real/leaf")).unwrap();
+    let format = |path: &str| Command::new(env!("CARGO_BIN_EXE_qlifmt")).current_dir(dir.path()).args(["src", "--config", path]).output().unwrap();
+    assert!(format("alias/style.toml").status.success());
+    assert!(fs::read_to_string(dir.path().join("src/a.qli")).unwrap().contains("\n  q\n"));
+    assert!(!format("alias/leaf").status.success());
+}

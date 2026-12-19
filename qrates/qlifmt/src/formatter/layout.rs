@@ -240,13 +240,11 @@ impl<'a> Tape<'a> {
                     let columns = text.chars().count() + usize::from(slot.space);
                     width.columns += columns;
                     width.packed_columns += columns;
+                    // Wrapping the following token can introduce a newline.
+                    // Measure an attached single-line block comment the same
+                    // way on the next pass.
                     width.hard_comments += usize::from(
-                        !text.starts_with("/*")
-                            || text.contains('\n')
-                            || gap != Gap::Adjacent
-                            || items.get(index + 1).is_some_and(|right| {
-                                source.text[item.span().end..right.start].contains('\n')
-                            }),
+                        !text.starts_with("/*") || text.contains('\n') || gap != Gap::Adjacent,
                     );
                     width.inline_obstacles += 1;
                 }

@@ -7,11 +7,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from distribution import TARGETS, bundle_name
 from verify_publication import (
     HISTORICAL_COMMITS, REVIEWED_032, bind_tag, linked_support_version, tagged_release, verify_downloads,
-    verify_latest,
+    verify_latest, verify_signature,
 )
 
 
@@ -45,7 +46,27 @@ class PublicationTests(unittest.TestCase):
             manifest.write_text('[package]\nname = "qlirgo"\nversion = "0.3.6"\n')
             git("commit", "-qam", "verifier")
             head = git("rev-parse", "HEAD")
-            commit, tagged = tagged_release(root, "0.3.3")
+            with self.assertRaisesRegex(ValueError, "single SSH signature"):
+                tagged_release(root, "0.3.3")
+            git("tag", "-d", "v0.3.3")
+            git("tag", "v0.3.3", first)
+            with self.assertRaisesRegex(ValueError, "annotated"):
+                tagged_release(root, "0.3.3")
+            git("tag", "-d", "v0.3.3")
+            with tempfile.TemporaryDirectory() as keys:
+                key = Path(keys) / "fixture"
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+                git("-c", "gpg.format=ssh", "-c", f"user.signingkey={key}", "tag", "-s",
+                    "v0.3.3", first, "-m", "release")
+                with self.assertRaisesRegex(ValueError, "pinned signers"):
+                    tagged_release(root, "0.3.3")
+                signers = Path(keys) / "allowed"
+                signers.write_text("fixture " + key.with_suffix(".pub").read_text())
+                with patch("verify_publication.RELEASE_SIGNERS", signers):
+                    commit, tagged = tagged_release(root, "0.3.3")
+                    git("update-ref", "refs/tags/v0.3.6", "refs/tags/v0.3.3")
+                    with self.assertRaisesRegex(ValueError, "tag name"):
+                        verify_signature(root, "0.3.6", first)
             self.assertEqual(commit, first)
             self.assertEqual(linked_support_version(tagged), "0.3.2")
             pin = tagged["workspace"]["dependencies"]["qleisli"]
@@ -93,6 +114,15 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(bind_tag(version, "", recorded, {})["registry"], "false")
             with self.assertRaisesRegex(ValueError, "recorded release commit"):
                 bind_tag(version, "", commit, {})
+
+    def test_historical_pin_with_a_newer_default(self):
+        verify_latest("0.3.2", "0.3.1", "v0.3.3", pinned_only=True)
+        verify_latest("0.3.2", "0.3.1", None, pinned_only=True)
+        with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+            verify_latest("0.3.2", "0.3.1", "v0.3.3", True, pinned_only=True)
+        for latest in ("v0.3.3", None):
+            with self.assertRaises(ValueError):
+                verify_latest("0.3.2", "0.3.1", latest)
 
     def test_before_promotion_requires_the_retained_default(self):
         verify_latest("0.3.3", "0.3.2", "v0.3.2", True)

@@ -141,6 +141,9 @@ pub(super) fn execute(selection: &DocumentTestSelection) -> Result<Report, Diagn
     let configuration_id = crate::adapter::configuration_id(&suite.configuration);
     let local_id = digest_files("qleisli.source.v1", &suite.local);
     let mut diagnostics = Vec::new();
+    // Keep the scope alive until the private checker and source stages drop.
+    #[cfg(unix)]
+    let _scope = crate::tools::ToolScope::enter()?;
     let checker = if examples.is_empty() {
         None
     } else {
@@ -154,6 +157,8 @@ pub(super) fn execute(selection: &DocumentTestSelection) -> Result<Report, Diagn
     };
     let mut observations = Vec::new();
     for example in &examples {
+        #[cfg(unix)]
+        crate::tools::check_interruption()?;
         let mut row = Observation::new(example);
         if let Some(checker) = &checker {
             if let Err(diagnostic) = run_example(&suite, example, checker, &mut row) {
@@ -166,6 +171,8 @@ pub(super) fn execute(selection: &DocumentTestSelection) -> Result<Report, Diagn
         checker.verify()?;
     }
     orchestrator.verify()?;
+    #[cfg(unix)]
+    crate::tools::check_interruption()?;
     let matched = observations
         .iter()
         .filter(|row| row.comparison == "matched")
@@ -417,39 +424,39 @@ fn compare(
     if example.expected.matches(observed) {
         return Ok(());
     }
-    if let Expectation::Bits { bits } = &example.expected {
-        if observed
-            .get(bits)
-            .is_some_and(|p| (p - 1.0).abs() <= TOLERANCE)
+    // Only unrequested outcomes are candidates for zero classification.
+    // A missing key or a wrong requested probability remains a mismatch.
+    let requested = |word: &String| match &example.expected {
+        Expectation::Bits { bits } => bits == word,
+        Expectation::Distribution { probabilities } => probabilities.contains_key(word),
+    };
+    let (declared, extra): (BTreeMap<_, _>, BTreeMap<_, _>) = observed
+        .clone()
+        .into_iter()
+        .partition(|(word, _)| requested(word));
+    if !extra.is_empty()
+        && extra.values().sum::<f64>() <= TOLERANCE
+        && example.expected.matches(&declared)
+        && match &example.expected {
+            Expectation::Bits { bits } => (declared[bits] - 1.0).abs() <= TOLERANCE,
+            Expectation::Distribution { .. } => true,
+        }
+    {
+        let zeros = terminal_exact_zeros(program).map_err(|reason| {
+            at_example(
+                example,
+                "doc_test_uncertain",
+                format!(
+                    "Cannot classify small unexpected outcomes: {reason}. Observed {}.",
+                    distribution(observed)
+                ),
+            )
+        })?;
+        if extra
+            .keys()
+            .all(|word| zeros.contains(&word.bytes().map(|bit| bit == b'1').collect::<Vec<_>>()))
         {
-            let others = observed.iter().filter(|(word, _)| *word != bits);
-            if others
-                .clone()
-                .map(|(_, probability)| probability)
-                .sum::<f64>()
-                <= TOLERANCE
-            {
-                match terminal_exact_zeros(program) {
-                    Ok(zeros)
-                        if others.clone().all(|(word, _)| {
-                            zeros.contains(&word.bytes().map(|bit| bit == b'1').collect::<Vec<_>>())
-                        }) =>
-                    {
-                        return Ok(());
-                    }
-                    Ok(_) => {}
-                    Err(reason) => {
-                        return Err(at_example(
-                            example,
-                            "doc_test_uncertain",
-                            format!(
-                                "Cannot classify the small outcomes beside the expected bits {bits:?}: {reason}. Observed {}.",
-                                distribution(observed)
-                            ),
-                        ));
-                    }
-                }
-            }
+            return Ok(());
         }
     }
     Err(mismatch(example, observed))
