@@ -1144,3 +1144,27 @@ fn managed_docs_index_and_bind_qlt_from_a_custom_test_root() {
         fs::read(next.join("index.md")).unwrap()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn managed_formatter_resolves_explicit_config_parent_only() {
+    let dir = qrate();
+    fs::create_dir(dir.path().join("real")).unwrap();
+    fs::write(dir.path().join("real/style.toml"), "tab_spaces = 2\n").unwrap();
+    std::os::unix::fs::symlink("real", dir.path().join("alias")).unwrap();
+    std::os::unix::fs::symlink("style.toml", dir.path().join("real/leaf")).unwrap();
+    let fmt = |file: &str| {
+        run(
+            dir.path(),
+            "fmt",
+            &[format!("--config={}/alias/{file}", dir.path().display())],
+        )
+    };
+    assert_eq!(fmt("style.toml").exit_code, 0);
+    assert!(
+        fs::read_to_string(dir.path().join("src/module.qli"))
+            .unwrap()
+            .contains("\n  q\n")
+    );
+    assert_eq!(fmt("leaf").exit_code, 1);
+}

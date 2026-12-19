@@ -954,9 +954,24 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
     }
     rare_source.push_str("carry11 }");
     let rare = example("rare", "\"bits\":\"0\"", &rare_source);
+    let coin = example(
+        "x-then-coin",
+        "\"probabilities\":{\"10\":0.5,\"11\":0.5}",
+        "use std::gate::x; pub observe fn run_example() -> (Bit, Bit) { (measure_z(x(init0())), measure_z(h(init0()))) }",
+    );
+    let rare_distribution = example(
+        "rare-distribution",
+        "\"probabilities\":{\"0\":1.0}",
+        &rare_source,
+    );
+    let wrong = example(
+        "wrong",
+        "\"probabilities\":{\"10\":0.6,\"11\":0.4}",
+        "use std::gate::x; pub observe fn run_example() -> (Bit, Bit) { (measure_z(x(init0())), measure_z(h(init0()))) }",
+    );
     fs::write(
         path.join("README.md"),
-        format!("{precision}{cancelled}{rare}"),
+        format!("{precision}{cancelled}{rare}{coin}{rare_distribution}{wrong}"),
     )
     .unwrap();
     let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
@@ -978,6 +993,13 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
     assert_eq!(rows[1]["comparison"], "matched", "{report}");
     assert!(rows[1]["observed"]["1"].as_f64().unwrap() > 0.0, "{report}");
     assert_eq!(rows[2]["comparison"], "uncertain", "{report}");
+    assert_eq!(rows[3]["comparison"], "matched", "{report}");
+    for key in ["00", "01"] {
+        let p = rows[3]["observed"][key].as_f64().unwrap();
+        assert!(p > 0.0 && p < 1e-9, "{report}");
+    }
+    assert_eq!(rows[4]["comparison"], "uncertain", "{report}");
+    assert_eq!(rows[5]["comparison"], "mismatched", "{report}");
     let probability = rows[2]["observed"]["1"].as_f64().unwrap();
     assert!(probability > 0.0 && probability < 1e-9, "{report}");
     assert_eq!(
@@ -1228,4 +1250,61 @@ exec {native} "$@"
         qlirgo_tools::snapshot::digest_path(&original).unwrap()
     );
     assert!(!marker.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn interrupted_doc_test_releases_checker_and_source_snapshot() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let home = qrate();
+    let root = home.path();
+    let scratch = root.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let ready = root.join("ready");
+    let checker = root.join("checker");
+    fs::write(
+        &checker,
+        format!(
+            "#!/bin/sh\necho ready > '{}'\nsleep 1\nexit 1\n",
+            ready.display().to_string().replace('\'', "'\\''")
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&checker, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        root.join("README.md"),
+        example(
+            "interrupted",
+            "\"bits\":\"0\"",
+            "pub observe fn run_example() -> Bit { measure_z(init0()) }",
+        ),
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(root)
+        .env("TMPDIR", &scratch)
+        .env("QLEISLI_KERNEL", checker)
+        .args(["doc", "--test", "README.md", "--format=json"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !ready.exists() {
+        assert!(child.try_wait().unwrap().is_none() && Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(fs::read_dir(&scratch).unwrap().any(|item| {
+        item.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("qlirgo-tool-")
+    }));
+    kill_process(Pid::from_child(&child), Signal::TERM).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagnostics"][0]["id"], "tool_execution", "{report}");
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 }

@@ -166,6 +166,7 @@ fn prepare(
     request: Request,
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<serde_json::Value, Diagnostic> {
+    super::support::snapshot::require_editable_path(&super::resolved_output(&request.output)?)?;
     reject_input_overlap(&request.site, &request.output)?;
     reject_input_overlap(&request.report, &request.output)?;
     let report_bytes = read_regular(&request.report)?;

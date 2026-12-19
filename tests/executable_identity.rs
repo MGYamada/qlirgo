@@ -289,65 +289,70 @@ fn interruption_stops_the_tool_group_and_removes_all_private_stages() {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
-    for signal in [Signal::INT, Signal::TERM] {
-        let root = tempfile::tempdir().unwrap();
-        empty_qrate(root.path());
-        let scratch = root.path().join("scratch");
-        fs::create_dir(&scratch).unwrap();
-        let ready = root.path().join("ready");
-        let tool = root.path().join("slow");
-        fs::write(
-            &tool,
-            format!(
-                r#"#!/bin/sh
+    for args in [
+        &["fmt", "--check", "--format=json", "--qlifmt=./slow"][..],
+        &["doc", "--format=json", "--qlidoc=./slow"][..],
+    ] {
+        for signal in [Signal::INT, Signal::TERM] {
+            let root = tempfile::tempdir().unwrap();
+            empty_qrate(root.path());
+            let scratch = root.path().join("scratch");
+            fs::create_dir(&scratch).unwrap();
+            let ready = root.path().join("ready");
+            let tool = root.path().join("slow");
+            fs::write(
+                &tool,
+                format!(
+                    r#"#!/bin/sh
 mkdir "$TMPDIR/qlirgo-snapshot-child"
 echo source > "$TMPDIR/qlirgo-snapshot-child/source.qli"
 sleep 60 &
 printf '%s' "$!" > {}
 wait
 "#,
-                quote(&ready)
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
-            .current_dir(root.path())
-            .env("TMPDIR", &scratch)
-            .args(["fmt", "--check", "--format=json", "--qlifmt=./slow"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+                    quote(&ready)
+                ),
+            )
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let pid = loop {
-            if let Some(pid) = fs::read_to_string(&ready).ok().filter(|s| !s.is_empty()) {
-                break pid;
-            }
-            assert!(child.try_wait().unwrap().is_none() && Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        kill_process(Pid::from_child(&child), signal).unwrap();
-        let started = Instant::now();
-        let output = child.wait_with_output().unwrap();
-        assert!(started.elapsed() < Duration::from_secs(5));
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["diagnostics"][0]["id"], "tool_execution", "{report}");
-        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
-        loop {
-            let state = Command::new("ps")
-                .args(["-p", &pid, "-o", "stat="])
-                .output()
+            fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+            let mut child = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+                .current_dir(root.path())
+                .env("TMPDIR", &scratch)
+                .args(args)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
                 .unwrap();
-            let status = String::from_utf8_lossy(&state.stdout);
-            if status.trim().is_empty() || status.trim().starts_with('Z') {
-                break;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let pid = loop {
+                if let Some(pid) = fs::read_to_string(&ready).ok().filter(|s| !s.is_empty()) {
+                    break pid;
+                }
+                assert!(child.try_wait().unwrap().is_none() && Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            kill_process(Pid::from_child(&child), signal).unwrap();
+            let started = Instant::now();
+            let output = child.wait_with_output().unwrap();
+            assert!(started.elapsed() < Duration::from_secs(5));
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["diagnostics"][0]["id"], "tool_execution", "{report}");
+            assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+            loop {
+                let state = Command::new("ps")
+                    .args(["-p", &pid, "-o", "stat="])
+                    .output()
+                    .unwrap();
+                let status = String::from_utf8_lossy(&state.stdout);
+                if status.trim().is_empty() || status.trim().starts_with('Z') {
+                    break;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "descendant {pid} survived"
+                );
+                std::thread::sleep(Duration::from_millis(10));
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "descendant {pid} survived"
-            );
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }

@@ -127,6 +127,8 @@ pub(crate) fn prepare(
     reference: &ReferenceInputs<'_>,
     orchestrator: &ToolIdentity,
 ) -> Result<DocumentPlan, Diagnostic> {
+    #[cfg(unix)]
+    let _scope = super::process::ToolScope::enter()?;
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {

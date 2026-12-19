@@ -769,3 +769,61 @@ fn published_snapshots_allow_inspection_without_nested_writes() {
     );
     assert!(!reference.join("Qlirgo.toml").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn terminal_paths_are_escaped_in_creation_diffs_lists_and_updates() {
+    let home = tempfile::tempdir().unwrap();
+    let label = "\x1b]0;TITLE\x07\x1b[2J\x1b[31mFAKE\nline";
+    let human = |dir: &Path, args: &[&str], status: i32| {
+        let out = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(!text.contains(['\x1b', '\x07']), "{text:?}");
+        assert!(
+            text.contains(r"\u{1b}]0;TITLE\u{7}") && text.contains(r"FAKE\nline"),
+            "{text:?}"
+        );
+    };
+    human(home.path(), &["new", label, "--name", "demo"], 0);
+    let path = home.path().join(label);
+    let file = format!("{label}.qli");
+    fs::write(
+        path.join("src").join(&file),
+        "fn f(b: Bit) -> Bit {    b }\n",
+    )
+    .unwrap();
+    let tool = format!("--qlifmt={}", env!("CARGO_BIN_EXE_qlifmt"));
+    human(&path, &["fmt", "--check", &tool], 1);
+    human(
+        &path,
+        &[
+            "fmt",
+            "--check",
+            "--config-option=print_misformatted_file_names=true",
+            &tool,
+        ],
+        1,
+    );
+    let json = report(&path, &["fmt", "--check", &tool], 1);
+    assert!(json["result"]["diff"].as_str().unwrap().contains(&file));
+    human(&path, &["fmt", &tool], 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn published_tree_aliases_follow_the_volume_case_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("Target/Qlidoc/id/public");
+    fs::create_dir_all(&nested).unwrap();
+    let same_tree = dir.path().join("target/qlidoc/id/public").is_dir();
+    let response = report(&nested, &["init", "--name=demo"], i32::from(same_tree));
+    if same_tree {
+        assert_eq!(response["diagnostics"][0]["id"], "read_only_artifact");
+        assert!(!nested.join("Qlirgo.toml").exists());
+    }
+}

@@ -99,13 +99,34 @@ pub fn portable_relative(path: &Path) -> Result<String, Diagnostic> {
     Ok(label)
 }
 
+// Canonical spelling can retain an existing alias on case-insensitive
+// volumes. Compare each existing component with its reserved sibling.
+fn named_component(path: &Path, name: &str) -> bool {
+    if path.file_name().is_some_and(|part| part == name) {
+        return true;
+    }
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(found), Ok(reserved)) = (
+            fs::symlink_metadata(path),
+            fs::symlink_metadata(parent.join(name)),
+        ) {
+            return found.is_dir()
+                && (found.dev(), found.ino()) == (reserved.dev(), reserved.ino());
+        }
+    }
+    false
+}
+
 /// A canonical project location or proposed edit must not be part of a
 /// published tree. This is an effect policy, independent of input capture.
 pub fn require_editable_path(path: &Path) -> Result<(), Diagnostic> {
-    if path
-        .ancestors()
-        .any(|parent| parent.ends_with("target/qlirgo") || parent.ends_with("target/qlidoc"))
-    {
+    if path.ancestors().any(|dir| {
+        dir.parent()
+            .is_some_and(|parent| named_component(parent, "target"))
+            && (named_component(dir, "qlirgo") || named_component(dir, "qlidoc"))
+    }) {
         return Err(Diagnostic::error(
             "read_only_artifact",
             "qlirgo",

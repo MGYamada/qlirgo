@@ -66,6 +66,16 @@ fn deployment_prepares_only_the_reported_html_bytes() {
         "--output".into(),
         output.as_os_str().to_owned(),
     ];
+    for tree in ["target/qlirgo", "target/qlidoc"] {
+        let snapshot = root.join(tree).join("snapshot");
+        fs::create_dir_all(&snapshot).unwrap();
+        let mut nested = deploy.clone();
+        nested[7] = snapshot.join("pages").into_os_string();
+        let refused = run(&nested);
+        assert_eq!(refused.exit_code, 1);
+        assert_eq!(refused.envelope.diagnostics[0].id, "read_only_artifact");
+        assert!(!snapshot.join("pages").exists());
+    }
     let prepared = run(&deploy);
     assert_eq!(prepared.exit_code, 0, "{:?}", prepared.envelope);
     let result = prepared.envelope.result.unwrap();
