@@ -106,7 +106,16 @@ fn selected<'a>(files: &'a BTreeMap<String, Vec<u8>>, prefix: &str) -> Result<&'
 impl Instance<'_> {
     fn validate(&self, name: &str) -> Result<BTreeMap<String, String>, Failure> {
         let bad = || Failure::graph(format!("Manifest or edge mismatch for {name}"));
-        let t = parse(selected(self.files, "")?)?;
+        let label = self.manifest_label;
+        if !relative(label) || label.contains('/') || label.eq_ignore_ascii_case("Qlirgo.lock") {
+            return Err(bad());
+        }
+        // Conventional labels must agree even when the caller selected
+        // a different file. Only the selected bytes declare this node.
+        if self.files.contains_key("Qlirgo.toml") || self.files.contains_key("Qargo.toml") {
+            selected(self.files, "")?;
+        }
+        let t = parse(self.files.get(label).ok_or_else(bad)?)?;
         if name == "std"
             || !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
             || !exact_version(self.version)
@@ -187,7 +196,9 @@ impl Instance<'_> {
         let prefix = format!("{}/", self.source_root);
         let mut modules = BTreeMap::new();
         for (label, bytes) in self.files {
-            if matches!(label.as_str(), "Qlirgo.toml" | "Qargo.toml") {
+            if label == self.manifest_label
+                || matches!(label.as_str(), "Qlirgo.toml" | "Qargo.toml")
+            {
                 continue;
             }
             if !relative(label) || !roots.iter().any(|r| Path::new(label).starts_with(r)) {
@@ -262,6 +273,7 @@ impl FrozenGraph<'_> {
         let mut bytes = 0;
         for (key, id) in &instances {
             request.insert(format!("input:{key}"), id.input_id.as_str());
+            request.insert(format!("manifest:{key}"), id.manifest_label.as_str());
             count += id.modules.len();
             for path in id.modules.values() {
                 bytes += self.instances[key.as_str()].files[path].len();
@@ -319,6 +331,11 @@ impl FrozenGraph<'_> {
             .instances
             .get(name)
             .ok_or_else(|| Failure::graph(format!("Missing instance {name}")))?;
+        if name != self.root && !matches!(node.manifest_label, "Qlirgo.toml" | "Qargo.toml") {
+            return Err(Failure::graph(
+                "A directory dependency needs a conventional manifest",
+            ));
+        }
         let modules = node.validate(name)?;
         let mut semantic = BTreeMap::<String, String>::new();
         for (k, v) in [
@@ -358,6 +375,7 @@ impl FrozenGraph<'_> {
             Identity {
                 instance_id,
                 input_id,
+                manifest_label: node.manifest_label.to_owned(),
                 configuration_id,
                 modules,
             },

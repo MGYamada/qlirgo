@@ -115,6 +115,7 @@ fn coverage(graph: &Graph, binding: &Binding) -> Result<Value, Diagnostic> {
         let id = binding.instances.get(name).ok_or_else(mismatch)?;
         let prefix = format!("{}/", q.manifest().source.root);
         if id.input_id != q.input_id()
+            || id.manifest_label != q.manifest_label()
             || id.modules.len() != q.sources().count()
             || id.modules.iter().any(|(module, path)| {
                 let Some(local) = path.strip_prefix(&prefix) else {
@@ -143,6 +144,7 @@ fn coverage(graph: &Graph, binding: &Binding) -> Result<Value, Diagnostic> {
                 "instance_id": id.instance_id,
                 "version": q.manifest().qrate.version,
                 "input_id": id.input_id,
+                "selected_manifest": id.manifest_label,
                 "source_id": q.sources().source_id(),
                 "configuration_id": id.configuration_id,
                 "modules": id.modules,

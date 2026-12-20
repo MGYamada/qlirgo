@@ -4,6 +4,7 @@
 //! Preserve each source separately with its own reversible byte map.
 // Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
 
+use super::super::frontend::ast::UseDecl;
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -57,7 +58,7 @@ impl Original<'_> {
         let offset = |index: usize, end: bool| {
             let mut previous = (0, 0);
             for (current, original) in &self.edits {
-                if index <= current.start {
+                if index < current.start || (end && index == current.start) {
                     break;
                 }
                 if index < current.end {
@@ -67,7 +68,116 @@ impl Original<'_> {
             }
             index - previous.0 + previous.1
         };
-        Span::new(offset(span.start, false), offset(span.end, true))
+        let start = offset(span.start, false);
+        Span::new(start, offset(span.end, true).max(start))
+    }
+
+    fn dependency<'a>(
+        &self,
+        node: &'a Instance<'_>,
+        alias: &str,
+        span: Span,
+    ) -> Result<&'a String, Failure> {
+        node.direct
+            .get(alias)
+            .map(|edge| &edge.target)
+            .ok_or_else(|| {
+                self.failure(
+                    "undeclared_dependency",
+                    span,
+                    format!("No direct dependency @{alias} in {}", self.id.owner),
+                )
+            })
+    }
+
+    /// Each parser-expanded leaf may name a different module. Keep the
+    /// original item position for errors in each generated declaration.
+    fn group(
+        &mut self,
+        leaves: &[UseDecl],
+        tokens: &[Token],
+        symbols: &Symbols,
+        node: &Instance<'_>,
+        source: &mut String,
+    ) -> Result<(), Failure> {
+        let starts = leaves
+            .iter()
+            .map(|u| u.path[0].span.start)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut external = BTreeMap::new();
+        for pair in tokens.windows(2) {
+            let marker = pair[0].span;
+            if pair[0].kind == TokenKind::Hash && self.text.as_bytes()[marker.start] == b'@' {
+                if self.text[..marker.start]
+                    .ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    return Err(self.failure("parse", marker, "Expected a separate external path"));
+                }
+                if !starts.contains(&pair[1].span.start) {
+                    return Err(self.failure(
+                        "parse",
+                        marker,
+                        "An external alias must start its import path",
+                    ));
+                }
+                external.insert(pair[1].span.start, marker);
+            }
+        }
+        for u in leaves {
+            let (item, prefix) = u
+                .path
+                .split_last()
+                .ok_or_else(|| Failure::graph("Missing import"))?;
+            let first = &u.path[0];
+            let marker = external.get(&first.span.start);
+            let (owner, modules) = if let Some(marker) = marker {
+                let owner = self.dependency(node, &first.text, marker.cover(first.span))?;
+                (owner, &prefix[1..])
+            } else {
+                (&self.id.owner, prefix)
+            };
+            if modules.is_empty() {
+                return Err(self.failure(
+                    "unresolved_item",
+                    item.span,
+                    "An import needs a module and item",
+                ));
+            }
+            let name = modules
+                .iter()
+                .map(|p| p.text.as_str())
+                .collect::<Vec<_>>()
+                .join("::");
+            let key = if marker.is_none() && first.text == "std" {
+                name
+            } else {
+                symbols
+                    .keys
+                    .get(&Module {
+                        owner: owner.clone(),
+                        name,
+                    })
+                    .cloned()
+                    .ok_or_else(|| {
+                        self.failure(
+                            "unresolved_item",
+                            item.span,
+                            format!("No such module in {owner}"),
+                        )
+                    })?
+            };
+            let here = source.len();
+            if u.public {
+                source.push_str("pub ");
+            }
+            source.push_str(&format!("use {key}::{};", item.text));
+            self.edits.push((Span::new(here, source.len()), item.span));
+        }
+        // Re-anchor the remainder after the original closing brace and semicolon.
+        let end = leaves[0].span.end;
+        self.edits
+            .push((Span::new(source.len(), source.len()), Span::new(end, end)));
+        Ok(())
     }
 
     fn resolve(&mut self, symbols: &Symbols, node: &Instance<'_>) -> Result<String, Failure> {
@@ -77,15 +187,27 @@ impl Original<'_> {
             .map_err(|e| self.failure("parse", e.span, e.message))?;
         // Preserve byte offsets when removing the external marker. The
         // ordinary syntax determines whether a path ends in a variant.
-        let variants = super::variants::starts(
-            &parse_module(&self.text.replace('@', " "))
-                .map_err(|e| self.failure("parse", e.span, e.message))?,
-        );
+        let parsed = parse_module(&self.text.replace('@', " "))
+            .map_err(|e| self.failure("parse", e.span, e.message))?;
+        let variants = super::variants::starts(&parsed);
+        let mut imports = parsed.uses.chunk_by(|a, b| a.span == b.span).peekable();
         let mut source = String::new();
         let mut copied = 0;
         let mut i = 0;
         while i < tokens.len() {
             let start = tokens[i].span.start;
+            if let Some(leaves) = imports.next_if(|group| group[0].span.start == start) {
+                let end = leaves[0].span.end;
+                let after = i + tokens[i..].partition_point(|t| t.span.start < end);
+                let statement = &tokens[i..after];
+                if statement.iter().any(|t| t.kind == TokenKind::LBrace) {
+                    source.push_str(&self.text[copied..start]);
+                    self.group(leaves, statement, symbols, node, &mut source)?;
+                    copied = end;
+                    i = after;
+                    continue;
+                }
+            }
             let external = tokens[i].kind == TokenKind::Hash && self.text.as_bytes()[start] == b'@';
             if external
                 && i > 0
@@ -121,12 +243,6 @@ impl Original<'_> {
                 }
                 j += 1;
             }
-            let grouped = tokens
-                .get(j)
-                .is_some_and(|t| t.kind == TokenKind::DoubleColon)
-                && tokens
-                    .get(j + 1)
-                    .is_some_and(|t| t.kind == TokenKind::LBrace);
             if parts.is_empty() {
                 if external {
                     return Err(self.failure(
@@ -142,22 +258,12 @@ impl Original<'_> {
             let span = Span::new(start, parts.last().unwrap().1.end);
             let first = parts[0].0;
             let owner = if external {
-                &node
-                    .direct
-                    .get(first)
-                    .ok_or_else(|| {
-                        self.failure(
-                            "undeclared_dependency",
-                            span,
-                            format!("No direct dependency @{first} in {}", self.id.owner),
-                        )
-                    })?
-                    .target
+                self.dependency(node, first, span)?
             } else {
                 &self.id.owner
             };
             let path = &parts[usize::from(external)..];
-            let suffix = usize::from(!grouped) + usize::from(variants.contains(&parts[0].1.start));
+            let suffix = 1 + usize::from(variants.contains(&parts[0].1.start));
             let count = path.len().saturating_sub(suffix);
             if count == 0 {
                 if external {

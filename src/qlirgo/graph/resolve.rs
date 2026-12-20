@@ -197,6 +197,7 @@ impl Graph {
                 (
                     name.as_str(),
                     Instance {
+                        manifest_label: n.qrate.manifest_label(),
                         version: &m.qrate.version,
                         source_root: &m.source.root,
                         files: n.qrate.files(),

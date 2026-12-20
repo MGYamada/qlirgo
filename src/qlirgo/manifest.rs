@@ -96,6 +96,10 @@ impl CapturedQrate {
         &self.manifest
     }
 
+    pub(super) fn manifest_label(&self) -> &str {
+        &self.manifest_name
+    }
+
     pub(super) fn files(&self) -> &Files {
         &self.files
     }

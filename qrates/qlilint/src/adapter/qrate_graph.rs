@@ -42,6 +42,8 @@ pub struct Edge {
 pub struct Instance<'a> {
     pub version: &'a str,
     pub source_root: &'a str,
+    /// Top-level file selected by the caller, including a custom root name.
+    pub manifest_label: &'a str,
     /// Original manifest labels and all relative paths in the declared roots.
     pub files: &'a BTreeMap<String, Vec<u8>>,
     pub direct: BTreeMap<String, Edge>,
@@ -65,6 +67,7 @@ pub struct FrozenGraph<'a> {
 pub struct Identity {
     pub instance_id: String,
     pub input_id: String,
+    pub manifest_label: String,
     pub configuration_id: String,
     /// Canonical module name to original qrate-relative path.
     pub modules: BTreeMap<String, String>,

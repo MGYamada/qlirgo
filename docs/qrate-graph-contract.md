@@ -55,7 +55,10 @@ text in the graph. The existing per-qrate and ordinary checker limits
 also apply.
 
 From `app`, use the following commands. All accept `--manifest-path`
-and `--format=json`.
+and `--format=json`. Pass the same custom filename for locking and
+checking when using `--manifest-path=Custom.toml`. The selected file
+declares the root even if a conventional manifest also exists. The
+reserved output `Qlirgo.lock` cannot act as a graph manifest.
 
 | Command | Reads and effects |
 | --- | --- |
@@ -87,7 +90,8 @@ produce `lock_missing` or `lock_drift` before any native check.
   executable. The checker digest covers the selected file. No absolute
   launch path is a lock key. The same files may move together.
 - Each `[[qrate]]` binds the logical name, exact version, edition,
-  digest of the selected manifest labels and bytes, and declared direct
+  `selected-manifest` filename, digest of all captured top-level
+  manifest labels and bytes, and declared direct
   aliases with their paths, versions and package names. Names are unique
   in the graph. An alias therefore selects exactly one node.
 - Every dependency also carries `content-id` and `instance-id`.
@@ -111,6 +115,9 @@ external form must be distinct in imports, calls, type paths and public
 re-exports. Lookup starts in the **referring** instance's direct edges.
 Neither fully qualifying a path nor knowing a target ID grants access.
 Missing aliases never fall back to local modules or transitive dependencies.
+Grouped uses resolve each full leaf path, including
+`use @gates::{api::run, api::State};`. Enum constructors and match
+labels preserve their type name if a module has the same spelling.
 
 For `app → gates → algebra`, only `gates` can import from `algebra` until
 `app` declares its own edge. A public re-export of `algebra::api::State`
@@ -123,8 +130,8 @@ An identically shaped local enum remains a different type.
 ## Checking and report binding
 
 Qlirgo freezes immutable input tables. The canonical qlilint checker
-adapter includes the exact [Qleisli graph module](https://github.com/MGYamada/Qleisli/tree/c716988419531a0905a7aecc02ef2f8771f1297f/src/qrate_graph)
-and [entry point](https://github.com/MGYamada/Qleisli/blob/c716988419531a0905a7aecc02ef2f8771f1297f/src/qrate_graph.rs).
+adapter includes the exact [Qleisli graph module](https://github.com/MGYamada/Qleisli/tree/42e95cf959ccc1ae81fac9423db8f1dd690b9de1/src/qrate_graph)
+and [entry point](https://github.com/MGYamada/Qleisli/blob/42e95cf959ccc1ae81fac9423db8f1dd690b9de1/src/qrate_graph.rs).
 The bridge supplies the private digest interface with the existing
 `sha2` library. This source backport keeps the released
 `qleisli-tooling = "=0.3.3"` library, std and matching native checker

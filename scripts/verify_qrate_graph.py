@@ -190,6 +190,40 @@ class GraphCLI(unittest.TestCase):
         self.assertEqual(origins["app::main::State::echo"], "app::State::echo")
         self.assertEqual(origins["app::main::@gates::api::State::One"], "algebra::api::State")
 
+    def test_custom_manifest_selection_and_grouped_imports(self):
+        materialize(self.home, self.cases["reexport-and-local"])
+        app = self.home / "app"
+        standard = app / "Qlirgo.toml"
+        custom = app / "Custom.toml"
+        standard.rename(custom)
+        select = "--manifest-path=Custom.toml"
+        main = app / "src/main.qli"
+        main.write_text("use @gates::{api::run, api::State};\n"
+                        "pub unitary fn f(q: Q<State>) -> Q<State> { run(q) }\n")
+        self.cli(app, "lock", select)
+        lock = app / "Qlirgo.lock"
+        first = self.cli(app, "check", select)["result"]
+        self.assertEqual(first["graph"]["origins"]["app::main::State"], "algebra::api::State")
+        self.assertEqual(first["graph"]["instances"]["app"]["selected_manifest"], "Custom.toml")
+        standard.write_text(custom.read_text().split("[dependencies]")[0])
+        self.rejected(app, "check", select, code="lock_drift")
+        self.cli(app, "lock", "--update", select)
+        now = self.cli(app, "check", select)["result"]
+        self.assertNotEqual(now["input_id"], first["input_id"])
+        self.assertEqual(now["graph"]["subject_id"], first["graph"]["subject_id"])
+        row = next(n for n in tomllib.loads(lock.read_text())["qrate"] if n["name"] == "app")
+        self.assertEqual(row["selected-manifest"], "Custom.toml")
+        previous = lock.read_bytes()
+        self.rejected(app, "check", code="lock_drift")
+        self.assertEqual(lock.read_bytes(), previous)
+        for source in (app / "src").glob("*.qli"):
+            source.unlink()
+        standard.unlink()
+        custom.write_text(custom.read_text().split("[dependencies]")[0])
+        self.cli(app, "lock", "--update", select)
+        empty = self.cli(app, "check", select)["result"]
+        self.assertEqual(empty["qleisli_check"]["reason"], "no_sources")
+
     def test_resolution_and_atomic_update(self):
         materialize(self.home, self.cases["declared-qualified"])
         app = self.home / "app"
