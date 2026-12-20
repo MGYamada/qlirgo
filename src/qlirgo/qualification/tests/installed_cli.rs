@@ -264,6 +264,38 @@ fn exercise_cli(layout: Layout) {
             );
         }
     }
+    // Local dependency selection uses the same acquired pair on every route.
+    // An ambient override also must not be run by a trial or lock operation.
+    for name in ["app", "gates"] {
+        invoke(&["new", name], 0, true);
+    }
+    let graph = root.join("app/Qlirgo.toml");
+    let mut manifest = fs::read_to_string(&graph).unwrap();
+    manifest.push_str("\n[dependencies]\ngates = { path = \"../gates\" }\n");
+    fs::write(&graph, manifest).unwrap();
+    fs::write(
+        root.join("gates/src/main.qli"),
+        "pub unitary fn keep(q: Q<Bit>) -> Q<Bit> { q }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/src/main.qli"),
+        "pub unitary fn forward(q: Q<Bit>) -> Q<Bit> { @gates::main::keep(q) }",
+    )
+    .unwrap();
+    let graph = graph.to_str().unwrap();
+    let locked = invoke(&["lock", "--manifest-path", graph], 0, true);
+    assert!(locked["result"]["native_decisions"].is_null());
+    for trial in ["--trial", "--locked"] {
+        let result = &invoke(&["check", trial, "--manifest-path", graph], 0, true)["result"];
+        assert_eq!(result["graph"]["route"], json!(route));
+        assert_eq!(
+            result["graph"]["checker_sha256"],
+            snapshot["executables"]["kernel"]["sha256"]
+        );
+        assert_eq!(result["qualification"]["checker_path"], json!(checker));
+        assert!(result["qualification"]["native_requests"].as_u64().unwrap() > 0);
+    }
     if !bound {
         // A second installation with byte-identical companions is still
         // not the physical installation of this executable.

@@ -6,6 +6,29 @@ use std::path::Path;
 use qleisli::frontend::ast::{FnKind, TypeDeclKind};
 use qleisli::frontend::project::{ModuleOrigin, Project, SourcePolicy};
 use qleisli::interchange::native::Kernel;
+use qleisli::{edition, frontend, interchange};
+
+// Source-compatible bridge for the pinned linked frontend. Keep the
+// upstream graph module byte-identical and adapt only the private hash API.
+pub mod qrate_graph;
+mod digest {
+    use sha2::Digest;
+    pub(super) fn sha256(bytes: &[u8]) -> String {
+        format!("{:x}", sha2::Sha256::digest(bytes))
+    }
+    pub(super) struct Sha256(sha2::Sha256);
+    impl Sha256 {
+        pub(super) fn new() -> Self {
+            Self(sha2::Sha256::new())
+        }
+        pub(super) fn update(&mut self, bytes: &[u8]) {
+            self.0.update(bytes);
+        }
+        pub(super) fn finish(self) -> String {
+            format!("{:x}", self.0.finalize())
+        }
+    }
+}
 use serde_json::{Value, json};
 
 use crate::support::report::{Diagnostic, Location};

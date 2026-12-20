@@ -273,7 +273,10 @@ stored verification time or unknown clock. This assumes a trustworthy system
 clock and provides no independent rollback protection. Production issuers,
 trusted time, maximum lifetime and provisioning policy are still open.
 
-All installed modes support native decisions for `doctor` and `check` only.
+All installed modes support native decisions for `doctor` and `check`,
+including graph trials. The [local lock operation](qrate-graph-contract.md)
+also verifies the pair and records the selected image and route. It
+performs no body check and records no native decision.
 They reject `build`, `lint` and `doc --test` until those operations can use
 the same verified pair. Scaffolding and syntax-only operations retain their
 existing behavior. The standalone tools have separate command interfaces.

@@ -9,6 +9,7 @@ mod cli;
 mod doctest;
 mod doctor;
 mod environment;
+mod graph;
 mod manifest;
 mod operations;
 mod project;
@@ -41,7 +42,7 @@ fn isolate_checker(request: &request::Request, args: &[OsString]) -> Result<(), 
         Request::DocumentTest(_) => true,
         Request::Doctor
         | Request::Qrate {
-            operation: QrateOperation::Check,
+            operation: QrateOperation::Check | QrateOperation::Trial | QrateOperation::Lock { .. },
             ..
         } if qualification::installed::qualified_cli()? => false,
         _ => return Ok(()),

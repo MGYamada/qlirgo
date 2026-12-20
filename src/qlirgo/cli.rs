@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check|build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check [--locked|--trial] [--manifest-path=PATH] [--format=json]\nqlirgo lock [--update] [--manifest-path=PATH] [--format=json]\nqlirgo build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -20,6 +20,7 @@ struct Options {
     project_name: Option<String>,
     project_version: Option<String>,
     dry_run: bool,
+    graph_mode: Option<String>,
     qlilint: Option<PathBuf>,
     lint_config: Option<PathBuf>,
     scope_reporting: ScopeReporting,
@@ -168,6 +169,12 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(usage("--style may only be supplied once."));
             }
             options.style = Some(style_argument(arg, &mut remaining).map_err(usage)?);
+        } else if matches!(arg, "--trial" | "--locked" | "--update") {
+            if options.graph_mode.replace(arg.to_owned()).is_some() {
+                return Err(usage(
+                    "Select at most one of --locked, --trial or --update.",
+                ));
+            }
         } else if arg == "--check" {
             if options.check {
                 return Err(usage("--check may only be supplied once."));
@@ -214,6 +221,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         } else if options.command.is_empty() {
             if ![
                 "check",
+                "lock",
                 "build",
                 "lint",
                 "fmt",
@@ -229,7 +237,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             {
                 let mut diagnostic = usage(format!("Unknown command: {arg}"));
                 diagnostic.suggestion = Some(if ["add", "remove", "update", "install", "publish"].contains(&arg) {
-                    "Qlirgo has no qrate registry or dependency management yet. Use a local Qlirgo.toml with check, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation."
+                    "Qlirgo supports local path dependencies only. Use a local Qlirgo.toml with check, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation."
                 } else {
                     "Use qlirgo --help to see supported commands."
                 }.into());
@@ -254,6 +262,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     }
     if options.command.is_empty() {
         return Err(usage("A command is required. Use qlirgo --help."));
+    }
+    match (options.command.as_str(), options.graph_mode.as_deref()) {
+        (_, None) | ("check", Some("--locked" | "--trial")) | ("lock", Some("--update")) => {}
+        _ => {
+            return Err(usage(
+                "Use --locked or --trial with check, and --update with lock.",
+            ));
+        }
     }
     if options.dry_run && options.command != "set-version" {
         return Err(usage("--dry-run applies only to set-version."));
@@ -386,9 +402,15 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
         "metadata" => Request::Metadata {
             manifest: options.manifest,
         },
-        "check" | "build" | "test" => Request::Qrate {
+        "check" | "lock" | "build" | "test" => Request::Qrate {
             operation: match options.command.as_str() {
+                "check" if options.graph_mode.as_deref() == Some("--trial") => {
+                    QrateOperation::Trial
+                }
                 "check" => QrateOperation::Check,
+                "lock" => QrateOperation::Lock {
+                    update: options.graph_mode.is_some(),
+                },
                 "build" => QrateOperation::Build,
                 _ => QrateOperation::Test,
             },

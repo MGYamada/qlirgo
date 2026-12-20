@@ -1,0 +1,210 @@
+//! Resolve each declared path relative to its owner. The filesystem is used
+//! only in this capture phase. No lockfile or ancestor can redirect an edge.
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
+use super::super::{
+    error,
+    manifest::{self, CapturedQrate, Dependency},
+};
+use crate::adapter::qrate_graph::{Edge, Instance};
+use crate::report::Diagnostic;
+use crate::snapshot::InputDirectory;
+
+pub(super) struct Node {
+    pub(super) qrate: CapturedQrate,
+    pub(super) chain: Vec<String>,
+    pub(super) edges: BTreeMap<String, Edge>,
+    route: String,
+}
+
+pub(super) struct Graph {
+    pub(super) root: String,
+    pub(super) nodes: BTreeMap<String, Node>,
+    paths: BTreeMap<PathBuf, String>,
+    total: usize,
+}
+
+fn invalid(detail: impl Into<String>) -> Diagnostic {
+    error("dependency_resolution", "qlirgo", detail)
+}
+
+fn directory(base: &Path, path: &str) -> Result<PathBuf, Diagnostic> {
+    let mut result = base.to_owned();
+    for part in Path::new(path).components() {
+        match part {
+            Component::Normal(name) => {
+                result.push(name);
+                if !std::fs::symlink_metadata(&result).is_ok_and(|m| m.is_dir()) {
+                    return Err(invalid(format!(
+                        "Missing or indirect dependency directory {path:?}"
+                    )));
+                }
+            }
+            Component::ParentDir if result.pop() => {}
+            Component::CurDir => {}
+            _ => return Err(invalid("A dependency needs a local relative path.")),
+        }
+    }
+    Ok(result)
+}
+
+fn require_target(
+    dep: &Dependency,
+    alias: &str,
+    name: &str,
+    version: &str,
+    route: &str,
+) -> Result<(), Diagnostic> {
+    if dep.target(alias) != name {
+        return Err(invalid(format!(
+            "{route} selects {name}, expected {}.",
+            dep.target(alias)
+        )));
+    }
+    if let Some(exact) = &dep.version {
+        if exact != version {
+            return Err(error(
+                "dependency_version",
+                "qlirgo",
+                format!("{route} requires exactly {exact}, found {version}."),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl Graph {
+    pub(super) fn capture(root: CapturedQrate) -> Result<Self, Diagnostic> {
+        let name = root.manifest().qrate.name.clone();
+        let mut graph = Self {
+            root: name.clone(),
+            nodes: BTreeMap::new(),
+            paths: BTreeMap::new(),
+            total: 0,
+        };
+        graph.visit(root, &mut Vec::new(), name)?;
+        Ok(graph)
+    }
+
+    fn visit(
+        &mut self,
+        qrate: CapturedQrate,
+        stack: &mut Vec<String>,
+        route: String,
+    ) -> Result<(), Diagnostic> {
+        let name = &qrate.manifest().qrate.name;
+        if self.paths.len() >= 128 || stack.len() >= 64 {
+            return Err(invalid(
+                "Local graphs support at most 128 directories and 64 levels.",
+            ));
+        }
+        self.total = self
+            .total
+            .saturating_add(qrate.files().values().map(Vec::len).sum::<usize>());
+        if self.total > 256 << 20 {
+            return Err(invalid("Local graph input exceeds 256 MiB."));
+        }
+        if let Some(other) = self.nodes.get(name) {
+            if other.qrate.files() != qrate.files() {
+                return Err(error(
+                    "dependency_conflict",
+                    "qlirgo",
+                    format!(
+                        "Conflicting {name} selections. {} selects {} ({}). {route} selects {} ({}).",
+                        other.route,
+                        other.qrate.manifest().qrate.version,
+                        other.qrate.input_id(),
+                        qrate.manifest().qrate.version,
+                        qrate.input_id()
+                    ),
+                ));
+            }
+        }
+        self.paths
+            .insert(qrate.directory().to_owned(), name.clone());
+        stack.push(name.clone());
+        let mut edges = BTreeMap::new();
+        for (alias, dep) in &qrate.manifest().dependencies {
+            let target = dep.target(alias);
+            let next = format!("{route} -> {target} ({})", dep.path);
+            let path = directory(qrate.directory(), &dep.path)
+                .map_err(|e| invalid(format!("{next}. {}", e.message)))?;
+            if stack.iter().any(|n| n == target) {
+                return Err(error(
+                    "dependency_cycle",
+                    "qlirgo",
+                    format!("Dependency cycle: {} -> {target}", stack.join(" -> ")),
+                ));
+            }
+            if let Some(known) = self.paths.get(&path) {
+                let existing = self
+                    .nodes
+                    .get(known)
+                    .ok_or_else(|| invalid(format!("Cycle through {next} -> {known}")))?;
+                require_target(
+                    dep,
+                    alias,
+                    known,
+                    &existing.qrate.manifest().qrate.version,
+                    &next,
+                )?;
+            } else {
+                let held = InputDirectory::open(&path)?;
+                let canonical = path.join("Qlirgo.toml");
+                let label = match std::fs::symlink_metadata(&canonical) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.join("Qargo.toml"),
+                    _ => canonical,
+                };
+                let child = manifest::capture_graph(Some(&label)).map_err(|mut d| {
+                    d.message = format!("{next}. {}", d.message);
+                    d
+                })?;
+                held.verify()?;
+                if held.identity()? != child.held_directory().identity()? {
+                    return Err(invalid(format!("Dependency directory changed at {next}")));
+                }
+                let selected = &child.manifest().qrate;
+                require_target(dep, alias, &selected.name, &selected.version, &next)?;
+                // Equal copies still resolve their own relative descendants.
+                self.visit(child, stack, next)?;
+            }
+            edges.insert(
+                alias.clone(),
+                Edge {
+                    target: target.into(),
+                    path: dep.path.clone(),
+                    version: dep.version.clone(),
+                },
+            );
+        }
+        qrate.held_directory().verify()?;
+        self.nodes.entry(name.clone()).or_insert_with(|| Node {
+            qrate,
+            chain: stack.clone(),
+            edges,
+            route,
+        });
+        stack.pop();
+        Ok(())
+    }
+
+    pub(super) fn inputs(&self) -> BTreeMap<&str, Instance<'_>> {
+        self.nodes
+            .iter()
+            .map(|(name, n)| {
+                let m = n.qrate.manifest();
+                (
+                    name.as_str(),
+                    Instance {
+                        manifest_label: n.qrate.manifest_label(),
+                        version: &m.qrate.version,
+                        source_root: &m.source.root,
+                        files: n.qrate.files(),
+                        direct: n.edges.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+}

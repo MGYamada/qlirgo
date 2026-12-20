@@ -1,5 +1,6 @@
-"""Check the fixture contract independently of future graph support."""
+"""Check the fixture contract and the pinned graph frontend sources."""
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -15,6 +16,20 @@ class GraphCases(unittest.TestCase):
         entries = cases()
         self.rows = {entry["id"]: entry for entry in entries}
         self.assertEqual(len(self.rows), len(entries))
+
+    def test_upstream_graph_module(self):
+        # MGYamada/Qleisli 15cdee4d744adafb6ecce0ad3198c95dbad2e631, src/
+        directory = Path(__file__).resolve().parents[1] / "qrates/qlilint/src/adapter"
+        expected = {
+            "qrate_graph.rs": "e2776d445a0d036cf3b41d2f5b0eb9e2e172a52e166481b4cf2963915c567542",
+            "qrate_graph/binding.rs": "d6ea53cd21bc44bef9bf19c993e24b740a97be5ee331b65349dbc07e40553a70",
+            "qrate_graph/modules.rs": "e9a97b30f7b5081158fd8af099940dbac21c3fa781c8d661f53b42d223e3165d",
+            "qrate_graph/variants.rs": "bd2ad7b2a1996e8584c9d16ba3b6973d6170957eb2638823b8db53f7c1315fcf",
+        }
+        self.assertEqual({p.relative_to(directory).as_posix() for p in directory.rglob("*.rs")},
+                         set(expected))
+        for name, identity in expected.items():
+            self.assertEqual(hashlib.sha256((directory / name).read_bytes()).hexdigest(), identity)
 
     def test_closed_captures(self):
         for row in self.rows.values():

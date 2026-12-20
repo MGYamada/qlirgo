@@ -30,29 +30,39 @@ fn qrate_operation(
 }
 
 #[cfg(unix)]
-pub(super) fn check_with_kernel(
+pub(super) fn qualified_operation(
+    operation: QrateOperation,
     manifest: Option<&Path>,
-    kernel: &Kernel,
+    selection: super::graph::Selection<'_>,
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
-    qrate_operation_with_verifier(
-        QrateOperation::Check,
-        manifest,
-        Some(kernel),
-        ToolIdentity::verify,
-    )
+    qrate_operation_with_verifier(operation, manifest, Some(selection), |host| {
+        host.verify()?;
+        verify()
+    })
 }
 
 fn qrate_operation_with_verifier(
     operation: QrateOperation,
     manifest: Option<&Path>,
-    kernel: Option<&Kernel>,
+    selection: Option<super::graph::Selection<'_>>,
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
-    let qrate = manifest::capture(manifest)?;
+    let qrate = manifest::capture_graph(manifest)?;
+    let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+    if matches!(operation, QrateOperation::Lock { .. })
+        || (matches!(operation, QrateOperation::Check | QrateOperation::Trial)
+            && (!qrate.manifest().dependencies.is_empty()
+                || (matches!(operation, QrateOperation::Check) && super::graph::has_lock(&qrate)?)))
+    {
+        return super::graph::execute(qrate, operation, selection.as_ref(), &orchestrator, verify);
+    }
+    let qrate = qrate.single()?;
+    let selected = selection.map(|s| Kernel::new(s.path, qleisli::edition::Edition::E2026));
+    let kernel = selected.as_ref();
     if let QrateOperation::Build = operation {
         qrate.held_directory().editable_root()?;
     }
-    let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let tool = orchestrator.to_value();
     if let QrateOperation::Test = operation {
         verify(&orchestrator)?;

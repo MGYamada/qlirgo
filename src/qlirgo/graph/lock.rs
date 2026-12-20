@@ -1,0 +1,202 @@
+//! Canonical, portable lock bytes. Reading a lock can only detect drift.
+//! The checker never consumes a lock as a source or as prior evidence.
+use super::super::{error, manifest::Dependency};
+use super::resolve::Graph;
+use crate::adapter::qrate_graph::{Binding, PROFILE, PROTOCOL};
+use crate::report::Diagnostic;
+use crate::snapshot::{Files, InputDirectory, digest_files};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+
+pub(super) const NAME: &str = "Qlirgo.lock";
+
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+struct Lock<'a> {
+    schema_version: u32,
+    root: &'a str,
+    frontend: &'a str,
+    frontend_image: &'a str,
+    route: &'a str,
+    native_checker: Option<&'a str>,
+    std_content_id: &'a str,
+    profile: &'static str,
+    protocol: &'static str,
+    qrate: Vec<Selection<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+struct Selection<'a> {
+    name: &'a str,
+    version: &'a str,
+    edition: &'a str,
+    selected_manifest: &'a str,
+    manifest_id: String,
+    content_id: Option<&'a str>,
+    instance_id: Option<&'a str>,
+    dependencies: &'a BTreeMap<String, Dependency>,
+}
+
+pub(super) fn encode(graph: &Graph, binding: &Binding) -> Result<Vec<u8>, Diagnostic> {
+    let mut qrate = Vec::new();
+    for (name, node) in &graph.nodes {
+        let selected = node.qrate.manifest();
+        let labels: Files = node
+            .qrate
+            .files()
+            .iter()
+            .filter(|(k, _)| !k.contains('/'))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let id = &binding.instances[name];
+        let dep = name != &graph.root;
+        qrate.push(Selection {
+            name,
+            version: &selected.qrate.version,
+            edition: super::super::manifest::QLEISLI_EDITION,
+            selected_manifest: node.qrate.manifest_label(),
+            manifest_id: digest_files("qlirgo.manifests.v1", &labels),
+            content_id: dep.then_some(node.qrate.input_id()),
+            instance_id: dep.then_some(&id.instance_id),
+            dependencies: &selected.dependencies,
+        });
+    }
+    let lock = Lock {
+        schema_version: 1,
+        root: &graph.root,
+        frontend: &binding.frontend,
+        frontend_image: &binding.host_image,
+        route: &binding.route,
+        native_checker: binding.checker.as_deref(),
+        std_content_id: &binding.std_id,
+        profile: PROFILE,
+        protocol: PROTOCOL,
+        qrate,
+    };
+    toml::to_string(&lock)
+        .map(String::into_bytes)
+        .map_err(|e| error("lock_encoding", "qlirgo", e.to_string()))
+}
+
+pub(super) fn previous(dir: &InputDirectory) -> Result<Option<Vec<u8>>, Diagnostic> {
+    dir.read_regular_if_exists(OsStr::new(NAME))
+}
+
+pub(super) fn drift(previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
+    let mut d = if let Some(bytes) = previous {
+        let parse = |b: &[u8]| std::str::from_utf8(b).ok()?.parse::<toml::Table>().ok();
+        let reason = match (parse(bytes), parse(expected)) {
+            (Some(old), Some(new)) => {
+                let mut changed = Vec::new();
+                for (key, value) in &new {
+                    if key != "qrate" && old.get(key) != Some(value) {
+                        changed.push(key.to_owned());
+                    }
+                }
+                if let Some(nodes) = new.get("qrate").and_then(toml::Value::as_array) {
+                    for node in nodes {
+                        if !old
+                            .get("qrate")
+                            .and_then(toml::Value::as_array)
+                            .is_some_and(|rows| rows.contains(node))
+                        {
+                            changed.push(node["name"].as_str().unwrap_or("qrate").into());
+                        }
+                    }
+                }
+                if changed.is_empty() {
+                    "noncanonical lock or inventory".into()
+                } else {
+                    changed.join(", ")
+                }
+            }
+            _ => "invalid lock".into(),
+        };
+        error(
+            "lock_drift",
+            "qlirgo",
+            format!("{NAME} differs from the selected graph ({reason})."),
+        )
+    } else {
+        error(
+            "lock_missing",
+            "qlirgo",
+            format!("The root qrate needs {NAME}."),
+        )
+    };
+    d.suggestion = Some(
+        "Use qlirgo check --trial to inspect local edits. Use qlirgo lock --update to record the selected inputs.".into(),
+    );
+    d
+}
+
+#[cfg(unix)]
+pub(super) fn install(
+    graph: &Graph,
+    before: Option<&[u8]>,
+    bytes: &[u8],
+    verify: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    use crate::publication::{FileInstallError, install_file_at};
+    use rustix::fs::{AtFlags, FileType, FlockOperation, flock, statat};
+    let problem = |message: String| error("lock_write", "qlirgo", message);
+    let root = graph.nodes[&graph.root].qrate.held_directory();
+    root.editable_root()?;
+    let held = root.held_file()?;
+    flock(&held, FlockOperation::NonBlockingLockExclusive).map_err(|e| problem(e.to_string()))?;
+    let state = || {
+        let stat = match statat(&held, NAME, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => stat,
+            Err(rustix::io::Errno::NOENT) => return Ok(None),
+            Err(e) => return Err(problem(e.to_string())),
+        };
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+            || stat.st_nlink != 1
+            || stat.st_uid != rustix::process::geteuid().as_raw()
+            || stat.st_mode & 0o222 == 0
+        {
+            return Err(problem(format!(
+                "{NAME} must be a writable, singly linked file owned by this user."
+            )));
+        }
+        #[allow(clippy::unnecessary_cast)]
+        Ok(Some((
+            stat.st_dev,
+            stat.st_ino,
+            (stat.st_mode & 0o777) as u32,
+        )))
+    };
+    let expected = state()?;
+    if expected.is_some() != before.is_some() {
+        return Err(problem(format!("{NAME} changed during capture.")));
+    }
+    install_file_at(root, NAME, bytes, expected.map(|s| s.2), || {
+        for node in graph.nodes.values() {
+            node.qrate.held_directory().verify()?;
+        }
+        if state()? != expected || previous(root)?.as_deref() != before {
+            return Err(problem(format!("{NAME} changed during capture.")));
+        }
+        verify()
+    })
+    .map_err(|failure| match failure {
+        FileInstallError::BeforeInstall(d) => d,
+        FileInstallError::Publication(e) => problem(e.to_string()),
+    })
+}
+
+#[cfg(not(unix))]
+pub(super) fn install(
+    _: &Graph,
+    _: Option<&[u8]>,
+    _: &[u8],
+    _: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    Err(error(
+        "lock_write",
+        "qlirgo",
+        "Atomic lock installation requires a supported Unix host.",
+    ))
+}

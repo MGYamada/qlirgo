@@ -24,6 +24,30 @@ pub(super) struct Manifest {
     pub(super) source: Root,
     pub(super) tests: Root,
     pub(super) docs: Root,
+    #[serde(default)]
+    pub(super) dependencies: BTreeMap<String, Dependency>,
+}
+
+#[derive(Clone, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Dependency {
+    pub(super) path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) package: Option<String>,
+}
+
+impl Dependency {
+    pub(super) fn target<'a>(&'a self, alias: &'a str) -> &'a str {
+        self.package.as_deref().unwrap_or(alias)
+    }
+}
+
+fn invalid_dependency(message: impl Into<String>) -> Diagnostic {
+    let mut d = Diagnostic::error("invalid_manifest", "qlirgo", message);
+    d.suggestion = Some("Use [dependencies] with a direct alias, a local path and optionally an exact version. The linked Qleisli toolchain selects its canonical std. Keep Rust dependencies in developer Cargo.toml outside the qrate.".into());
+    d
 }
 
 #[derive(Deserialize)]
@@ -53,8 +77,27 @@ pub(super) struct CapturedQrate {
 }
 
 impl CapturedQrate {
+    pub(super) fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    pub(super) fn single(self) -> Result<Self, Diagnostic> {
+        if !self.manifest.dependencies.is_empty() {
+            return Err(Diagnostic::error(
+                "graph_operation",
+                "qlirgo",
+                "Local dependencies require qlirgo check or qlirgo lock. This command supports single qrates only.",
+            ));
+        }
+        Ok(self)
+    }
+
     pub(super) fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    pub(super) fn manifest_label(&self) -> &str {
+        &self.manifest_name
     }
 
     pub(super) fn files(&self) -> &Files {
@@ -433,6 +476,10 @@ fn open_roots(
 }
 
 pub(super) fn capture(explicit: Option<&Path>) -> Result<CapturedQrate, Diagnostic> {
+    capture_graph(explicit)?.single()
+}
+
+pub(super) fn capture_graph(explicit: Option<&Path>) -> Result<CapturedQrate, Diagnostic> {
     capture_inputs(explicit, false, |_| {})
 }
 
@@ -440,7 +487,7 @@ pub(super) fn capture_document(
     explicit: Option<&Path>,
     include_proofs: bool,
 ) -> Result<CapturedQrate, Diagnostic> {
-    capture_inputs(explicit, include_proofs, |_| {})
+    capture_inputs(explicit, include_proofs, |_| {})?.single()
 }
 
 #[cfg(test)]
@@ -626,16 +673,10 @@ pub(super) fn parse_manifest(
         );
         return Err(diagnostic);
     }
-    if parsed.get("dependencies").is_some() || parsed.get("dev-dependencies").is_some() {
-        let mut diagnostic = Diagnostic::error(
-            "invalid_manifest",
-            "qlirgo",
-            "Qlirgo manifest schema 2 does not support dependency tables.",
-        );
-        diagnostic.suggestion = Some(
-            "Remove [dependencies] and [dev-dependencies] from Qlirgo.toml. The linked Qleisli toolchain selects its canonical std; to use another std version, select the matching Qleisli toolchain. Use local Qleisli source modules; keep Rust engine dependencies in developer Cargo.toml outside the qrate. Qrate dependency resolution is deferred.".into(),
-        );
-        return Err(diagnostic);
+    if parsed.get("dev-dependencies").is_some() {
+        return Err(invalid_dependency(
+            "Development dependency tables are unsupported.",
+        ));
     }
     let roots: Vec<_> = [("source", "src"), ("tests", "tests"), ("docs", "docs")]
         .into_iter()
@@ -693,9 +734,36 @@ pub(super) fn parse_manifest(
     }
     // Decode the original text to preserve TOML field types; Value converts datetimes to strings.
     let manifest: Manifest = toml::from_str(text).map_err(|e| {
+        if parsed.get("dependencies").is_some() {
+            return invalid_dependency(format!("Invalid {name}: {e}"));
+        }
         Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
     })?;
     let roots = validate_manifest_fields(&manifest)?;
+    for (alias, dep) in &manifest.dependencies {
+        use qleisli::frontend::lexer::{Token, TokenKind, lex};
+        if alias == "std"
+            || dep.target(alias) == "std"
+            || !valid_qrate_name(dep.target(alias))
+            || !matches!(
+                lex(alias).as_deref(),
+                Ok([Token { kind: TokenKind::Ident(id), .. }, Token { kind: TokenKind::Eof, .. }])
+                    if id == alias && id != "_"
+            )
+            || dep.path.is_empty()
+            || dep.path.starts_with('/')
+            || dep.path.contains(['\\', ':', '\0'])
+            || dep.path.split('/').any(str::is_empty)
+            || dep
+                .version
+                .as_deref()
+                .is_some_and(|v| !valid_qrate_version(v))
+        {
+            return Err(invalid_dependency(format!(
+                "Invalid local dependency {alias:?}. Bundled std is reserved. Each dependency requires an identifier, a relative path and, when specified, an exact version."
+            )));
+        }
+    }
     Ok((manifest, roots))
 }
 

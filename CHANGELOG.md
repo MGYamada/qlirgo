@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resolve and lock local path dependencies offline. Check original module
+  boundaries and all reachable bodies with the linked Qleisli graph adapter.
+  Add `check --trial`, `lock` and `lock --update` for local edits (#178).
+
 - Recheck historical releases independently of Latest, validate signed
   release tags against the pinned SSH signer and verify the fixed elan
   and cargo-deny downloads before extraction (#286, #298, #299).
