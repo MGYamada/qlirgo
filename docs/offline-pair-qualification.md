@@ -47,14 +47,18 @@ It names `qleisli_version`, `qlirgo_version`, `edition`, `qrate_schema`, `profil
 `std_content_id` and `support_crate_sha256`, which must match the snapshot.
 `native.request` is `QLR1` and `native.response` is `qleisli.native-result 4`
 for ordinary verification. `rinfty.format` is `rinfty-sparse-v1`.
-For 0.3.2 and 0.3.3, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
+For 0.3.2, 0.3.3 and 0.3.4, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
 `rinfty.write` is `wide_gmp`. The 0.3.1 rehearsal reads and writes `word_u64`.
-All three declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
+All four declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
 `max_exponent` of 1000000 in `rinfty`.
 Each declaration describes a reviewed profile. The separate wide fixture and
 package tests establish the behavior of the exact runtime on each host.
 
 ### Compatibility declarations for 0.3.3
+
+The 0.3.4 pair keeps this runtime contract. Both product versions, the
+bundled std identity, the support archive and the installed executables
+must match the selected release. Each version needs independent records.
 
 The [finite matrix cutover](https://github.com/MGYamada/Qleisli/issues/458)
 requires declaration schema 2 and a `runtime` object. The independently

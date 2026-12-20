@@ -1,9 +1,15 @@
-name: Select the Qleisli 0.3.3 checker
+name: Select the matching Qleisli checker
 description: Extract the reviewed native checker for developer and package tests
+inputs:
+  version:
+    description: Exact Qleisli version linked by the reviewed qlirgo release
+    required: true
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        CHECKER_VERSION: ${{ inputs.version }}
       run: |
-        python3 -B "$GITHUB_ACTION_PATH/prepare.py" "$RUNNER_TEMP/release-kernel"
+        python3 -B "$GITHUB_ACTION_PATH/prepare.py" "$RUNNER_TEMP/release-kernel" "$CHECKER_VERSION"
         printf 'QLEISLI_KERNEL=%s\n' "$RUNNER_TEMP/release-kernel/bin/qleisli-kernel" >> "$GITHUB_ENV"

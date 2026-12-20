@@ -2,9 +2,9 @@
 //! The checker never consumes a lock as a source or as prior evidence.
 use super::super::{error, manifest::Dependency};
 use super::resolve::Graph;
-use crate::adapter::qrate_graph::{Binding, PROFILE, PROTOCOL};
 use crate::report::Diagnostic;
 use crate::snapshot::{Files, InputDirectory, digest_files};
+use qleisli::qrate_graph::{Binding, PROFILE, PROTOCOL};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;

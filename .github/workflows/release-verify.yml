@@ -6,7 +6,7 @@ on:
       version:
         description: Published version to verify
         required: true
-        default: "0.3.2"
+        default: "0.3.4"
         type: string
       pinned_only:
         description: Recheck a historical version without claiming Latest or default installer verification
@@ -14,7 +14,7 @@ on:
         required: false
         default: false
       before_promotion:
-        description: Verify public 0.3.3 with Latest still at 0.3.2
+        description: Verify public 0.3.4 with Latest still at 0.3.3
         type: boolean
         required: false
         default: false
@@ -191,6 +191,8 @@ jobs:
       - name: Prepare the reviewed Qleisli checker
         if: needs.review.outputs.registry == 'true'
         uses: ./.github/actions/release-kernel
+        with:
+          version: ${{ needs.review.outputs.support_version }}
       - name: Verify the native archive and local installation
         shell: bash
         run: |

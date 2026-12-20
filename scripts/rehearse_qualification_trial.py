@@ -97,7 +97,7 @@ def exercise(root, binaries, target, route, registry_bin):
                    "write": "wide_gmp", "max_wire_bytes": 262144, "max_terms": 4096,
                    "max_exponent": 1_000_000},
     }
-    if version == "0.3.3":
+    if version in ("0.3.3", "0.3.4"):
         compatibility.update(schema=2, runtime={
             "finite_matrix": {"format": "qleisli.finite-matrix", "domain": "rinfty-dyadic",
                               "read": [2], "write": 2, "max_dimension": 256},

@@ -1,9 +1,9 @@
 # Captured local qrate graphs
 
-The development build implements the offline workflow in
+The qlirgo 0.3.4 CLI implements the offline workflow in
 [issue #178](https://github.com/MGYamada/qlirgo/issues/178) using the
 [shared cases from #177](https://github.com/MGYamada/qlirgo/issues/177).
-The released 0.3.3 CLI predates this workflow.
+Use 0.3.4 for local dependencies. The 0.3.3 CLI predates this workflow.
 
 ## Declare and check local paths
 
@@ -129,13 +129,10 @@ An identically shaped local enum remains a different type.
 
 ## Checking and report binding
 
-Qlirgo freezes immutable input tables. The canonical qlilint checker
-adapter includes the exact [Qleisli graph module](https://github.com/MGYamada/Qleisli/tree/15cdee4d744adafb6ecce0ad3198c95dbad2e631/src/qrate_graph)
-and [entry point](https://github.com/MGYamada/Qleisli/blob/15cdee4d744adafb6ecce0ad3198c95dbad2e631/src/qrate_graph.rs).
-The bridge supplies the private digest interface with the existing
-`sha2` library. This source backport keeps the released
-`qleisli-tooling = "=0.3.3"` library, std and matching native checker
-together. The embedded module and the caller's release route are
+Qlirgo freezes immutable input tables and passes them to the
+`qrate_graph` module in `qleisli-tooling = "=0.3.4"`. The same library
+provides the bundled std and the adapter for the matching native checker.
+The linked code and the caller's release route are
 covered by the host identity. Managed installations use the existing
 qualified pair for both lock and check. A developer path remains a
 local selection without a publisher claim.

@@ -202,7 +202,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         legacy = dict(name="qleisli", req="=0.3.1", source=verify_package.REGISTRY)
         support = dict(name="qleisli-tooling", rename="qleisli", req="=0.3.2", source=verify_package.REGISTRY)
         verify_package.check_packaged_dependency([legacy], "0.3.1")
-        for version, other in (("0.3.2", "0.3.3"), ("0.3.3", "0.3.2")):
+        for version, other in (("0.3.2", "0.3.3"), ("0.3.3", "0.3.2"), ("0.3.4", "0.3.3")):
             linked = dict(support, req="=" + version)
             verify_package.check_packaged_dependency([linked], version)
             for invalid in ([], [legacy], [linked, legacy], [dict(linked, rename=None)],
@@ -213,7 +213,7 @@ class ReleaseMetadataTests(unittest.TestCase):
                 with self.subTest(version=version, dependencies=invalid), self.assertRaisesRegex(RuntimeError, "registry Qleisli"):
                     verify_package.check_packaged_dependency(invalid, version)
         with self.assertRaisesRegex(RuntimeError, "Unreviewed"):
-            verify_package.check_packaged_dependency([dict(support, req="=0.3.4")], "0.3.4")
+            verify_package.check_packaged_dependency([dict(support, req="=0.3.5")], "0.3.5")
 
     def test_explicit_symlink_kernel_is_normalized_in_actual_execution_environment(self):
         real = self.root / "kernel"

@@ -1,5 +1,61 @@
 # Release checklist
 
+## Preparing the v0.3.4 official pair
+
+### Registry support crate for 0.3.4
+
+Use the [0.3.4 support archive](https://crates.io/crates/qleisli-tooling/0.3.4)
+under the alias `qleisli` in all four workspaces. Its SHA-256 is
+`2e342f95d23092d91a99e0df5c6c091d0f1d55e41413d12f57134fabccbf6337`.
+Compare the exact archive to the registry index and the approved upstream
+package. Check the extracted files and the sources and checksums in each
+lockfile. The graph reader comes from the linked library. Verify both the relocated graph corpus and the
+failure cases for stale locks before packaging.
+
+Keep the [source rehearsal](https://github.com/MGYamada/qlirgo/commit/cf0138d1ef17d2e87bf05dc16f9a92c190f37963)
+and its local Cargo patch outside this release. The lockfiles in the source
+rehearsal do not authenticate a registry download. Preserve the version
+pins for rustix 1.1.6 and libc 0.2.191 and audit all four workspaces under
+the [shared policy](../deny.toml).
+
+Use the [developer checker action](../.github/actions/release-kernel/prepare.py)
+to verify the archive and checker independently on each host. Pass the exact
+Qleisli version in the action's `version` input. CI and native distribution
+tests select `0.3.4`. Published-release verification derives the version
+from the reviewed tag's support dependency, including for 0.3.2 and 0.3.3.
+Keep both SHA-256 pins for each version and host. Check the archive before
+extraction and the extracted checker before execution. Reject an unknown
+version or host before downloading anything.
+
+For the [stdlib record](#replaying-the-stdlib-verification-record), bind the exact
+Qleisli release checkout, signed Apple Silicon CLI and kernel, and an
+independently hashed development build of the registry-linked qlirgo. Use
+Cargo 1.99.1 with `CARGO_PROFILE_DEV_DEBUG=0`. Run
+`scripts/verify_stdlib_evidence.py` with `--qleisli-version 0.3.4` and the
+three expected executable digests. Compare the generated record to the
+checked-in bytes, including the Lean declaration and proof identity.
+
+### Qualify and publish the 0.3.4 pair
+
+Apply the [route checks](#qualify-the-distribution-routes) to 0.3.4 and
+preserve the published 0.3.3 artifacts. Follow the
+[trial procedure](pair-trials.md) on all supported hosts and review each
+registry installation and each prebuilt bundle independently. Capture the
+exact Cargo tracking files and test the offline checks from a clean prefix.
+Verify the signed tag against [the pinned key](../scripts/release-signers)
+before pushing, then compare the remote tag object with the verified local
+object before release. Use the [release order](#tag-and-release-order).
+
+After publication approval, leave Latest on 0.3.3 and run
+**Verify published release** with version `0.3.4`, previous version
+`0.3.3` and `before_promotion` enabled. Supply the checked commit, both
+approved registry archive digests and the SHA-256 of the candidate's
+`SHA256SUMS`. Confirm the default installation still selects 0.3.3 and
+an explicit 0.3.4 installation selects the reviewed bytes. Check the
+upgrade and both [activated routes](offline-pair-qualification.md) on
+all three hosts. After separate promotion approval, repeat the verification
+with `before_promotion` disabled and require a default 0.3.4 installation.
+
 ## Preparing the v0.3.3 official pair
 
 ### Registry support crate for 0.3.3

@@ -16,17 +16,17 @@ prebuilt pair needs [authenticated records](docs/offline-pair-qualification.md)
 for the exact files before `doctor` or `check` will run. Neither the
 download nor a checker override supplies those records.
 
-The [0.3.3 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3)
+The [0.3.4 binary bundle](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.4)
 supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
 in a version-specific prefix. The example checks the SHA-256 of the
-0.3.3 installer with `shasum`. On Linux you can use `sha256sum -c -`
+0.3.4 installer with `shasum`. On Linux you can use `sha256sum -c -`
 in place of `shasum -a 256 -c -`.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.3/install.sh -o install.sh &&
-printf '%s  %s\n' 9df8ef0acdf8d65b41d2be2aac4d73cc2dcd429a11badae9f1a1dd5ae5129a49 install.sh | shasum -a 256 -c - &&
-sh install.sh --version 0.3.3 --prefix "$HOME/.local/qlirgo-0.3.3" &&
-export PATH="$HOME/.local/qlirgo-0.3.3/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.4/install.sh -o install.sh &&
+printf '%s  %s\n' 5ee951e1796967777fb376af22466b397e295b4856042f209e5163adb2639228 install.sh | shasum -a 256 -c - &&
+sh install.sh --version 0.3.4 --prefix "$HOME/.local/qlirgo-0.3.4" &&
+export PATH="$HOME/.local/qlirgo-0.3.4/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -37,14 +37,14 @@ explicit command option and JSON format, see the [upgrade notes](docs/releasing.
 
 For the standalone bundle, select the matching native checker before
 checking, building or linting nonempty sources or running documentation
-examples. Follow the [Qleisli 0.3.3 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.3)
+examples. Follow the [Qleisli 0.3.4 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.4)
 and [host setup](docs/toolchains.md#native-checker-on-intel-macos).
 On macOS, including Intel, set
-`QLEISLI_KERNEL=/Library/Qleisli/0.3.3/bin/qleisli-kernel` and export it.
+`QLEISLI_KERNEL=/Library/Qleisli/0.3.4/bin/qleisli-kernel` and export it.
 On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
 Qleisli installation.
 
-For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.3)
+For installation with Cargo, see [crates.io](https://crates.io/crates/qlirgo/0.3.4)
 and the [crate README](README.crates.md).
 
 ## Start a qrate
@@ -98,7 +98,6 @@ all bodies. Edits confined to the application's sources keep its lock valid.
 
 The [local graph contract](docs/qrate-graph-contract.md) covers direct
 edges, public re-exports, lock drift, diagnostic locations and tool identity.
-The released 0.3.3 binaries above predate these commands.
 
 ## Format Qleisli sources
 
@@ -160,7 +159,7 @@ The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerabl
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
-Generate both reference formats for the standard library embedded in Qleisli 0.3.3.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.4.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh

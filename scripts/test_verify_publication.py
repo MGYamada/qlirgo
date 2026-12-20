@@ -126,9 +126,12 @@ class PublicationTests(unittest.TestCase):
 
     def test_before_promotion_requires_the_retained_default(self):
         verify_latest("0.3.3", "0.3.2", "v0.3.2", True)
+        verify_latest("0.3.4", "0.3.3", "v0.3.3", True)
         for fields in (("0.3.3", "0.3.2", "v0.3.3"), ("0.3.3", "0.3.2", "v0.3.1"),
                        ("0.3.3", "", "v0.3.2"), ("0.3.3-beta", "0.3.2", "v0.3.2"),
-                       ("0.3.4", "0.3.3", "v0.3.3")):
+                       ("0.3.4", "0.3.3", "v0.3.4"), ("0.3.4", "0.3.2", "v0.3.2"),
+                       ("0.3.4", "0.3.3", "v0.3.2"), ("0.3.4-beta", "0.3.3", "v0.3.3"),
+                       ("0.3.5", "0.3.4", "v0.3.4")):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 verify_latest(*fields, before_promotion=True)
         verify_latest("0.3.3", "0.3.2", "v0.3.3")

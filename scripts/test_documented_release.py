@@ -45,7 +45,7 @@ class DocumentedRelease(unittest.TestCase):
                 support, = [p for p in locked if p["name"] == SUPPORT_NAME]
                 self.assertEqual((support["version"], support["source"], support["checksum"]),
                                  (SUPPORT_VERSION, REGISTRY, SUPPORT_SHA256))
-                if SUPPORT_VERSION == "0.3.3":
+                if SUPPORT_VERSION == "0.3.4":
                     self.assertEqual(rustix["version"], "1.1.6")
 
         policy = tomllib.loads((ROOT / "deny.toml").read_text(encoding="utf-8"))
