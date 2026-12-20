@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## qlirgo 0.3.4 — 2026-12-21
+
+- Link all four workspaces to `qleisli-tooling 0.3.4`. Use its graph checker
+  and remove the local copy and digest adapter. Select the matching
+  native checker by version and host. Keep the archived checker pins
+  for 0.3.2 and 0.3.3 so their published releases can still be verified.
+
 - Resolve and lock local path dependencies offline. Check original module
   boundaries and all reachable bodies with the linked Qleisli graph adapter.
   Add `check --trial`, `lock` and `lock --update` for local edits (#178).

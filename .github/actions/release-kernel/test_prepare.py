@@ -19,13 +19,14 @@ class ReleaseCheckerTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.output = self.root / "result"
         self.host = ("Linux", "x86_64")
-        self.target = prepare.HOSTS[self.host][0]
-        self.asset = self.root / f"qleisli-0.3.3-{self.target}.tar.gz"
+        self.version = "0.3.4"
+        self.target = prepare.TARGETS[self.host]
+        self.asset = self.root / f"qleisli-{self.version}-{self.target}.tar.gz"
 
     def fixture(self, members=1, link=False):
         with tarfile.open(self.asset, "w:gz") as archive:
             for _ in range(members):
-                entry = tarfile.TarInfo(f"qleisli-0.3.3-{self.target}/bin/qleisli-kernel")
+                entry = tarfile.TarInfo(f"qleisli-{self.version}-{self.target}/bin/qleisli-kernel")
                 if link:
                     entry.type = tarfile.SYMTYPE
                     entry.linkname = "other"
@@ -35,8 +36,34 @@ class ReleaseCheckerTests(unittest.TestCase):
         return hashlib.sha256(self.asset.read_bytes()).hexdigest(), hashlib.sha256(b"test").hexdigest()
 
     def stage(self, outer, inner):
-        with patch.dict(prepare.HOSTS, {self.host: (self.target, outer, inner)}):
-            prepare.prepare(self.output, self.host, self.root)
+        with patch.dict(prepare.RELEASES[self.version], {self.target: (outer, inner)}):
+            prepare.prepare(self.output, self.host, self.version, self.root)
+
+    def test_explicit_version_selects_its_own_archive_and_member(self):
+        for version in ("0.3.2", "0.3.3", "0.3.4"):
+            with self.subTest(version=version):
+                self.version = version
+                self.output = self.root / ("output-" + version)
+                self.asset = self.root / f"qleisli-{version}-{self.target}.tar.gz"
+                self.stage(*self.fixture())
+                record = json.loads((self.output / "manifest.json").read_bytes())
+                self.assertEqual(record["asset"], self.asset.name)
+
+    def test_rejects_unreviewed_versions_before_download(self):
+        with patch.object(prepare.subprocess, "run") as download:
+            for version in ("", "0.3.1", "0.3.4-beta", "0.3.5", "v0.3.4", "../0.3.3"):
+                with self.subTest(version=version), self.assertRaises(ValueError):
+                    prepare.prepare(self.output, self.host, version)
+            download.assert_not_called()
+            self.assertFalse(self.output.exists())
+
+    def test_wrong_version_member_rejected_even_with_matching_archive_hash(self):
+        self.version = "0.3.3"
+        outer, inner = self.fixture()
+        self.version = "0.3.4"
+        with self.assertRaises(ValueError):
+            self.stage(outer, inner)
+        self.assertFalse((self.output / "bin").exists())
 
     def test_checked_executable_and_manifest(self):
         outer, inner = self.fixture()

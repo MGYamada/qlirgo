@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use super::{
     FORMAT, environment::EffectiveStd, error, manifest::CapturedQrate, request::QrateOperation,
 };
-use crate::adapter::qrate_graph::{self, Binding, FrozenGraph};
 use crate::report::{Diagnostic, Location, Report, ToolIdentity};
+use qleisli::qrate_graph::{self, Binding, FrozenGraph};
 use resolve::Graph;
 
 pub(super) struct Selection<'a> {

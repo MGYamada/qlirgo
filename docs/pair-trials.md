@@ -4,8 +4,8 @@
 [#176](https://github.com/MGYamada/qlirgo/issues/176) require separate tests
 and issued records for each stage. The development API
 [`qualification::trial`](../src/qlirgo/qualification/trial.rs) rehearses this
-order with the exact linked product. A run with a 0.3.2 checker cannot
-qualify v0.3.3. Use the [0.3.3 declaration](offline-pair-qualification.md#compatibility-declarations-for-033)
+order with the exact linked product. A run with a 0.3.3 checker cannot
+qualify v0.3.4. Use the [0.3.3 and 0.3.4 declaration](offline-pair-qualification.md#compatibility-declarations-for-033)
 for the version-2 matrix wire and the exact upstream GMP inventory.
 Ordinary [installed commands](offline-pair-qualification.md) accept only
 the original schema-1 records. They refuse a test snapshot, even on the

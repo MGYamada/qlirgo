@@ -13,7 +13,7 @@ from verify_release import DOCUMENTATION_URL, PRODUCT_VERSION, QLEISLI_VERSION, 
 
 
 def check_packaged_dependency(dependencies, version):
-    require(version in (EXPECTED, "0.3.2", SUPPORT_VERSION), "Unreviewed companion release")
+    require(version in (EXPECTED, "0.3.2", "0.3.3", SUPPORT_VERSION), "Unreviewed companion release")
     name, rename = ("qleisli", None) if version == EXPECTED else (SUPPORT_NAME, "qleisli")
     linked = [dep for dep in dependencies if dep["name"] in ("qleisli", SUPPORT_NAME)
               or dep.get("rename") == "qleisli"]

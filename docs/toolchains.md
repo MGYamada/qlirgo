@@ -1,6 +1,6 @@
 # Qrate semantics and acceptance toolchains
 
-The qlirgo 0.3.3 bundle links the exact `qleisli-tooling = "=0.3.3"` registry crate. Parent result and build-record schemas use version 2, and child result schemas use version 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. The qleisliup integration plan below covers independent manager compatibility and joint distribution.
+The qlirgo 0.3.4 bundle links the exact `qleisli-tooling = "=0.3.4"` registry crate. Parent result and build-record schemas use version 2, and child result schemas use version 1. The [linked contract](linked-qleisli-030.md) defines captured configuration, actual std and native metadata. The qleisliup integration plan below covers independent manager compatibility and joint distribution.
 
 ## Current acceptance authority
 
@@ -26,7 +26,7 @@ proof workspaces.
 From 0.3.1 through 0.4.4 align the official Qleisli and qlirgo product
 versions by default and review exceptions. Keep the four qlirgo commands
 on the same release during that period. qleisliup retains its own version
-and approval. The [0.3.3 qualification](pair-trials.md) requires exact
+and approval. The [0.3.4 qualification](pair-trials.md) requires exact
 artifacts on each route. Equality of versions conveys no compatibility.
 
 [Issue #81](https://github.com/MGYamada/qlirgo/issues/81) schedules locked
@@ -39,17 +39,17 @@ and independent distribution remain future work.
 
 ## Native checker on Intel macOS
 
-Qleisli 0.3.3 provides signed installers for both Intel and Apple Silicon.
-Follow [the release instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.3)
+Qleisli 0.3.4 provides signed installers for both Intel and Apple Silicon.
+Follow [the release instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.4)
 to authenticate the package for your machine and install it. For the
 standalone qlirgo bundle, select the installed checker with
 
 ```sh
-export QLEISLI_KERNEL=/Library/Qleisli/0.3.3/bin/qleisli-kernel
+export QLEISLI_KERNEL=/Library/Qleisli/0.3.4/bin/qleisli-kernel
 qlirgo doctor
 ```
 
-On Linux x86_64 select the checker in the authenticated 0.3.3 archive.
+On Linux x86_64 select the checker in the authenticated 0.3.4 archive.
 For tracked Cargo installations follow the [registry pairing procedure](offline-pair-qualification.md#ordinary-cargo-installation)
 instead. The signed Qleisli package covers Qleisli itself. The registry pair
 also binds the four installed qlirgo executables and their exact inputs.
@@ -71,7 +71,7 @@ In published 0.1.9 a proxy can select a qargo executable, whose linked Qleisli v
 | 3. Joint distribution validation | Validate the real compiler plus the complete same-release qlirgo bundle under the manager's internal manifest and authenticated installation contract on all supported hosts. | Recorded versions match runtime identities; native inventory/linkage, offline execution, and real installation pass. Production trust and publication need their own authorization. |
 | 4. External acceptance adapter | Specify captured-source checking, identity/diagnostics, edition/profile compatibility, declaration capture, and independently versioned qlirgo records before dispatching to an external checker. | The upstream protocol and qlirgo contract are supported and tested, with failure without fallback or implicit installation. |
 
-The qlirgo bundle targets the exact published `qleisli-tooling = "=0.3.3"` crate. The manager qualification in increments 2 and 3 must verify the same compiler, std and checker pairing in its own distribution. Preserve the explicit Qleisli edition and Rust 1.85 support.
+The qlirgo bundle targets the exact published `qleisli-tooling = "=0.3.4"` crate. The manager qualification in increments 2 and 3 must verify the same compiler, std and checker pairing in its own distribution. Preserve the explicit Qleisli edition and Rust 1.85 support.
 
 The manager manifest's `qlirgo_checker_qleisli` must always describe the actual linked checker. A development bundle may contain a different standalone compiler if that difference is visible; it cannot count as completion of the release-alignment increment. Manager receipt/authentication records describe distribution history, not current executable integrity or mathematical evidence. Qlirgo continues to bind its own runtime executable identities.
 

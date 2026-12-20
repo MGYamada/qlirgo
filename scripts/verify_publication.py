@@ -126,8 +126,9 @@ def verify_latest(version, previous, latest_tag, before_promotion=False, *, pinn
     if not latest_tag:
         raise ValueError("Strict verification requires the observed Latest tag")
     if before_promotion:
-        if (version, previous, latest_tag) != ("0.3.3", "0.3.2", "v0.3.2"):
-            raise ValueError("Before promotion verify 0.3.3 against the retained v0.3.2 default")
+        retained = {"0.3.3": "0.3.2", "0.3.4": "0.3.3"}
+        if version not in retained or previous != retained[version] or latest_tag != "v" + previous:
+            raise ValueError("Before promotion verify the release against its retained default")
     elif (latest_tag == "v" + version) == is_prerelease(version):
         raise ValueError("Latest selection differs from the release channel")
 

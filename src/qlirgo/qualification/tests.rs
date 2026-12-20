@@ -156,8 +156,11 @@ fn encode(value: &Value) -> Vec<u8> {
 }
 
 fn declaration(snapshot: &Value) -> Value {
-    let v033 = snapshot["product_version"] == "0.3.3";
-    let (read, write) = if snapshot["product_version"] == "0.3.2" || v033 {
+    let runtime_profile = matches!(
+        snapshot["product_version"].as_str(),
+        Some("0.3.3" | "0.3.4")
+    );
+    let (read, write) = if snapshot["product_version"] == "0.3.2" || runtime_profile {
         (json!(["word_u64", "wide_gmp"]), "wide_gmp")
     } else {
         (json!(["word_u64"]), "word_u64")
@@ -171,7 +174,7 @@ fn declaration(snapshot: &Value) -> Value {
         "rinfty": {"format": "rinfty-sparse-v1", "read": read, "write": write,
             "max_wire_bytes": 256 * 1024, "max_terms": 4096, "max_exponent": 1_000_000}
     });
-    if v033 {
+    if runtime_profile {
         result["schema"] = json!(2);
         result["runtime"] = json!({
             "finite_matrix": {"format": "qleisli.finite-matrix", "domain": "rinfty-dyadic",
@@ -445,9 +448,15 @@ fn verify_profile(snapshot: &Value, profile: &Value) -> Result<RinfProfile, Diag
 }
 
 #[test]
-fn v033_pins_the_matrix_cutover_independently_of_the_scalar_wire() {
+fn matrix_cutover_is_pinned_independently_of_the_scalar_wire() {
+    for version in ["0.3.3", "0.3.4"] {
+        check_matrix_profile(version);
+    }
+}
+
+fn check_matrix_profile(version: &str) {
     let (mut snapshot, _) = records(Route::Candidate);
-    snapshot["product_version"] = json!("0.3.3");
+    snapshot["product_version"] = json!(version);
     let profile = declaration(&snapshot);
     assert_eq!(
         verify_profile(&snapshot, &profile).unwrap(),
@@ -481,9 +490,15 @@ fn v033_pins_the_matrix_cutover_independently_of_the_scalar_wire() {
 }
 
 #[test]
-fn v033_bundled_gmp_must_match_the_upstream_platform() {
+fn bundled_gmp_must_match_the_upstream_platform() {
+    for version in ["0.3.3", "0.3.4"] {
+        check_bundled_gmp(version);
+    }
+}
+
+fn check_bundled_gmp(version: &str) {
     let (mut snapshot, _) = records(Route::CratesIo);
-    snapshot["product_version"] = json!("0.3.3");
+    snapshot["product_version"] = json!(version);
     for (target, name) in [
         (LINUX_GNU, "libgmp.so.10"),
         (MACOS_ARM, "libgmp.10.dylib"),
@@ -520,7 +535,7 @@ fn schema_one_is_closed_and_future_versions_cannot_inherit_a_profile() {
         profile["schema"] = json!(2);
         assert!(verify_profile(&snapshot, &profile).is_err());
     }
-    snapshot["product_version"] = json!("0.3.4");
+    snapshot["product_version"] = json!("0.3.5");
     let mut future = declaration(&snapshot);
     future["schema"] = json!(2);
     future["runtime"] = runtime;
