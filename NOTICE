@@ -9,7 +9,8 @@ Qleisli local qrate graph frontend
 Copyright 2026 Qleisli Project Contributors
 Apache License, Version 2.0
 https://github.com/MGYamada/Qleisli/tree/15cdee4d744adafb6ecce0ad3198c95dbad2e631/src
-The files under qrates/qlilint/src/adapter/ reproduce the upstream graph module.
+The original graph frontend was based on the revision above.
+The current implementation is linked from qleisli-tooling.
 
 pulldown-cmark 0.13.6 and pulldown-cmark-escape 0.11.0
 

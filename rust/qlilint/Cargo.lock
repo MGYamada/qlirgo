@@ -258,9 +258,7 @@ dependencies = [
 
 [[package]]
 name = "qleisli-tooling"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e4e7b777dff57b04e3bb2193ba8b0275e7047e76ba5ae54e072a5eadd361edb"
+version = "0.3.4"
 dependencies = [
  "rustix",
  "toml",
@@ -269,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "qlilint-engine"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "libc",
  "libproc",
@@ -279,7 +277,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "toml",
 ]
 
 [[package]]

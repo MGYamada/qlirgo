@@ -86,7 +86,77 @@ jobs:
           EOF
           lake env lean -DwarningAsError=true "$RUNNER_TEMP/MathlibSmoke.lean"
 
+  source-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/release-v034-1220'
+    name: Source pair / ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["ubuntu-latest", "macos-latest"]
+        toolchain: ["1.85.0", "1.99.1"]
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare the selected Rust toolchain
+        run: rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component clippy --component rustfmt
+      - uses: ./.github/actions/source-pair
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: .upstream-034/lean-kernel
+          auto-config: 'false'
+          build: 'false'
+          test: 'false'
+          lint: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Build the matching Mathlib-free checker
+        working-directory: .upstream-034/lean-kernel
+        run: |
+          test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
+          lake build
+          lake env lean -DwarningAsError=true Audit.lean
+          echo "QLEISLI_KERNEL=$PWD/.lake/build/bin/qleisli-kernel" >> "$GITHUB_ENV"
+      - name: Prepare the Linux prebuilt target and qrate tracing
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" x86_64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools strace
+          test -x /usr/bin/strace
+          test -x /usr/bin/musl-gcc
+      - name: Test installer, source, evidence and registry guards
+        if: matrix.toolchain == '1.99.1'
+        run: |
+          cargo fmt --all --check
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
+          python3 -B -m unittest discover -s .github/actions/release-kernel
+          python3 -B scripts/qrate_project.py
+      - name: Exercise the four source workspaces and the acquired checker
+        shell: bash
+        run: |
+          cargo test --frozen --workspace --all-targets
+          bash .github/actions/source-pair/exercise.sh
+          python3 -B scripts/test_qrate_graph_cases.py --local-controls target/debug/qlirgo
+          python3 -B scripts/verify_qrate_graph.py target/debug/qlirgo
+          cargo test --frozen --workspace --doc
+          cargo clippy --frozen --workspace --all-targets -- -D warnings
+          RUSTDOCFLAGS='-D warnings' cargo doc --frozen --workspace --no-deps
+          for tool in qlilint qlifmt qlidoc; do
+            cargo test --manifest-path="rust/$tool/Cargo.toml" --frozen
+          done
+          git diff --exit-code
+
   rust:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/release-v034-1220'
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

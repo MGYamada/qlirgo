@@ -34,7 +34,8 @@ The other three executables also work on explicitly selected inputs.
 | `qlilint` | Inspect the lint catalog or check Qleisli source under a policy. |
 | `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
 
-This manual follows the 0.3.3 release. The
+This manual follows the 0.3.4 release. The source pair is under review.
+The installation chapter still describes the published 0.3.3 pair. The
 [installation guide](installation.md#choose-a-version) describes the
 available bundle versions and checker pairing.
 

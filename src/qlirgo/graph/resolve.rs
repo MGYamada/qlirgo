@@ -7,9 +7,9 @@ use super::super::{
     error,
     manifest::{self, CapturedQrate, Dependency},
 };
-use crate::adapter::qrate_graph::{Edge, Instance};
 use crate::report::Diagnostic;
 use crate::snapshot::InputDirectory;
+use qleisli::qrate_graph::{Edge, Instance};
 
 pub(super) struct Node {
     pub(super) qrate: CapturedQrate,

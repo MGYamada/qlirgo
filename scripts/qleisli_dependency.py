@@ -15,9 +15,10 @@ from release_version import RegistryVersions, add_version_arguments
 
 EXPECTED = "0.3.1"
 SUPPORT_NAME = "qleisli-tooling"
-DEVELOPER_VERSIONS = RegistryVersions(qlirgo="0.3.3", support="0.3.3")
+DEVELOPER_VERSIONS = RegistryVersions(qlirgo="0.3.4", support="0.3.4")
 SUPPORT_VERSION = DEVELOPER_VERSIONS.support
-SUPPORT_SHA256 = "2e4e7b777dff57b04e3bb2193ba8b0275e7047e76ba5ae54e072a5eadd361edb"
+# The source rehearsal has no approved crates.io archive yet.
+SUPPORT_SHA256 = None
 ENGINE_NAMES = {"qlilint-engine", "qlifmt-engine", "qlidoc-engine"}
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEAN_031 = "leanprover/lean4:v4.35.0"
@@ -33,8 +34,8 @@ def require(condition, message):
 def check_product_pin(manifest, versions=None):
     """Check the literal linked dependency in a bundle or standalone engine."""
     version = manifest["package"]["version"]
-    if versions is None and version == "0.3.2":
-        versions = RegistryVersions("0.3.2", "0.3.2")
+    if versions is None and version in ("0.3.2", "0.3.3"):
+        versions = RegistryVersions(version, version)
     elif versions is None and version != EXPECTED:
         require(version == DEVELOPER_VERSIONS.qlirgo, "Unreviewed companion release")
         versions = DEVELOPER_VERSIONS
@@ -53,7 +54,7 @@ def check_product_pin(manifest, versions=None):
 def verify_lean_sources(source, version):
     """Validate the native package and the proof workspace pins for the release pair."""
     lean = {"0.3.0": "leanprover/lean4:v4.30.0", "0.3.1": LEAN_031,
-            "0.3.2": LEAN_031, "0.3.3": LEAN_031}[version]
+            "0.3.2": LEAN_031, "0.3.3": LEAN_031, "0.3.4": LEAN_031}[version]
     native = source / "lean-kernel"
     native_config = tomllib.loads((native / "lakefile.toml").read_text(encoding="utf-8"))
     native_lock = json.loads((native / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_object)

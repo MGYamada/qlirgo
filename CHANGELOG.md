@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare the 0.3.4 source pair. Use the graph checker from the pinned
+  Qleisli tooling library and remove the local copy and digest adapter.
+
 - Resolve and lock local path dependencies offline. Check original module
   boundaries and all reachable bodies with the linked Qleisli graph adapter.
   Add `check --trial`, `lock` and `lock --update` for local edits (#178).

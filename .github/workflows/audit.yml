@@ -9,11 +9,13 @@ on:
   push:
     branches:
       - main
+      - codex/release-v034-1220
     paths:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
       - deny.toml
       - .github/workflows/audit.yml
+      - .github/actions/source-pair/**
   pull_request:
     paths:
       - "**/Cargo.toml"
@@ -44,6 +46,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/source-pair
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/release-v034-1220'
+        with:
+          audit: 'true'
       - name: Check advisories, yanked versions, licenses, and sources
         shell: bash
         env:
