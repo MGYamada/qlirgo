@@ -1,0 +1,216 @@
+"""Recheck the 0.3.4 public packages and the retained Cargo install.
+
+Only the reviewed controller can select hosts, archive names and exact hashes.
+None of the acquisition inputs are executable during this step.
+"""
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import time
+import zipfile
+
+from distribution import TARGETS as PREBUILT, archive_files, bundle_name
+from qleisli_dependency import require, unique_object
+from registry_handoff import TARGETS, check_handoff, payload_identities
+from release_version import RegistryVersions
+from verify_publication import linked_support_version, tagged_release, verify_downloads
+from verify_release import TOOLS
+
+REPO = "MGYamada/qlirgo"
+WORKFLOW = ".github/workflows/release-verify.yml"
+VERSION = "0.3.4"
+TAG = "v" + VERSION
+LIMIT = 128 << 20
+REPORT = "qlirgo-published-registry.json"
+TAR = "qlirgo-published-registry.tar"
+API = "https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG
+DOWNLOAD = "https://github.com/" + REPO + "/releases/download/" + TAG + "/"
+NAMES = {"install.sh", "SHA256SUMS", *(bundle_name(t, VERSION) + ".tar.gz" for t in PREBUILT)}
+VERSIONS = RegistryVersions(VERSION, VERSION)
+
+
+def decode(data):
+    result = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object)
+    require(type(result) is dict, "Expected a JSON object")
+    return result
+
+
+def identity(data):
+    return {"bytes": len(data), "sha256": "sha256:" + hashlib.sha256(data).hexdigest()}
+
+
+def ensure_identity(entry, maximum=LIMIT):
+    require(type(entry) is dict and set(entry) == {"bytes", "sha256"} and type(entry["bytes"]) is int
+            and 0 < entry["bytes"] <= maximum and re.fullmatch("sha256:[0-9a-f]{64}", entry["sha256"]),
+            "Incorrect length or digest")
+
+
+def compare(raw, entry):
+    ensure_identity(entry)
+    require(identity(raw) == entry, "Downloaded bytes differ from the review")
+
+
+def save(path, data, executable=False):
+    with path.open("xb") as out:
+        out.write(data)
+    path.chmod(0o700 if executable else 0o600)
+
+
+def archive_identity(data):
+    return dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+
+
+def tag(root, approval):
+    commit, manifest = tagged_release(root, VERSION)
+    obj = subprocess.check_output(
+        ["git", "--no-replace-objects", "rev-parse", "--verify", "refs/tags/" + TAG], cwd=root, text=True).strip()
+    require(commit == approval["commit"] and approval["tag_object"] == obj
+            and linked_support_version(manifest) == VERSION, "Wrong signed companion tag or support pin")
+    for name in ("LICENSE", "NOTICE", "install.sh"):
+        expected = subprocess.check_output(["git", "--no-replace-objects", "show", commit + ":" + name], cwd=root)
+        require((root / name).read_bytes() == expected, "Changed companion input after publication")
+
+
+def public_read(operation, *args, **kwargs):
+    """Repeat one interrupted anonymous read before any package can be installed."""
+    try:
+        return operation(*args, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        prefix = ["/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail"]
+        if exc.returncode != 56 or not isinstance(exc.cmd, list) or exc.cmd[:5] != prefix:
+            raise
+        print("Interrupted public download. Retrying the same selection once.", flush=True)
+        time.sleep(2)
+    return operation(*args, **kwargs)
+
+
+def anonymous(url, limit):
+    require(url in {API, *(DOWNLOAD + name for name in NAMES)} and 0 < limit <= LIMIT,
+            "Unexpected anonymous release request")
+    raw = public_read(subprocess.check_output, [
+        "/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", "--location",
+        "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "4", "--connect-timeout", "20",
+        "--max-time", "270", "--max-filesize", str(limit), "--user-agent", "qlirgo-0.3.4-verification", url],
+        env={"LC_ALL": "C"}, timeout=280)
+    require(0 < len(raw) <= limit, "Bad public download length")
+    return raw
+
+
+def release(root, directory, approval):
+    tag(root, approval)
+    metadata = decode(anonymous(API, 2 << 20))
+    expected = approval["assets"]
+    require(set(expected) == NAMES and type(approval["id"]) is int and approval["id"] > 0
+            and type(metadata["id"]) is int and metadata["id"] == approval["id"]
+            and metadata["immutable"] is True and metadata["tag_name"] == TAG
+            and metadata["draft"] is metadata["prerelease"] is False
+            and len(metadata["assets"]) == len(NAMES)
+            and {item["name"] for item in metadata["assets"]} == NAMES, "Wrong qlirgo release")
+    directory.mkdir(mode=0o700)
+    for asset in metadata["assets"]:
+        name = asset["name"]
+        item = expected[name]
+        require(type(item["id"]) is int and item["id"] > 0 and item["id"] == asset["id"]
+                and asset["browser_download_url"] == DOWNLOAD + name, "Wrong companion asset")
+        selected = {k: item[k] for k in ("bytes", "sha256")}
+        ensure_identity(selected)
+        raw = anonymous(DOWNLOAD + name, selected["bytes"])
+        compare(raw, selected)
+        save(directory / name, raw)
+    verify_downloads(VERSION, metadata, directory, expected["SHA256SUMS"]["sha256"][7:])
+    sums = "".join(expected[n]["sha256"][7:] + "  " + n + "\n" for n in sorted(NAMES - {"SHA256SUMS"}))
+    require((directory / "SHA256SUMS").read_bytes() == sums.encode()
+            and (directory / "install.sh").read_bytes() == (root / "install.sh").read_bytes(),
+            "Wrong checksums or installer")
+    return dict(release_id=metadata["id"], tag_object=approval["tag_object"], commit=approval["commit"],
+                tag=TAG, assets=expected, anonymous=True)
+
+
+def producer(meta, artifact, selection, target):
+    run, attempt = selection["run"], selection["attempt"]
+    require(target in TARGETS and type(run) is type(attempt) is int and run > 0 and attempt > 0
+            and re.fullmatch("[a-f0-9]{40}", selection["head"])
+            and meta["id"] == run and meta["run_attempt"] == attempt
+            and meta["head_sha"] == selection["head"] and meta["head_branch"] == "main"
+            and meta["path"] == WORKFLOW and meta["event"] == "workflow_dispatch"
+            and meta["actor"]["id"] == meta["triggering_actor"]["id"] == 26708589
+            and meta["repository"]["id"] == meta["head_repository"]["id"] == 1395987276
+            and meta["status"] == "completed" and meta["conclusion"] == "success", "Different registry run")
+    ensure_identity(selection["zip"])
+    require(artifact["expired"] is False and artifact["id"] == selection["id"]
+            and artifact["workflow_run"]["id"] == run and artifact["workflow_run"]["head_sha"] == meta["head_sha"]
+            and artifact["name"] == "qlirgo-published-registry-" + target
+            and artifact["digest"] == selection["zip"]["sha256"]
+            and artifact["size_in_bytes"] == selection["zip"]["bytes"], "Different registry artifact")
+
+
+def retained(payload, selection):
+    compare(payload, selection["zip"])
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        require(len(archive.infolist()) == 2 and set(archive.namelist()) == {REPORT, TAR},
+                "Wrong registry handoff inventory")
+        for item in archive.infolist():
+            require(not item.flag_bits & 1 and (item.external_attr >> 16) & 0o170000 in (0, 0o100000)
+                    and 0 < item.file_size <= (LIMIT if item.filename == TAR else 1 << 20),
+                    "Invalid registry handoff member")
+        data, raw = archive.read(TAR), archive.read(REPORT)
+    compare(data, selection["handoff"])
+    compare(raw, selection["report"])
+    return data, decode(raw)
+
+
+def registry(path, selection, report, target, pins, versions=VERSIONS):
+    expected_producer = dict(workflow_ref=REPO + "/" + WORKFLOW + "@refs/heads/main",
+                             workflow_sha=selection["head"], run_id=selection["run"], attempt=selection["attempt"])
+    raw = path.read_bytes()
+    compare(raw, selection["handoff"])
+    digest = archive_identity(raw)
+    record = check_handoff(path, digest["sha256"], target, versions)
+    require(record["producer"] == expected_producer and report == dict(record, handoff=digest)
+            and record["qlirgo_commit"] == pins["commit"]
+            and record["rustc"].splitlines()[0] == "rustc 1.85.0 (4d91de4e4 2025-02-17)"
+            and "host: " + target in record["rustc"].splitlines(), "Different registry verifier, compiler or source")
+    expected = payload_identities(record, target, versions)
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        files = {name: archive.extractfile(name).read() for name in expected}
+    support = files.pop("qleisli-tooling-" + versions.support + ".crate")
+    companion = files.pop("qlirgo-" + versions.qlirgo + ".crate")
+    compare(companion, pins["companion"])
+    compare(support, pins["support"])
+    files.update({name: data.encode() for name, data in record["cargo_tracking"].items()})
+    return support, companion, files
+
+
+def materialize(work, files, payload, support, route, *, versions=VERSIONS):
+    extras = {".crates2.json", ".crates.toml"} if route == "crates_io" else {"LICENSE", "NOTICE"}
+    require(route in ("crates_io", "prebuilt") and set(files) == extras | {"bin/" + name for name in TOOLS},
+            "Unexpected installation contents")
+    root = work / "pair-source"
+    root.mkdir(mode=0o700)
+    (root / "bin").mkdir(mode=0o700)
+    for name, raw in files.items():
+        save(root / name, raw, name.startswith("bin/"))
+    save(work / "companion.archive", payload)
+    save(work / ("qleisli-tooling-" + versions.support + ".crate"), support)
+    return dict(files={k: identity(v) for k, v in files.items()},
+                executables={n: identity(files["bin/" + n]) for n in TOOLS},
+                companion_asset=identity(payload), support_crate=identity(support))
+
+
+def prepare(root, work, plan, target, selected):
+    approval, route = plan["peer"], plan["route"]
+    public = work / "companion-public"
+    observed = release(root, public, approval)
+    retained_dir = work / "retained"
+    report = decode((retained_dir / REPORT).read_bytes())
+    support, companion, files = registry(retained_dir / TAR, selected, report, target, approval)
+    if route == "prebuilt":
+        host = "x86_64-unknown-linux-musl" if target == "x86_64-unknown-linux-gnu" else target
+        archive = public / (bundle_name(host, VERSION) + ".tar.gz")
+        files = archive_files(root, archive, host, VERSION)
+        companion = archive.read_bytes()
+    return materialize(work, files, companion, support, route), observed
