@@ -288,7 +288,7 @@ pub(in crate::qlirgo) fn execute(
     let supported = match request {
         Request::Doctor
         | Request::Qrate {
-            operation: QrateOperation::Check,
+            operation: QrateOperation::Check | QrateOperation::Trial | QrateOperation::Lock { .. },
             ..
         } => true,
         Request::Qrate {

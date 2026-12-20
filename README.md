@@ -72,6 +72,34 @@ Run `qlirgo init` in an existing directory to adopt its sources. Use
 `qlirgo doctor` to diagnose the installed bundle and `qlirgo set-version`
 to edit a qrate version.
 
+## Check sibling qrates offline
+
+The development build supports a local dependency graph. In the
+application's `Qlirgo.toml`, add a dependency on a sibling directory.
+
+```toml
+[dependencies]
+gates = { path = "../gates", version = "1.0.0" }
+```
+
+The version is optional and always exact when present. Refer to a public
+item in `gates/src/api.qli` with `@gates::api::run`. From the application
+directory, create the root lock and check the whole graph.
+
+```sh
+qlirgo lock
+qlirgo check
+```
+
+After editing a dependency, use `qlirgo check --trial` to check the
+selected inputs without writing the lock. Review the changes and use
+`qlirgo lock --update` to record them. Run `qlirgo check` again to check
+all bodies. Edits confined to the application's sources keep its lock valid.
+
+The [local graph contract](docs/qrate-graph-contract.md) covers direct
+edges, public re-exports, lock drift, diagnostic locations and tool identity.
+The released 0.3.3 binaries above predate these commands.
+
 ## Format Qleisli sources
 
 Qlifmt uses the standard layout by default. Use `--style=legacy` to keep

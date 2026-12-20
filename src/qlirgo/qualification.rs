@@ -291,6 +291,12 @@ fn execute_qualified(
             operation: QrateOperation::Check,
             manifest,
         } => capture().and_then(|pair| pair.check(manifest.as_deref(), acquisition)),
+        Request::Qrate {
+            operation: operation @ (QrateOperation::Trial | QrateOperation::Lock { .. }),
+            manifest,
+        } => {
+            capture().and_then(|pair| pair.operation(*operation, manifest.as_deref(), acquisition))
+        }
         _ => Err(failure("qualified execution supports doctor and check")),
     }
 }
@@ -451,15 +457,31 @@ impl BoundPair {
         manifest: Option<&Path>,
         acquisition: &Acquisition<'_>,
     ) -> Result<Report, Diagnostic> {
-        let mut report = operations::check_with_kernel(manifest, &self.kernel())?;
+        self.operation(QrateOperation::Check, manifest, acquisition)
+    }
+
+    fn operation(
+        &self,
+        operation: QrateOperation,
+        manifest: Option<&Path>,
+        acquisition: &Acquisition<'_>,
+    ) -> Result<Report, Diagnostic> {
+        let selection = super::graph::Selection {
+            path: &self.checker.path,
+            sha256: &self.checker.sha256,
+            route: json!(acquisition.route),
+        };
+        let mut report =
+            operations::qualified_operation(operation, manifest, selection, || self.verify())?;
         if report.exit_code == 0 {
             let result = report
                 .envelope
                 .result
                 .as_mut()
                 .ok_or_else(|| failure("qualified check returned no result"))?;
-            let requests = if result["source_count"].as_u64() == Some(0)
-                && result["native_decisions"].is_null()
+            let requests = if matches!(operation, QrateOperation::Lock { .. })
+                || (result["source_count"].as_u64() == Some(0)
+                    && result["native_decisions"].is_null())
             {
                 None
             } else {

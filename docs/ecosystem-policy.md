@@ -1,6 +1,8 @@
 # Ecosystem policy
 
-Status: adopted design policy as of 0.1.2, applied to 0.1.9. Future dependency, workspace, toolchain-selection, and registry mechanisms described here are not implemented in manifest schema 2.
+The design policy was adopted in 0.1.2. Schema 2 now supports the
+[offline local dependency graph](qrate-graph-contract.md). Workspace
+selection, registries and network acquisition remain outside that scope.
 
 ## Curated standard library first
 
@@ -48,9 +50,9 @@ The [CI regression](../scripts/verify_example_version.py) checks the pinned
 release and reports whether its tag is unsigned or verified. A signed tag
 requires successful verification with the available signer configuration.
 
-When dependencies are supported, a separately specified lockfile should record exact resolved source/publisher identities, package content identities, dependency edges, and the selected checker/stdlib/profile binding. Normal checking and building should consume those pinned resolutions; changes to resolution should be an explicit operation. A lockfile provides reproducibility and provenance, never proof. Automatic semver solving is not a prerequisite for that first dependency model.
+For distributed dependencies, a separately specified lockfile should record exact resolved source/publisher identities, package content identities, dependency edges, and the selected checker/stdlib/profile binding. Normal checking and building should consume those pinned resolutions; changes to resolution should be an explicit operation. A lockfile provides reproducibility and provenance, never proof. Automatic semver solving is not a prerequisite for that first dependency model.
 
-Local workspace convenience may be added independently of a registry once multi-qrate semantics are defined. A workspace must preserve each qrate's declared inputs, configuration, and check result; success for one member cannot certify the others. Qlirgo 0.1.9 still manages one local qrate per operation and has no Qlirgo.lock or dependency tables.
+Local workspace convenience may be added independently of a registry once multi-qrate semantics are defined. A workspace must preserve each qrate's declared inputs, configuration, and check result; success for one member cannot certify the others. The local graph uses one root lock and checks all reachable bodies. Local paths carry no claim of publisher authentication.
 
 ## Honest command contracts
 

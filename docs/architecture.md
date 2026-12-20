@@ -59,6 +59,14 @@ result after qrate validation. Check/build use ordinary linked checking; lint
 validates the linked checker result returned by qlilint. Formatting/documentation
 use syntax only. Empty inputs retain their explicit skipped-check status.
 
+For [local graphs](qrate-graph-contract.md), qlirgo resolves local paths
+and freezes inputs. The canonical qlilint adapter carries the upstream
+Qleisli graph module. It independently validates the declared edges and
+derives semantic identities from the captured bytes. Qlirgo requires a
+fresh report for that exact run and verifies module coverage, image and
+native observations. The separate lock effect publishes only selection
+metadata and never calls the compiler to decide whether to write.
+
 The phases constrain dependencies:
 
 - `qlirgo::request` contains legal requests and mutually exclusive input choices;

@@ -13,6 +13,8 @@ pub(super) enum SourceSelection {
 #[derive(Clone, Copy)]
 pub(super) enum QrateOperation {
     Check,
+    Trial,
+    Lock { update: bool },
     Build,
     Test,
 }
@@ -20,7 +22,8 @@ pub(super) enum QrateOperation {
 impl QrateOperation {
     pub(super) fn name(self) -> &'static str {
         match self {
-            Self::Check => "check",
+            Self::Check | Self::Trial => "check",
+            Self::Lock { .. } => "lock",
             Self::Build => "build",
             Self::Test => "test",
         }

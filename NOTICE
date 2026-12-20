@@ -5,6 +5,12 @@ Licensed under the Apache License, Version 2.0.
 See LICENSE for the terms and conditions.
 Third-party Rust dependencies retain their respective licenses and attribution.
 
+Qleisli local qrate graph frontend
+Copyright 2026 Qleisli Project Contributors
+Apache License, Version 2.0
+https://github.com/MGYamada/Qleisli/tree/c716988419531a0905a7aecc02ef2f8771f1297f/src
+The files under qrates/qlilint/src/adapter/ reproduce the upstream graph module.
+
 pulldown-cmark 0.13.6 and pulldown-cmark-escape 0.11.0
 
 The MIT License

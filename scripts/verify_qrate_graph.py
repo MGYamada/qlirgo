@@ -1,0 +1,254 @@
+"""Run the captured graph corpus and lock workflow through the actual CLI."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+from qrate_graph_cases import cases, manifest
+
+
+def materialize(base, row):
+    nodes = row["subject"]["instances"]
+    for name, node in nodes.items():
+        root = base / name
+        for sub in ("src", "tests", "docs"):
+            (root / sub).mkdir(parents=True)
+        text = node["manifest"]["utf8"]
+        if node["direct"]:
+            text += "[dependencies]\n" + "".join(
+                f'{alias} = {{ path = "../{alias}" }}\n' for alias in node["direct"])
+        (root / "Qlirgo.toml").write_bytes(text.encode())
+        for module in node["modules"].values():
+            (root / module["path"]).write_bytes(module["utf8"].encode())
+
+
+class GraphCLI(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        self.cases = {row["id"]: row for row in cases()}
+
+    def cli(self, root, *args, status=0):
+        proc = subprocess.run([BINARY, *args, "--format=json"], cwd=root,
+                              capture_output=True, timeout=180)
+        self.assertEqual(proc.returncode, status, (args, proc.stdout[:1200], proc.stderr))
+        report = json.loads(proc.stdout)
+        self.assertEqual((report["version"], report["command"]), (2, args[0]))
+        return report
+
+    def rejected(self, app, *args, code):
+        report = self.cli(app, *args, status=1)
+        self.assertEqual(report["diagnostics"][0]["id"], code, report["diagnostics"])
+        return report["diagnostics"][0]
+
+    def test_relocated_corpus(self):
+        for key, row in self.cases.items():
+            with self.subTest(case=key):
+                base = self.home / key
+                materialize(base, row)
+                nodes = row["subject"]["instances"]
+                ids = {v["instance"]: k for k, v in nodes.items()}
+                locked = self.cli(base / "app", "lock")["result"]
+                self.assertIsNone(locked["native_decisions"])
+                before = (base / "app/Qlirgo.lock").read_bytes()
+                self.assertNotIn(bytes(str(base), "utf-8"), before)
+                target = self.home / ("moved-" + key)
+                base.rename(target)
+                expected = row["expected"]
+                error = expected.get("diagnostic")
+                report = self.cli(target / "app", "check", status=int(error is not None))
+                result = report["result"]
+                graph = result["graph"]
+                self.assertEqual(graph["instances"], locked["graph"]["instances"])
+                self.assertEqual(graph["subject_id"], locked["graph"]["subject_id"])
+                self.assertNotEqual(graph["request_id"], locked["graph"]["request_id"])
+                self.assertEqual(set(graph["instances"]), set(nodes))
+                self.assertEqual((target / "app/Qlirgo.lock").read_bytes(), before)
+                for name, node in nodes.items():
+                    actual = graph["instances"][name]
+                    self.assertEqual(actual["modules"], {k: m["path"] for k, m in node["modules"].items()})
+                    self.assertEqual(set(actual["direct"]), set(node["direct"]))
+                    for alias, edge in actual["direct"].items():
+                        self.assertEqual(edge["instance_id"], graph["instances"][alias]["instance_id"])
+                if error:
+                    d = report["diagnostics"][0]
+                    self.assertIsNone(result["native_decisions"])
+                    self.assertEqual(d["id"], error["class"])
+                    detail = graph["failure"]
+                    self.assertEqual((detail["instance"], detail["module"], detail["path"]),
+                                     (ids[error["instance"]], error["module"], error["path"]))
+                    self.assertEqual(detail["chain"][-1], detail["instance"])
+                    p = d["primary"]
+                    self.assertEqual(p["path"], error["path"])
+                    self.assertTrue(error["span"][0] <= p["start"] < p["end"] <= error["span"][1], p)
+                else:
+                    self.assertTrue(result["native_decisions"]["complete"])
+                    self.assertGreater(result["native_decisions"]["requests_checked"], 0)
+                    for reference, (instance, module, item) in expected["origins"].items():
+                        self.assertEqual(graph["origins"][reference], f"{ids[instance]}::{module}::{item}")
+
+    def test_api_change_trial_and_update(self):
+        materialize(self.home, self.cases["reexport-and-local"])
+        app = self.home / "app"
+        lock = app / "Qlirgo.lock"
+        self.rejected(app, "check", code="lock_missing")
+        self.assertFalse(lock.exists())
+        self.cli(app, "lock")
+        first = self.cli(app, "check", "--locked")["result"]
+        before = lock.read_bytes()
+        ignored = self.home / "gates/Qlirgo.lock"
+        ignored.write_text("a standalone lock never directs the app")
+        api = self.home / "gates/src/api.qli"
+        api.write_text("pub use @algebra::api::State;\n"
+                       "pub unitary fn run(q: Q<Bit>) -> Q<Bit> { q }\n")
+        self.rejected(app, "check", code="lock_drift")
+        self.rejected(app, "check", "--trial", code="type_mismatch")
+        self.rejected(app, "lock", code="lock_drift")
+        self.assertEqual(lock.read_bytes(), before)
+        self.cli(app, "lock", "--update")
+        after = lock.read_bytes()
+        self.assertNotEqual(after, before)
+        self.rejected(app, "check", code="type_mismatch")
+        main = app / "src/main.qli"
+        main.write_text(main.read_text().replace("Q<State>", "Q<Bit>"))
+        fixed = self.cli(app, "check")["result"]
+        self.assertNotEqual(first["input_id"], fixed["input_id"])
+        self.assertEqual(after, lock.read_bytes())
+        self.assertEqual(ignored.read_text(), "a standalone lock never directs the app")
+        self.rejected(self.home / "gates", "check", code="lock_drift")
+        for file in ("docs/readme", "tests/case", "src/non-code.bin"):
+            path = self.home / "algebra" / file
+            path.write_bytes(b"\x00\xff")
+            self.rejected(app, "check", code="lock_drift")
+            path.unlink()
+        self.assertEqual(after, lock.read_bytes())
+
+    def test_explicit_alias_types_and_empty_roots(self):
+        materialize(self.home, self.cases["reexport-and-local"])
+        app = self.home / "app"
+        m = app / "Qlirgo.toml"
+        base = m.read_text().split("[dependencies]")[0]
+        for spec in ('std = {path = "../gates"}', 'ops = {package = "std", path = "../gates"}',
+                     'ops = {version = "0.1.0"}', 'gates = {path = "../gates", version = "^0.1"}',
+                     'gates = {path = "../gates", hash = "untrusted"}', 'gates = {path = "/gates"}'):
+            m.write_text(base + "[dependencies]\n" + spec)
+            self.rejected(app, "lock", code="invalid_manifest")
+        m.write_text(base + '[dependencies]\nops = {path = "../gates", package = "gates"}\n')
+        main = app / "src/main.qli"
+        main.write_text("/* @invisible::api::run /* @ignored */ */\n"
+                        "pub unitary fn run(q: Q<@ops::api::State>) -> Q<@ops::api::State> "
+                        "{ @ops::api::run(q) }\n")
+        self.cli(app, "lock")
+        report = self.cli(app, "check")["result"]
+        self.assertEqual(report["graph"]["origins"]["app::main::@ops::api::State"],
+                         "algebra::api::State")
+        before = (app / "Qlirgo.lock").read_bytes()
+        main.write_text("use @ops::api::{State, run};\n"
+                        "pub unitary fn keep(q: Q<State>) -> Q<State> { run(q) }\n")
+        self.cli(app, "check")
+        main.write_text("// 日本語\nuse @gates::api::State;\n")
+        d = self.rejected(app, "check", code="undeclared_dependency")
+        self.assertEqual(d["primary"]["start"], main.read_bytes().index(b"@"))
+        self.assertEqual((app / "Qlirgo.lock").read_bytes(), before)
+        for file in (app / "src").glob("*.qli"):
+            file.unlink()
+        dependency_only = self.cli(app, "check")["result"]
+        self.assertEqual(dependency_only["graph"]["root_source_count"], 0)
+        self.assertGreater(dependency_only["native_decisions"]["count"], 0)
+        for qrate in ("gates", "algebra"):
+            (self.home / qrate / "src/api.qli").unlink()
+        self.cli(app, "lock", "--update")
+        empty = self.cli(app, "check")["result"]
+        self.assertEqual(empty["qleisli_check"]["reason"], "no_sources")
+        self.assertIsNone(empty["native_decisions"])
+
+    def test_enum_prefix_is_not_always_a_module(self):
+        materialize(self.home, self.cases["reexport-and-local"])
+        app, algebra = self.home / "app", self.home / "algebra"
+        for root in (app, algebra):
+            (root / "src/State.qli").write_text("pub classical fn echo(x: Bit) -> Bit { x }\n")
+        source = algebra / "src/api.qli"
+        source.write_text(source.read_text() + "pub classical fn zero() -> State { State::Zero }\n")
+        self.cli(algebra, "check")
+        nested = self.home / "gates/src/api"
+        nested.mkdir()
+        (nested / "State.qli").write_text("pub classical fn other(x: Bit) -> Bit { x }\n")
+        source = app / "src/main.qli"
+        source.write_text(source.read_text() +
+                          "pub classical fn label() -> State { State::Zero }\n"
+                          "pub classical fn read(x: State) -> Bit {\n"
+                          "    match x { State::Zero => State::echo(0), State::One => 0 }\n}\n"
+                          "pub classical fn qualified() -> State { @gates::api::State::One }\n")
+        self.cli(app, "lock")
+        origins = self.cli(app, "check")["result"]["graph"]["origins"]
+        self.assertEqual(origins["app::main::State::echo"], "app::State::echo")
+        self.assertEqual(origins["app::main::@gates::api::State::One"], "algebra::api::State")
+
+    def test_resolution_and_atomic_update(self):
+        materialize(self.home, self.cases["declared-qualified"])
+        app = self.home / "app"
+        lock = app / "Qlirgo.lock"
+        self.cli(app, "lock")
+        initial = lock.read_bytes()
+        selected = tomllib.loads(initial.decode())
+        self.assertEqual(selected["schema-version"], 1)
+        nodes = {n["name"]: n for n in selected["qrate"]}
+        self.assertEqual(len(selected["qrate"]), 3)
+        self.assertNotIn("content-id", nodes["app"])
+        for name in ("app", "gates"):
+            self.assertIn("algebra", nodes[name]["dependencies"])
+        path = self.home / "algebra/Qlirgo.toml"
+        path.write_text(manifest("algebra").replace("0.1.0", "0.2.0"))
+        self.cli(app, "check", "--trial")
+        self.assertEqual(lock.read_bytes(), initial)
+        self.cli(app, "lock", "--update")
+        previous = lock.read_bytes()
+        self.assertNotEqual(initial, previous)
+        root = app / "Qlirgo.toml"
+        original = root.read_text()
+        root.write_text(original.replace('path = "../algebra"', 'path = "../algebra", version = "0.1.0"'))
+        for command in (("check", "--trial"), ("lock", "--update")):
+            self.rejected(app, *command, code="dependency_version")
+        root.write_text(original)
+        path.write_text(path.read_text() + '[dependencies]\napp = {path = "../app"}\n')
+        diagnostic = self.rejected(app, "lock", "--update", code="dependency_cycle")
+        self.assertIn("app -> algebra -> app", diagnostic["message"])
+        path.write_text(manifest("algebra").replace("0.1.0", "0.2.0"))
+        copy = self.home / "alternative"
+        shutil.copytree(path.parent, copy)
+        root.write_text(original.replace("../algebra", "../alternative"))
+        shared = self.cli(app, "check", "--trial")["result"]["graph"]["instances"]
+        self.assertEqual(len(shared), 3)
+        for changed, content in [("Qlirgo.toml", manifest("algebra")), ("docs/other", "changed")]:
+            f = copy / changed
+            f.write_text(content)
+            d = self.rejected(app, "lock", "--update", code="dependency_conflict")
+            for expected in ("../alternative", "../gates", "../algebra"):
+                self.assertIn(expected, d["message"])
+            if changed == "Qlirgo.toml":
+                f.write_bytes(path.read_bytes())
+        root.write_text(original.replace("../algebra", "../missing"))
+        self.rejected(app, "lock", "--update", code="dependency_resolution")
+        self.assertEqual(lock.read_bytes(), previous)
+        root.write_text(original)
+        (self.home / "gates/docs/edit").write_text("drift")
+        lock.chmod(0o444)
+        self.rejected(app, "lock", "--update", code="lock_write")
+        self.assertEqual(lock.read_bytes(), previous)
+        old = app / "old"
+        lock.rename(old)
+        lock.symlink_to(old)
+        self.cli(app, "lock", "--update", status=1)
+        self.assertTrue(lock.is_symlink())
+        self.assertEqual(old.read_bytes(), previous)
+
+
+if __name__ == "__main__":
+    BINARY = Path(sys.argv.pop(1)).resolve(strict=True)
+    unittest.main(verbosity=2)

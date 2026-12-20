@@ -102,7 +102,7 @@ publication, using that same identity for the build record and output path.
 
 The [ecosystem policy](ecosystem-policy.md) adopts a curated stdlib center with future extensions bound to trusted sources, authenticated namespaces, and fixed identities. Public registry and automatic semver resolution are deferred. Qlirgo will not introduce arbitrary qrate build hooks, native procedural macros, dependency-install scripts, or global feature unification. These are design constraints on future qlirgo operations, independent of Cargo's Rust implementation build machinery.
 
-Qlirgo manages one local Qleisli qrate. Cargo builds, packages, and installs the Rust executables outside qlirgo operations; no qlirgo command invokes it. crates.io distribution does not add a qlirgo registry or Cargo-backed qrate operations. Qlirgo has no Rust target, dependency solver, registry, downloads, publishing, Qlirgo.lock, or shell hooks. Zero .qli or .qlt files are supported. Each standard qrate includes src/smoke.qli, a minimal unitary identity operation used to exercise qrate management, and no .qlt files. Each complete Rust engine, CLI, and Rust test sources belong to its qrate and are captured as raw inputs. Each engine builds from its own qrate and Rust workspace plus the neutral modules in `tool-support/`. These modules belong to each Rust project snapshot. A tool has no build or runtime dependency on either peer. Developer Cargo configuration lives outside the qrates in the repository root and rust/<tool>/Cargo.toml. Capturing .rs files does not authorize qlirgo to compile or run them.
+Qlirgo starts from one local Qleisli qrate. The check and lock operations also capture its local dependencies. Cargo builds, packages, and installs the Rust executables outside qlirgo operations; no qlirgo command invokes it. crates.io distribution does not add a qlirgo registry or Cargo-backed qrate operations. Qlirgo has no Rust target, version solver, registry, downloads, publishing or shell hooks. Zero .qli or .qlt files are supported. Each standard qrate includes src/smoke.qli, a minimal unitary identity operation used to exercise qrate management, and no .qlt files. Each complete Rust engine, CLI, and Rust test sources belong to its qrate and are captured as raw inputs. Each engine builds from its own qrate and Rust workspace plus the neutral modules in `tool-support/`. These modules belong to each Rust project snapshot. A tool has no build or runtime dependency on either peer. Developer Cargo configuration lives outside the qrates in the repository root and rust/<tool>/Cargo.toml. Capturing .rs files does not authorize qlirgo to compile or run them.
 
 A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, a QLT test root, a documentation root, and deterministic local identity/build metadata. All three roots must exist as directories, may be empty, are UTF-8 qrate-relative paths, and must not escape the qrate, traverse symlinks, overlap each other, or include the reserved target directory. Directory identity and ancestors are checked using the actual filesystem semantics: differently spelled aliases cannot select the same directory, overlap another declared root, or include generated target output. Distinct case-sensitive directories are not rejected merely because their names differ only in case. Unsupported schema versions and unknown fields are rejected.
 
@@ -150,11 +150,25 @@ Explicit --manifest-path names an existing file; the containing standard-name pa
 
 Managed qrate commands report all missing root tables together and suggest the tables to add. A schema-2 manifest that holds only the edition is standalone source configuration. Managed use also requires the qrate name, version, and all three roots.
 
-Dependency tables, including [dependencies] and [dev-dependencies], are unsupported and rejected with an invalid_manifest diagnostic. The suggestion explains that canonical std is selected by the linked Qleisli toolchain, and another std version requires the matching toolchain. It also directs users to local Qleisli modules and external developer Cargo configuration. Unsupported Cargo-style dependency commands such as qlirgo add remain usage errors with suggestions for supported local operations.
+### Local dependency graphs
 
-The [captured graph proposal and fixtures](qrate-graph-contract.md) specify the
-upstream checking API needed for local dependencies. They leave schema 2 and
-the single-qrate CLI unchanged.
+The [local graph contract](qrate-graph-contract.md) specifies schema-2
+`[dependencies]`, lock schema 1 and the ordinary graph judgment. Each
+direct declaration has a relative `path`. It can specify an exact
+`version` and a `package` when the local alias differs from the logical
+name. The declaring qrate selects that path. A parent cannot override it.
+`std` is reserved. Development dependency tables, registries, feature
+selection, hooks and semver ranges are unsupported.
+
+`qlirgo lock` records an initial graph. `qlirgo lock --update` explicitly
+replaces the binding. Both inspect the resolved inputs independently of
+type checking. `qlirgo check` and `qlirgo check --locked` compare the
+root lock before checking a dependency graph. `qlirgo check --trial`
+uses the captured local edits without changing the lock. These commands
+accept `--manifest-path` and `--format=json`. A single qrate without
+dependencies or a lock retains the original checking path. Other managed
+operations that require source judgments do not accept a partial graph.
+The linked toolchain continues to select the canonical std.
 
 ## External qrate version identity
 
@@ -208,7 +222,8 @@ accept a successfully verified signature.
 - The scaffold result has `path` (the supplied directory), `manifest`, `name` and `created` (project-relative paths). A successful init additionally reports `source_root` and `source_count` for regular `.qli` files in that root. The count is null if inspection fails. A count of zero is valid, and the human result explains how to set `[source].root` for another layout. A failed init that already created paths returns those paths with its error diagnostic.
 - `qlirgo doctor` checks the selected standard tools and performs ordinary native checking on a fixed library probe. It works outside a qrate. Its result has `tool` and `checks`. Each check has `name`, `status` (`ready`, `missing`, `incompatible` or `failed`), and `tool` (the compatible companion identity or null). A check failure exits 1 and returns its diagnostic and recovery advice alongside the other check results. Companion version mismatches identify the selected path and the reported and expected identities.
 - `qlirgo set-version VERSION [--dry-run] [--manifest-path=PATH]` changes only the qrate version literal in the manifest contents. It accepts the manifest version grammar. A preview or unchanged version succeeds without replacing the file. A changed conventional version requires a single conventional manifest. An explicitly selected custom file can be edited alongside an unchanged conventional manifest. Writing requires an exclusive lock on the qrate directory and a writable manifest owned by the effective user with exactly one hard link. The atomic replacement preserves the read, write and execute permission bits. The new file receives the directory's normal ownership and ACL inheritance, and extended attributes and ACLs specific to the old file are discarded. The result has `manifest`, `previous_version`, `version`, `written` and `dry_run`.
-- qlirgo check [--manifest-path=PATH]: validate and freeze inputs, then check the .qli source root using the linked Qleisli ordinary project report API and selected native kernel. Library roots do not require main. All local definitions receive normal source/IR checks.
+- `qlirgo check [--locked|--trial] [--manifest-path=PATH]` freezes the selected inputs and checks all reachable definitions with the ordinary project report API and native checker. Library roots require no main function.
+- `qlirgo lock [--update] [--manifest-path=PATH]` binds the selected local graph without a body check. See the [lock schema and workflow](qrate-graph-contract.md).
 - qlirgo build [--manifest-path=PATH]: check, then emit the exact declared input snapshot, a public local module/declaration index, and a build record under `target/qlirgo/<input-id>/<record-id>/` (SHA-256 hex components). It does not compile the Rust engine or claim to produce executable quantum code.
 - qlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: with an explicit source-root, lint that standalone root; otherwise resolve the qrate's source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke the qlilint executable on a frozen source snapshot. Explicit tool paths are authoritative. Otherwise use the resolved bundle, a verified launch directory, then absolute PATH directories. Never automatically build, install, download, or silently fall back after a selected tool fails.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
