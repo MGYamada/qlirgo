@@ -130,8 +130,8 @@ An identically shaped local enum remains a different type.
 ## Checking and report binding
 
 Qlirgo freezes immutable input tables. The canonical qlilint checker
-adapter includes the exact [Qleisli graph module](https://github.com/MGYamada/Qleisli/tree/42e95cf959ccc1ae81fac9423db8f1dd690b9de1/src/qrate_graph)
-and [entry point](https://github.com/MGYamada/Qleisli/blob/42e95cf959ccc1ae81fac9423db8f1dd690b9de1/src/qrate_graph.rs).
+adapter includes the exact [Qleisli graph module](https://github.com/MGYamada/Qleisli/tree/15cdee4d744adafb6ecce0ad3198c95dbad2e631/src/qrate_graph)
+and [entry point](https://github.com/MGYamada/Qleisli/blob/15cdee4d744adafb6ecce0ad3198c95dbad2e631/src/qrate_graph.rs).
 The bridge supplies the private digest interface with the existing
 `sha2` library. This source backport keeps the released
 `qleisli-tooling = "=0.3.3"` library, std and matching native checker

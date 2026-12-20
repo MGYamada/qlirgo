@@ -18,10 +18,10 @@ class GraphCases(unittest.TestCase):
         self.assertEqual(len(self.rows), len(entries))
 
     def test_upstream_graph_module(self):
-        # MGYamada/Qleisli 42e95cf959ccc1ae81fac9423db8f1dd690b9de1, src/
+        # MGYamada/Qleisli 15cdee4d744adafb6ecce0ad3198c95dbad2e631, src/
         directory = Path(__file__).resolve().parents[1] / "qrates/qlilint/src/adapter"
         expected = {
-            "qrate_graph.rs": "b76e7c5a7da4b088cb8ece1fc6efd408e57c728fa12c4a7c1eb97d33df14ad73",
+            "qrate_graph.rs": "e2776d445a0d036cf3b41d2f5b0eb9e2e172a52e166481b4cf2963915c567542",
             "qrate_graph/binding.rs": "d6ea53cd21bc44bef9bf19c993e24b740a97be5ee331b65349dbc07e40553a70",
             "qrate_graph/modules.rs": "e9a97b30f7b5081158fd8af099940dbac21c3fa781c8d661f53b42d223e3165d",
             "qrate_graph/variants.rs": "bd2ad7b2a1996e8584c9d16ba3b6973d6170957eb2638823b8db53f7c1315fcf",

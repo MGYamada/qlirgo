@@ -155,10 +155,23 @@ pub fn check_graph(
             origins: BTreeMap::new(),
         });
     };
-    let executable = executable.ok_or_else(|| Failure::graph("Missing native checker"))?;
+    let selected = executable.ok_or_else(|| Failure::graph("Missing native checker"))?;
+    let modules = modules::Collection::read(graph, &binding)?;
+    let error = |e: std::io::Error| Failure::new("checker_identity", e.to_string());
+    // The ordinary native layer records a canonical path for each decision.
+    // Bind the same target for hashing, invocation and receipt comparison.
+    let canonical = std::fs::canonicalize(selected).map_err(error)?;
+    let executable = canonical.as_path();
     let verify = || -> Result<(), Failure> {
         use std::io::Read;
-        let error = |e: std::io::Error| Failure::new("checker_identity", e.to_string());
+        if std::fs::canonicalize(selected).map_err(error)? != executable
+            || !std::fs::metadata(executable).map_err(error)?.is_file()
+        {
+            return Err(Failure::new(
+                "checker_identity",
+                "Expected the selected checker file",
+            ));
+        }
         let mut file = std::fs::File::open(executable).map_err(error)?;
         if !file.metadata().map_err(error)?.is_file() {
             return Err(Failure::new("checker_identity", "Expected a checker file"));
@@ -180,7 +193,6 @@ pub fn check_graph(
         }
         Ok(())
     };
-    let modules = modules::Collection::read(graph, &binding)?;
     verify()?;
     let checked = modules
         .project
