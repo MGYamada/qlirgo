@@ -1,6 +1,7 @@
 """Run the captured graph corpus and lock workflow through the actual CLI."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,6 +48,140 @@ class GraphCLI(unittest.TestCase):
         self.assertEqual(report["diagnostics"][0]["id"], code, report["diagnostics"])
         return report["diagnostics"][0]
 
+    def empty_qrate(self, relative, name, deps=""):
+        d = self.home / relative
+        for sub in ("src", "tests", "docs"):
+            (d / sub).mkdir(parents=True)
+        (d / "Qlirgo.toml").write_text(manifest(name) + deps)
+        return d
+
+    def test_locked_root_trial_and_last_dependency(self):
+        self.empty_qrate("lib", "lib")
+        app = self.empty_qrate("app", "app", '[dependencies]\nlib = { path = "../lib" }\n')
+        metadata = self.cli(app, "metadata")["result"]
+        self.assertEqual(metadata["dependencies"], {"lib": {"path": "../lib"}})
+        missing = self.rejected(app, "check", code="lock_missing")
+        self.assertIn("qlirgo lock ", missing["suggestion"])
+        self.assertNotIn("--update", missing["suggestion"])
+        result = self.cli(app, "lock")["result"]
+        self.assertEqual(result["qleisli_check"]["reason"], "lock_only")
+        lock = app / "Qlirgo.lock"
+        old = lock.read_bytes()
+        (app / "Qlirgo.toml").write_text(manifest("app"))
+        trial = self.cli(app, "check", "--trial")["result"]["graph"]
+        self.assertEqual(set(trial["instances"]), {"app"})
+        self.assertEqual(lock.read_bytes(), old)
+        self.cli(app, "lock", "--update")
+        after = lock.read_bytes()
+        for option in ("--trial", "--locked"):
+            self.assertEqual(self.cli(app, "check", option)["result"]["graph"]["instances"],
+                             trial["instances"])
+        self.assertEqual(lock.read_bytes(), after)
+        lock.write_bytes(after + b"\n")
+        self.rejected(app, "check", code="lock_drift")
+        self.cli(app, "build")
+        self.assertEqual(lock.read_bytes(), after + b"\n")
+
+    @unittest.skipUnless(os.environ.get("QLIRGO_SECOND_BUILD"), "needs a second qlirgo build")
+    def test_same_version_different_build(self):
+        other = Path(os.environ["QLIRGO_SECOND_BUILD"]).resolve(strict=True)
+        app = self.empty_qrate("app", "app", '[dependencies]\nlib = { path = "../lib" }\n')
+        lib = self.empty_qrate("lib", "lib")
+        (lib / "src/lib.qli").write_text("pub fn f() -> Bit { 0 }")
+        self.cli(app, "lock")
+        lock = app / "Qlirgo.lock"
+        original = lock.read_bytes()
+        for flags, expected in [((), 1), (("--trial",), 0)]:
+            proc = subprocess.run([other, "check", "--format=json", *flags], cwd=app,
+                                  capture_output=True, timeout=180)
+            self.assertEqual(proc.returncode, expected, (proc.stdout[:1200], proc.stderr))
+            if expected:
+                diagnostic = json.loads(proc.stdout)["diagnostics"][0]
+                self.assertEqual(diagnostic["id"], "lock_toolchain")
+                self.assertIn("--trial", diagnostic["suggestion"])
+            self.assertEqual(lock.read_bytes(), original)
+
+    def test_checker_digest_and_tool_drift(self):
+        app = self.empty_qrate("app", "app")
+        (app / "src/lib.qli").write_text("pub fn f() -> Bit { 0 }")
+        result = self.cli(app, "lock")["result"]
+        lock = app / "Qlirgo.lock"
+        text = lock.read_text()
+        data = tomllib.loads(text)
+        self.assertEqual(data["native-checker"], result["graph"]["checker_sha256"])
+        for key in ("native-checker", "frontend-image"):
+            lock.write_text(text.replace(data[key], "sha256:" + "a" * 64))
+            self.rejected(app, "check", code="lock_toolchain")
+            self.cli(app, "check", "--trial")
+        lock.write_text(lock.read_text().replace('root = "app"', 'root = "old"'))
+        self.rejected(app, "check", code="lock_drift")
+
+    def test_consumer_lock_inside_dependency_input(self):
+        self.empty_qrate("lib", "lib")
+        app = self.empty_qrate("lib/tests/example", "example", '[dependencies]\nlib = { path = "../.." }\n')
+        self.cli(app, "check", "--trial")
+        for args in (("lock",), ("lock", "--update")):
+            d = self.rejected(app, *args, code="lock_overlap")
+            self.assertIn("lib", d["message"])
+            self.assertFalse((app / "Qlirgo.lock").exists())
+
+    def test_large_lock_does_not_replace_previous_bytes(self):
+        for i in range(20):
+            path = "src/../" * 8500 + f"../q{i+1}"
+            deps = f'[dependencies]\nq{i+1} = {{ path = "{path}" }}\n' if i < 19 else ""
+            self.empty_qrate(f"q{i}", f"q{i}", deps)
+        app = self.home / "q0"
+        lock = app / "Qlirgo.lock"
+        self.rejected(app, "lock", code="limit")
+        self.assertFalse(lock.exists())
+        lock.write_bytes(b"old")
+        self.rejected(app, "lock", "--update", code="limit")
+        self.assertEqual(lock.read_bytes(), b"old")
+
+    def test_shared_layers_reuse_physical_directories(self):
+        def edges(level, upper=False):
+            names = [f"a{level}", f"b{level}"]
+            return "[dependencies]\n" + "".join(
+                f'{name} = {{ path = "../{name.upper() if upper else name}" }}\n'
+                for name in names)
+
+        app = self.empty_qrate("app", "app", edges(0))
+        levels = 4
+        for level in range(levels):
+            for name in (f"a{level}", f"b{level}"):
+                self.empty_qrate(name, name, edges(level + 1) if level + 1 < levels else "")
+        result = self.cli(app, "lock")["result"]
+        self.assertEqual(len(result["graph"]["instances"]), 1 + 2 * levels)
+        original = (app / "Qlirgo.lock").read_bytes()
+        (app / "Qlirgo.toml").write_text(manifest("app") + edges(0, upper=True))
+        proc = subprocess.run([BINARY, "lock", "--update", "--format=json"], cwd=app,
+                              capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, 1, proc.stdout[:1200])
+        self.assertEqual(json.loads(proc.stdout)["diagnostics"][0]["id"], "dependency_resolution")
+        self.assertEqual((app / "Qlirgo.lock").read_bytes(), original)
+
+    def test_directory_spelling_and_custom_root_alias(self):
+        app = self.empty_qrate("app", "other")
+        custom = app / "Custom.toml"
+        custom.write_text(manifest("app") + '[dependencies]\ngates = {path = "../gates"}\n')
+        gates = self.empty_qrate("gates", "gates")
+        for ref in ("../app", "../APP"):
+            (gates / "Qlirgo.toml").write_text(manifest("gates") +
+                f'[dependencies]\nother = {{path = "{ref}"}}\n')
+            self.rejected(app, "check", "--trial", "--manifest-path=Custom.toml",
+                          code="dependency_resolution")
+
+    def test_dependency_location_resolves_from_root(self):
+        lib = self.empty_qrate("deps/lib", "lib")
+        app = self.empty_qrate("app", "app", '[dependencies]\nlib = {path = "../deps/lib"}\n')
+        (app / "src/lib.qli").write_text("pub unitary fn f(q: Q<Bit>) -> Q<Bit> { @lib::lib::identity(q) }")
+        (lib / "src/lib.qli").write_text("pub unitary fn identity(q: Q<Bit>) -> Q<Bit> { let r = q; q }")
+        report = self.cli(app, "check", "--trial", status=1)
+        self.assertEqual(report["diagnostics"][0]["primary"]["path"], "../deps/lib/src/lib.qli")
+        self.assertEqual(report["result"]["graph"]["failure"]["path"], "src/lib.qli")
+        proc = subprocess.run([BINARY, "check", "--trial"], cwd=app, capture_output=True)
+        self.assertIn(b"../deps/lib/src/lib.qli:", proc.stderr)
+
     def test_relocated_corpus(self):
         for key, row in self.cases.items():
             with self.subTest(case=key):
@@ -85,7 +220,10 @@ class GraphCLI(unittest.TestCase):
                                      (ids[error["instance"]], error["module"], error["path"]))
                     self.assertEqual(detail["chain"][-1], detail["instance"])
                     p = d["primary"]
-                    self.assertEqual(p["path"], error["path"])
+                    relative = Path(error["path"])
+                    if detail["instance"] != "app":
+                        relative = Path("..") / detail["instance"] / relative
+                    self.assertEqual(p["path"], str(relative))
                     self.assertTrue(error["span"][0] <= p["start"] < p["end"] <= error["span"][1], p)
                 else:
                     self.assertTrue(result["native_decisions"]["complete"])

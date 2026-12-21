@@ -116,7 +116,11 @@ fn named_component(path: &Path, name: &str) -> bool {
                 && (found.dev(), found.ino()) == (reserved.dev(), reserved.ino());
         }
     }
-    false
+    // A proposed output can have no directory identity yet.
+    !path.exists()
+        && path
+            .file_name()
+            .is_some_and(|part| part.eq_ignore_ascii_case(name))
 }
 
 /// A canonical project location or proposed edit must not be part of a
@@ -355,7 +359,14 @@ mod anchored {
                 name: OsString::new(),
                 anchor: Some(absolute.parent().expect("absolute parent").to_path_buf()),
             }));
-            parent.child_checked(name, &parent.stat(name)?)
+            let stat = parent.stat(name)?;
+            if FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile {
+                return Err(input_error(format!(
+                    "Expected a source-root directory, but {} is a regular file.",
+                    path.display()
+                )));
+            }
+            parent.child_checked(name, &stat)
         }
 
         fn stat(&self, name: &OsStr) -> Result<Stat, Diagnostic> {

@@ -16,23 +16,21 @@ runs:
         esac
         bash "$GITHUB_ACTION_PATH/fetch.sh" \
           "$QLEISLI_SOURCE_ROOT" "${QLIRGO_LOCKFILE:-Cargo.lock}" "$RUNNER_TEMP/beta-kernel" "$target"
-    - name: Copy Intel Mac toolchain configuration outside the bound sources
+    - name: Install checksum-pinned Intel Mac elan and the declared Lean toolchain
       if: runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash
       run: |
-        mkdir "$RUNNER_TEMP/beta-lean-setup"
-        cp "$QLEISLI_SOURCE_ROOT"/lean-kernel/{lean-toolchain,lakefile.toml,lake-manifest.json} "$RUNNER_TEMP/beta-lean-setup/"
-    - name: Prepare the pinned Intel Mac Lean toolchain
-      if: runner.os == 'macOS' && runner.arch == 'X64'
-      uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-      with:
-        lake-package-directory: ${{ runner.temp }}/beta-lean-setup
-        auto-config: 'false'
-        build: 'false'
-        test: 'false'
-        lint: 'false'
-        use-github-cache: 'false'
-        use-mathlib-cache: 'false'
+        set -euo pipefail
+        dir="$(mktemp -d "$RUNNER_TEMP/elan.XXXXXXXX")"
+        archive="$dir/elan.tar.gz"
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+          --retry 3 --max-time 120 --output "$archive" \
+          https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-apple-darwin.tar.gz
+        printf '%s  %s\n' bc2d0b6e303237480fe03080469f758748775a3f84d84c979e6ecce0517f425e "$archive" | shasum -a 256 -c -
+        tar -xzf "$archive" -C "$dir" elan-init
+        "$dir/elan-init" -y --no-modify-path --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+        "$HOME/.elan/bin/elan" toolchain install "$(cat "$QLEISLI_SOURCE_ROOT/lean-kernel/lean-toolchain")"
     - name: Build the Intel Mac kernel and run full replay
       if: runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash

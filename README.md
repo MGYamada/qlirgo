@@ -74,7 +74,7 @@ to edit a qrate version.
 
 ## Check sibling qrates offline
 
-The development build supports a local dependency graph. In the
+Qlirgo 0.3.4 supports local dependency graphs. In the
 application's `Qlirgo.toml`, add a dependency on a sibling directory.
 
 ```toml
@@ -98,6 +98,11 @@ all bodies. Edits confined to the application's sources keep its lock valid.
 
 The [local graph contract](docs/qrate-graph-contract.md) covers direct
 edges, public re-exports, lock drift, diagnostic locations and tool identity.
+
+With dependencies, use `metadata`, `lock` and `check`. In 0.3.4 the managed
+`fmt`, `lint`, `doc`, `doc --test` and `build` commands require a single
+qrate. `test` has no QLT backend. Standalone tools also lack the graph
+parser for `@alias` paths. See [#311](https://github.com/MGYamada/qlirgo/issues/311).
 
 ## Format Qleisli sources
 

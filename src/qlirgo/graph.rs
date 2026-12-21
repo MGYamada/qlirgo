@@ -73,13 +73,36 @@ impl Checker {
     }
 }
 
+fn relative_source(base: &std::path::Path, file: &std::path::Path) -> std::path::PathBuf {
+    let base_components: Vec<std::path::Component<'_>> = base.components().collect();
+    let file_components: Vec<std::path::Component<'_>> = file.components().collect();
+    let mut common = 0;
+    while common < base_components.len()
+        && common < file_components.len()
+        && base_components[common] == file_components[common]
+    {
+        common += 1;
+    }
+    let mut result = std::path::PathBuf::new();
+    for _ in common..base_components.len() {
+        result.push("..");
+    }
+    for component in &file_components[common..] {
+        result.push(component.as_os_str());
+    }
+    result
+}
+
 fn diagnostic(failure: qrate_graph::Failure, graph: &Graph, result: &mut Value) -> Diagnostic {
     let mut d = error(failure.class, "compiler", failure.message);
     if let Some(p) = failure.primary {
-        let chain = &graph.nodes[&p.instance].chain;
+        let node = &graph.nodes[&p.instance];
+        let chain = &node.chain;
+        let file = node.qrate.directory().join(&p.source.path);
+        let relative = relative_source(graph.nodes[&graph.root].qrate.directory(), &file);
         let path = p.source.path.to_string_lossy().into_owned();
         d.primary = Some(Box::new(Location {
-            path: path.clone(),
+            path: relative.to_string_lossy().into_owned(),
             start: p.source.span.start,
             end: p.source.span.end,
             line: p.source.line,
@@ -253,6 +276,7 @@ pub(super) fn execute(
             } else {
                 confirm()?;
             }
+            result["qleisli_check"]["reason"] = json!("lock_only");
             result["graph"]["lock_changed"] = json!(changed);
             return Ok(Report::ok(FORMAT, command, result));
         }

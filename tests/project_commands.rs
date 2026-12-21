@@ -44,6 +44,7 @@ fn new_project_supports_the_documented_local_workflow() {
         serde_json::json!({
             "manifest": "Qlirgo.toml",
             "schema_version": 2,
+            "dependencies": {},
             "qrate": {"name": "first", "version": "0.1.0", "edition": "2026"},
             "roots": {"source": "src", "tests": "tests", "docs": "docs"}
         })
@@ -825,5 +826,73 @@ fn published_tree_aliases_follow_the_volume_case_rules() {
     if same_tree {
         assert_eq!(response["diagnostics"][0]["id"], "read_only_artifact");
         assert!(!nested.join("Qlirgo.toml").exists());
+    }
+}
+
+#[test]
+fn reserved_standard_library_name_is_rejected_before_creation_and_check() {
+    let home = tempfile::tempdir().unwrap();
+    let check_message = |report: Value| {
+        let message = report["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("std") && message.contains("reserved"),
+            "{message}"
+        );
+    };
+    check_message(report(home.path(), &["new", "std"], 1));
+    assert!(!home.path().join("std").exists());
+    check_message(report(home.path(), &["init", "--name=std"], 2));
+    assert!(!home.path().join("src").exists());
+    report(home.path(), &["init", "--name=std_lib"], 0);
+    let manifest = home.path().join("Qlirgo.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("std_lib", "std"),
+    )
+    .unwrap();
+    for cmd in ["check", "lock"] {
+        check_message(report(home.path(), &[cmd], 1));
+    }
+    assert!(!home.path().join("Qlirgo.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn human_diff_keeps_source_tabs_but_escapes_path_tabs_and_bidi() {
+    let home = tempfile::tempdir().unwrap();
+    report(home.path(), &["init", "--name=demo"], 0);
+    let file = "a\t\u{202e}x\u{2066}.qli";
+    fs::write(
+        home.path().join("src").join(file),
+        "fn f(b: Bit) -> Bit {\n\t   b\n}\n",
+    )
+    .unwrap();
+    let tool = format!("--qlifmt={}", env!("CARGO_BIN_EXE_qlifmt"));
+    for (exe, args) in [
+        (env!("CARGO_BIN_EXE_qlirgo"), vec!["fmt", &tool]),
+        (env!("CARGO_BIN_EXE_qlifmt"), vec!["src"]),
+    ] {
+        let run = |extra: &[&str]| {
+            let out = Command::new(exe)
+                .current_dir(home.path())
+                .args(&args)
+                .args(["--check", "--config-option=hard_tabs=true"])
+                .args(extra)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let text = run(&[]);
+        assert!(
+            text.contains("+\tb") && text.contains("-\t   b"),
+            "{text:?}"
+        );
+        assert!(text.contains(r"a\t\u{202e}x\u{2066}.qli"), "{text:?}");
+        assert!(!text.contains(['\u{202e}', '\u{2066}']));
+        let json: Value = serde_json::from_str(&run(&["--format=json"])).unwrap();
+        assert!(json["result"]["diff"].as_str().unwrap().contains(file));
     }
 }

@@ -218,12 +218,33 @@ pub fn emit_with_color(report: Report, json_mode: bool, color: bool) -> ExitCode
 // Diagnostics can include path components and decoded JSON field names.
 // Escape control characters only at the terminal boundary, keeping original
 // strings in structured results and for parent/child validation.
-struct TerminalText<'a>(&'a str);
+struct TerminalText<'a> {
+    text: &'a str,
+    diff_body: bool,
+}
+
+impl<'a> TerminalText<'a> {
+    fn field(text: &'a str) -> Self {
+        Self {
+            text,
+            diff_body: false,
+        }
+    }
+}
+
+fn escape_terminal(c: char, diff_body: bool) -> bool {
+    let bidi = c == '\u{061C}'
+        || c == '\u{200E}'
+        || c == '\u{200F}'
+        || ('\u{202A}'..='\u{202E}').contains(&c)
+        || ('\u{2066}'..='\u{2069}').contains(&c);
+    bidi || (c.is_control() && !(diff_body && c == '\t'))
+}
 
 impl std::fmt::Display for TerminalText<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut rest = self.0;
-        while let Some(offset) = rest.find(char::is_control) {
+        let mut rest = self.text;
+        while let Some(offset) = rest.find(|c| escape_terminal(c, self.diff_body)) {
             f.write_str(&rest[..offset])?;
             let control = rest[offset..].chars().next().unwrap();
             write!(f, "{}", control.escape_debug())?;
@@ -240,7 +261,7 @@ pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
             write!(
                 errors,
                 "{}:{}:{}: ",
-                TerminalText(&location.path),
+                TerminalText::field(&location.path),
                 location.line,
                 location.column
             )?;
@@ -248,12 +269,12 @@ pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
         writeln!(
             errors,
             "{}[{}]: {}",
-            TerminalText(&diagnostic.severity),
-            TerminalText(&diagnostic.id),
-            TerminalText(&diagnostic.message)
+            TerminalText::field(&diagnostic.severity),
+            TerminalText::field(&diagnostic.id),
+            TerminalText::field(&diagnostic.message)
         )?;
         if let Some(suggestion) = &diagnostic.suggestion {
-            writeln!(errors, "  suggestion: {}", TerminalText(suggestion))?;
+            writeln!(errors, "  suggestion: {}", TerminalText::field(suggestion))?;
         }
     }
     Ok(())
@@ -278,7 +299,7 @@ pub(crate) fn changed_file_list(report: &Report) -> Option<String> {
         .as_array()?;
     let mut text = String::new();
     for file in files {
-        text.push_str(&TerminalText(file.as_str()?).to_string());
+        text.push_str(&TerminalText::field(file.as_str()?).to_string());
         text.push('\n');
     }
     Some(text)
@@ -336,35 +357,46 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
             writeln!(
                 output,
                 "{} {} (edition {})",
-                TerminalText(qrate["name"].as_str().unwrap_or("")),
-                TerminalText(qrate["version"].as_str().unwrap_or("")),
-                TerminalText(qrate["edition"].as_str().unwrap_or(""))
+                TerminalText::field(qrate["name"].as_str().unwrap_or("")),
+                TerminalText::field(qrate["version"].as_str().unwrap_or("")),
+                TerminalText::field(qrate["edition"].as_str().unwrap_or(""))
             )?;
             writeln!(
                 output,
                 "  Manifest: {} (schema {})",
-                TerminalText(result["manifest"].as_str().unwrap_or("")),
+                TerminalText::field(result["manifest"].as_str().unwrap_or("")),
                 result["schema_version"]
             )?;
+            if let Some(deps) = result["dependencies"].as_object() {
+                for (alias, dep) in deps {
+                    let package = dep["package"].as_str().unwrap_or(alias);
+                    let version = dep["version"].as_str().unwrap_or("local");
+                    let path = TerminalText::field(dep["path"].as_str().unwrap_or(""));
+                    writeln!(
+                        output,
+                        "  dependency {alias}: {package} ({version}) at {path}"
+                    )?;
+                }
+            }
             for root in ["source", "tests", "docs"] {
                 writeln!(
                     output,
                     "  {root}: {}",
-                    TerminalText(result["roots"][root].as_str().unwrap_or(""))
+                    TerminalText::field(result["roots"][root].as_str().unwrap_or(""))
                 )?;
             }
         } else if report.envelope.format == "qlirgo.result"
             && matches!(report.envelope.command.as_str(), "new" | "init")
         {
             if let Some(name) = result["name"].as_str() {
-                let name = TerminalText(name);
+                let name = TerminalText::field(name);
                 writeln!(
                     output,
                     "Created qrate {name} at {}",
-                    TerminalText(result["path"].as_str().unwrap_or(""))
+                    TerminalText::field(result["path"].as_str().unwrap_or(""))
                 )?;
                 if let Some(root) = result["source_root"].as_str() {
-                    let root = TerminalText(root);
+                    let root = TerminalText::field(root);
                     match result["source_count"].as_u64() {
                         Some(0) => writeln!(
                             output,
@@ -384,7 +416,7 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 writeln!(
                     output,
                     "Initialization stopped at {}",
-                    TerminalText(result["path"].as_str().unwrap_or(""))
+                    TerminalText::field(result["path"].as_str().unwrap_or(""))
                 )?;
                 for path in result["created"]
                     .as_array()
@@ -392,7 +424,7 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                     .flatten()
                     .filter_map(Value::as_str)
                 {
-                    writeln!(output, "  Created: {}", TerminalText(path))?;
+                    writeln!(output, "  Created: {}", TerminalText::field(path))?;
                 }
             }
         } else if report.envelope.format == "qlirgo.result" && report.envelope.command == "doctor" {
@@ -408,7 +440,7 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
         } else if report.envelope.format == "qlirgo.result"
             && report.envelope.command == "set-version"
         {
-            let name = TerminalText(result["manifest"].as_str().unwrap_or(""));
+            let name = TerminalText::field(result["manifest"].as_str().unwrap_or(""));
             let previous = result["previous_version"].as_str().unwrap_or("");
             let version = result["version"].as_str().unwrap_or("");
             if result["written"] == true {
@@ -509,7 +541,7 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 }
             }
             if let Some(path) = result.get("artifact_path").and_then(Value::as_str) {
-                writeln!(output, "  artifacts: {}", TerminalText(path))?;
+                writeln!(output, "  artifacts: {}", TerminalText::field(path))?;
             }
             if let Some(scopes) = result.get("unmatched_scopes").and_then(Value::as_array) {
                 if scopes.is_empty() {
@@ -537,7 +569,7 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 .and_then(Value::as_str)
                 .filter(|value| !value.is_empty())
             {
-                // Only renderer-owned line breaks and colour codes are raw.
+                // Preserve tabs only in the source lines of a diff.
                 // Consume whole path labels before splitting on LF.
                 let mut remaining = diff;
                 let mut labels = result["changed_files"]
@@ -556,7 +588,11 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                             .and_then(|s| s.strip_prefix('\n'))
                         {
                             for prefix in ["--- a/", "+++ b/"] {
-                                terminal_line(&mut output, &format!("{prefix}{label}"), color)?;
+                                terminal_line(
+                                    &mut output,
+                                    TerminalText::field(&format!("{prefix}{label}")),
+                                    color,
+                                )?;
                             }
                             labels.next();
                             remaining = rest;
@@ -564,13 +600,20 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                         }
                     }
                     let (line, rest) = remaining.split_once('\n').unwrap_or((remaining, ""));
-                    terminal_line(&mut output, line, color)?;
+                    terminal_line(
+                        &mut output,
+                        TerminalText {
+                            text: line,
+                            diff_body: true,
+                        },
+                        color,
+                    )?;
                     remaining = rest;
                 }
             }
             if let Some(updated) = result.get("updated_files").and_then(Value::as_array) {
                 for path in updated.iter().filter_map(Value::as_str) {
-                    writeln!(output, "  formatted: {}", TerminalText(path))?;
+                    writeln!(output, "  formatted: {}", TerminalText::field(path))?;
                 }
             }
         }
@@ -578,12 +621,12 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn terminal_line(output: &mut impl Write, line: &str, color: bool) -> io::Result<()> {
-    let prefix = match (color, line.as_bytes().first()) {
+fn terminal_line(output: &mut impl Write, line: TerminalText<'_>, color: bool) -> io::Result<()> {
+    let prefix = match (color, line.text.as_bytes().first()) {
         (true, Some(b'+')) => "\x1b[32m",
         (true, Some(b'-')) => "\x1b[31m",
         (true, Some(b'@')) => "\x1b[36m",
-        _ => return writeln!(output, "{}", TerminalText(line)),
+        _ => return writeln!(output, "{line}"),
     };
-    writeln!(output, "{prefix}{}\x1b[0m", TerminalText(line))
+    writeln!(output, "{prefix}{line}\x1b[0m")
 }

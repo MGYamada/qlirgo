@@ -17,7 +17,7 @@ use qleisli::frontend::project::{ImportKind, ImportOrigin, ModuleOrigin, Project
 use serde_json::json;
 
 use super::adapter;
-use super::policy::{CapturedPolicy, Policy, ScopeReporting};
+use super::policy::{CapturedPolicy, Level, Policy, ScopeReporting};
 use super::rules::{
     self, ABSOLUTE_PATHS, BIT_ANNIHILATOR, BIT_COMPLEMENT, BIT_IDENTITY, BIT_XOR_ONE,
     COHERENT_SAME_ARMS, DOUBLE_INVERSE, DOUBLE_NEGATION, EMPTY_STATIC_FOLD, EQ_OP,
@@ -342,10 +342,11 @@ fn lint_project(
                 "Checked source bytes do not match the captured source snapshot.",
             ));
         }
+        let level = |rule: &Rule, span| policy.level(rule, &path, span, Some(&module.ast));
         let mut visitor = Visitor::for_checked_module(module);
+        visitor.gate_policy = Some(&level);
         visitor.module(&module.ast);
         visitor.import_layout(&module.ast.uses);
-        let level = |rule: &Rule, span| policy.level(rule, &path, span, Some(&module.ast));
         let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
             let Some(severity) = level(rule, span).severity() else {
                 return false;
@@ -843,8 +844,11 @@ impl BindingKind {
     }
 }
 
+type GatePolicy<'a> = &'a dyn Fn(&Rule, Span) -> Level;
+
 #[derive(Default)]
 struct Visitor<'a> {
+    gate_policy: Option<GatePolicy<'a>>,
     source: &'a str,
     names: BTreeSet<String>,
     active_binders: BTreeMap<&'a str, BindingKind>,
@@ -860,6 +864,12 @@ struct Visitor<'a> {
 }
 
 impl<'a> Visitor<'a> {
+    fn gate_level(&self, rule: &Rule, span: Span) -> Level {
+        // Syntax-only unit tests collect findings without a configured policy.
+        self.gate_policy
+            .map_or(Level::Warn, |level| level(rule, span))
+    }
+
     fn for_checked_module(module: &'a SourceModule) -> Self {
         // The fixed Qleisli prelude cannot export language primitive spellings.
         let has_declaration = |name: &str| {
@@ -1959,10 +1969,15 @@ impl<'a> Visitor<'a> {
     }
 
     fn expr(&mut self, expression: &'a Expr) {
-        self.expr_in_call(expression, None);
+        self.expr_in_call(expression, None, None);
     }
 
-    fn expr_in_call(&mut self, expression: &'a Expr, parent: Option<&str>) {
+    fn expr_in_call(
+        &mut self,
+        expression: &'a Expr,
+        parent: Option<&str>,
+        covered: Option<(u8, Level)>,
+    ) {
         match &expression.kind {
             ExprKind::Match(selection) => {
                 let literal = match &selection.scrutinee.kind {
@@ -2240,8 +2255,25 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
-                let finding = self.nested_gates(expression, parent);
-                self.findings.extend(finding);
+                // A three-gate finding covers two more calls. Keep stronger
+                // inner diagnostics even when the outer pattern is enabled.
+                let mut remaining =
+                    covered.and_then(|(count, level)| (count > 1).then(|| (count - 1, level)));
+                if let Some(finding) = self.nested_gates(expression, parent) {
+                    let triple = matches!(
+                        finding.rule.id,
+                        "x_conjugated_phase" | "phase_sandwich" | "hadamard_conjugation"
+                    );
+                    if triple {
+                        let level = self.gate_level(finding.rule, finding.span);
+                        if level != Level::Allow && covered.is_none_or(|(_, outer)| level > outer) {
+                            remaining = Some((2, level));
+                            self.findings.push(finding);
+                        }
+                    } else {
+                        self.findings.push(finding);
+                    }
+                }
                 if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
                     self.findings.push(Finding::new(
                         &rules::REDUNDANT_STANDARD_IDENTITY,
@@ -2257,7 +2289,7 @@ impl<'a> Visitor<'a> {
                 for arg in args {
                     let unit_argument = self.unit_argument(arg);
                     self.findings.extend(unit_argument);
-                    self.expr_in_call(arg, unary.then_some(&callee.text));
+                    self.expr_in_call(arg, unary.then_some(&callee.text), remaining);
                 }
             }
             ExprKind::If {
@@ -2422,6 +2454,9 @@ mod tests {
 
     #[test]
     fn frozen_sources_remain_bound_after_the_original_changes() {
+        if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+            return;
+        }
         let root = tempfile::tempdir().unwrap();
         let source = "use std::gate::x; unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
         std::fs::write(root.path().join("module.qli"), source).unwrap();

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Explain tool-only lock drift and preserve the lock during trial checks.
+  Refuse oversized or self-referential locks. Track physical directories,
+  report dependency-relative locations from the root and expose direct
+  edges in metadata. Regenerate legacy nonempty locks with `lock --update`
+  after checking the new `sha256:` prefix on the native checker digest.
+- Reserve the standard library name, improve source path errors and escape
+  terminal controls. Consolidate overlapping gate findings, bound reexport
+  expansion and reject output aliases. Cover more Markdown annotations.
+- Verify release inputs without Git replacements, pin the signer inventory
+  and verify the Intel macOS elan download. Skip kernel-only unit cases
+  when the developer checker is unset.
+
 ## qlirgo 0.3.4 — 2026-12-21
 
 - Link all four workspaces to `qleisli-tooling 0.3.4`. Use its graph checker

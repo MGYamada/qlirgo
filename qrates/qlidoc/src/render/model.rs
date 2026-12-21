@@ -72,8 +72,9 @@ impl<'a> Document<'a> {
     pub fn parse(files: &'a Files, include_private: bool) -> Result<Self, Diagnostic> {
         let mut modules = Vec::new();
         let mut declarations = Symbols::new();
+        let mut reexport_bytes = crate::support::snapshot::TOTAL_BYTES;
         for (label, bytes) in files {
-            let mut module = Module::parse(label, bytes, include_private)?;
+            let mut module = Module::parse(label, bytes, include_private, &mut reexport_bytes)?;
             let local = declarations.entry(module.name.clone()).or_default();
             let mut anchor_counts = BTreeMap::<String, usize>::new();
             for (index, item) in module.items.iter_mut().enumerate() {
@@ -148,7 +149,12 @@ impl<'a> Document<'a> {
 }
 
 impl<'a> Module<'a> {
-    fn parse(label: &'a str, bytes: &'a [u8], include_private: bool) -> Result<Self, Diagnostic> {
+    fn parse(
+        label: &'a str,
+        bytes: &'a [u8],
+        include_private: bool,
+        reexport_bytes: &mut usize,
+    ) -> Result<Self, Diagnostic> {
         if portable_relative(Path::new(label))? != label {
             return Err(output_error(
                 "Documentation inputs must have canonical paths.",
@@ -185,6 +191,22 @@ impl<'a> Module<'a> {
                 previous = docs;
             }
             let name = export.path.last().expect("parsed public import");
+            // Charge both retained strings before allocating either of them.
+            let path_bytes = export
+                .path
+                .iter()
+                .map(|part| part.text.len())
+                .sum::<usize>()
+                + 2 * (export.path.len() - 1);
+            *reexport_bytes = reexport_bytes
+                .checked_sub(2 * path_bytes + "pub use ;".len())
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        "limit",
+                        "qlidoc",
+                        "Expanded reexport paths and signatures exceed the 16 MiB document budget.",
+                    )
+                })?;
             let target = export
                 .path
                 .iter()
@@ -336,6 +358,23 @@ fn signature<'a>(source: &'a str, declaration: &Decl, tokens: &[Token]) -> &'a s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_reexports_share_one_document_wide_allocation_limit() {
+        let names = (0..500)
+            .map(|i| format!("N{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let text = format!("pub use {}::{{{names}}};", "m".repeat(1200));
+        let files = (0..16)
+            .map(|i| (format!("m{i}.qli"), text.as_bytes().to_vec()))
+            .collect();
+        let error = Document::parse(&files, false)
+            .err()
+            .expect("reexport budget");
+        assert_eq!(error.id, "limit");
+        assert!(error.message.contains("reexport"));
+    }
 
     #[test]
     fn deep_grouped_imports_share_module_keys_and_documentation() {

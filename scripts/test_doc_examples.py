@@ -69,6 +69,19 @@ class DocumentationExamples(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "Unsupported expectation"):
                         list(examples_from("list.md", text.encode()))
 
+    def test_list_tabs_html_fences_and_indented_annotations(self):
+        bogus = '<!-- qlirgo-example {"id":"listed-bogus","expect":"bogus"} -->'
+        for before in ["-\t", "1.\t", "<!--\n\x60\x60\x60\n-->\n\n",
+                       "<!--\n\x60\x60\x60\n--!>\n\n", "<!-- comment --!>\n\n",
+                       "<details>\n<pre>\n\x60\x60\x60\n</pre>\n</details>\n\n",
+                       " ", "  ", "   "]:
+            with self.subTest(before=before), self.assertRaisesRegex(RuntimeError, "Unsupported expectation"):
+                list(examples_from("examples.md", (before + bogus).encode()))
+        for marker in ["-\t", "1.\t"]:
+            text = marker + EXAMPLE.replace("\n", "\n    ").rstrip() + "\n"
+            example, = examples_from("examples.md", text.encode())
+            self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\n"),))
+
     def test_inline_code_with_backticks_does_not_hide_the_next_annotation(self):
         required = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"syntax"')

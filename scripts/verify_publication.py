@@ -31,6 +31,7 @@ REVIEWED_032 = {
 }
 
 
+SIGNER_INVENTORY = "8ab9c5f0060eddbc0954b94fadaf7c862b3e761fc56a8a6a72c6ac8bbe6174b0"
 RELEASE_SIGNERS = Path(__file__).resolve().with_name("release-signers")
 
 
@@ -48,6 +49,14 @@ def verify_signature(repository, version, commit):
     markers = re.findall(rb"^-----BEGIN (.*SIGNATURE|PGP MESSAGE)-----$", tag, re.MULTILINE)
     if markers != [b"SSH SIGNATURE"]:
         raise ValueError("Expected a single SSH signature on the release tag")
+    # v0.3.3 predates the tracked file. Later releases must carry the
+    # reviewed v0.3.4 signer inventory. Rotate only after separate review.
+    if release_order(version) >= release_order("0.3.4"):
+        pinned = subprocess.check_output(
+            [*git, "show", f"{commit}:scripts/release-signers"], cwd=repository)
+        if (hashlib.sha256(pinned).hexdigest() != SIGNER_INVENTORY
+                or RELEASE_SIGNERS.read_bytes() != pinned):
+            raise ValueError("Release signer inventory differs from the reviewed pin")
     check = subprocess.run([*git, "-c", "gpg.ssh.program=ssh-keygen",
                             "-c", f"gpg.ssh.allowedSignersFile={RELEASE_SIGNERS}",
                             "-c", "gpg.minTrustLevel=fully", "verify-tag", "--raw", oid],
@@ -60,15 +69,15 @@ def tagged_release(repository, version):
     """Read the tagged manifest without checking out or importing tagged code."""
     release_order(version)
     commit = subprocess.check_output(
-        ["git", "rev-parse", "--verify", f"refs/tags/v{version}^{{commit}}"],
+        ["git", "--no-replace-objects", "rev-parse", "--verify", f"refs/tags/v{version}^{{commit}}"],
         cwd=repository, text=True,
     ).strip()
-    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=repository).returncode:
+    if subprocess.run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=repository).returncode:
         raise ValueError("The release tag is outside the verifier's history")
     expected = REVIEWED_032["qlirgo_commit"] if version == "0.3.2" else HISTORICAL_COMMITS.get(version)
     if expected and commit != expected:
         raise ValueError("The release tag differs from the recorded publication")
-    manifest = tomllib.loads(subprocess.check_output(["git", "show", f"{commit}:Cargo.toml"],
+    manifest = tomllib.loads(subprocess.check_output(["git", "--no-replace-objects", "show", f"{commit}:Cargo.toml"],
                                                      cwd=repository, text=True))
     package = manifest["package"]
     if package["name"] != "qlirgo" or package["version"] != version:

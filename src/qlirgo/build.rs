@@ -151,6 +151,9 @@ mod tests {
 
     #[test]
     fn qrate_check_and_artifacts_use_captured_bytes_after_original_mutation() {
+        if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+            return;
+        }
         let directory = tempfile::tempdir().unwrap();
         for root in ["src", "tests", "docs"] {
             fs::create_dir(directory.path().join(root)).unwrap();

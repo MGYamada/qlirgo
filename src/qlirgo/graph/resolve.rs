@@ -21,7 +21,9 @@ pub(super) struct Node {
 pub(super) struct Graph {
     pub(super) root: String,
     pub(super) nodes: BTreeMap<String, Node>,
-    paths: BTreeMap<PathBuf, String>,
+    directories: BTreeMap<(u64, u64), String>,
+    root_path: PathBuf,
+    pub(super) lock_overlap: Option<String>,
     total: usize,
 }
 
@@ -38,6 +40,11 @@ fn directory(base: &Path, path: &str) -> Result<PathBuf, Diagnostic> {
                 if !std::fs::symlink_metadata(&result).is_ok_and(|m| m.is_dir()) {
                     return Err(invalid(format!(
                         "Missing or indirect dependency directory {path:?}"
+                    )));
+                }
+                if std::fs::canonicalize(&result).ok().as_deref() != Some(result.as_path()) {
+                    return Err(invalid(format!(
+                        "Use the on-disk spelling of dependency directory {path:?}."
                     )));
                 }
             }
@@ -80,7 +87,9 @@ impl Graph {
         let mut graph = Self {
             root: name.clone(),
             nodes: BTreeMap::new(),
-            paths: BTreeMap::new(),
+            directories: BTreeMap::new(),
+            root_path: root.directory().to_owned(),
+            lock_overlap: None,
             total: 0,
         };
         graph.visit(root, &mut Vec::new(), name)?;
@@ -94,7 +103,7 @@ impl Graph {
         route: String,
     ) -> Result<(), Diagnostic> {
         let name = &qrate.manifest().qrate.name;
-        if self.paths.len() >= 128 || stack.len() >= 64 {
+        if self.directories.len() >= 128 || stack.len() >= 64 {
             return Err(invalid(
                 "Local graphs support at most 128 directories and 64 levels.",
             ));
@@ -121,8 +130,19 @@ impl Graph {
                 ));
             }
         }
-        self.paths
-            .insert(qrate.directory().to_owned(), name.clone());
+        // Check every physical copy, even if equal logical nodes are coalesced.
+        if !stack.is_empty() && self.root_path.starts_with(qrate.directory()) {
+            let m = qrate.manifest();
+            for root in [&m.source, &m.tests, &m.docs] {
+                let input = std::fs::canonicalize(qrate.directory().join(&root.root))
+                    .map_err(|e| invalid(format!("Cannot resolve {name} input directory: {e}")))?;
+                if self.root_path.starts_with(input) {
+                    self.lock_overlap = Some(name.clone());
+                }
+            }
+        }
+        self.directories
+            .insert(qrate.held_directory().identity()?, name.clone());
         stack.push(name.clone());
         let mut edges = BTreeMap::new();
         for (alias, dep) in &qrate.manifest().dependencies {
@@ -137,7 +157,8 @@ impl Graph {
                     format!("Dependency cycle: {} -> {target}", stack.join(" -> ")),
                 ));
             }
-            if let Some(known) = self.paths.get(&path) {
+            let held = InputDirectory::open(&path)?;
+            if let Some(known) = self.directories.get(&held.identity()?) {
                 let existing = self
                     .nodes
                     .get(known)
@@ -150,7 +171,6 @@ impl Graph {
                     &next,
                 )?;
             } else {
-                let held = InputDirectory::open(&path)?;
                 let canonical = path.join("Qlirgo.toml");
                 let label = match std::fs::symlink_metadata(&canonical) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.join("Qargo.toml"),

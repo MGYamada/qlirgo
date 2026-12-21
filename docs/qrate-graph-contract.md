@@ -46,7 +46,8 @@ prerelease suffix. A path-only edge selects the version present there.
 
 The declaring qrate owns each edge. A root can add its own direct edge.
 It cannot change a selection made by a child. Each captured physical
-directory is reused. Equal copies share one logical node after checking
+directory is reused by device and inode. Spell each directory component as
+stored on disk, including on case-insensitive filesystems. Equal copies share one logical node after checking
 their descendants relative to both copies. Conflicting versions or
 contents show both selection paths. A cycle shows its closed path.
 The local profile admits 128 directories, 64 levels, 256 MiB of qrate
@@ -81,7 +82,21 @@ lock is read. A dependency's standalone lock takes effect when that
 dependency becomes the root. No lock provides an alias, a target path
 or a previous checking decision. A locked check compares the complete
 canonical bytes against a fresh selection. Missing or changed bytes
-produce `lock_missing` or `lock_drift` before any native check.
+produce `lock_missing` or `lock_drift` before any native check. When only
+the executable, checker or route differs, `lock_toolchain` names the changed
+fields. Use `check --trial` to check without changing the shared lock.
+
+Commit the lock when the team pins identical tools. A different build of the
+same version or another host can require a different lock. Check the tool
+selection before `lock --update`. The checker digest now carries the same
+`sha256:` prefix as the other digests. Regenerate older nonempty 0.3.4 locks
+once after reviewing that change. A single-qrate `build` captures its own
+inputs and ignores the lock. Use `check --locked` for lock validation.
+
+A lock cannot exceed the 1 MiB input limit or land inside a dependency's
+captured inputs. A consumer inside such a directory can use `check --trial`.
+Move it outside those inputs to install a lock. A lock-only report gives
+`lock_only` as the reason for skipping the ordinary checker.
 
 - `schema-version = 1` and `root` identify the format and logical root.
 - `frontend`, `frontend-image`, `route`, `std-content-id`, `profile`,
@@ -160,8 +175,9 @@ inventory, reference origins, pair and lock mode. The caller validates
 the binding against its own capture and the actual ordinary native
 report. `result.native_decisions` contains observed checker paths and
 counts. A failure rejects the entire graph. A located error carries
-the original qrate-relative file, half-open UTF-8 byte range, line and
-column. `graph.failure` adds the referring qrate, module and dependency
+a path relative to the starting qrate, half-open UTF-8 byte range, line and
+column. `graph.failure.path` stays relative to the referring qrate.
+`graph.failure` adds the referring qrate, module and dependency
 chain. A lock command returns no native decisions. The report supplies
 no execution handle, source-preservation theorem or release approval.
 
@@ -206,3 +222,7 @@ version constraints, diamonds, conflicts, cycles and failed writes.
 The single-qrate controls remain separate checks of the linked library.
 Host and route qualification under [#81](https://github.com/MGYamada/qlirgo/issues/81)
 is required for a release.
+
+Set `QLIRGO_SECOND_BUILD` to the path of a second build of the same
+version when running `scripts/verify_qrate_graph.py` to exercise tool drift
+with different executable images sharing one lock.

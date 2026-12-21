@@ -112,11 +112,11 @@ jobs:
       - name: Export the reviewed release separately from the workflow code
         shell: bash
         run: |
-          test "$(git rev-parse --verify "refs/tags/v$RELEASE_VERSION^{commit}")" = "$RELEASE_COMMIT"
-          git merge-base --is-ancestor "$RELEASE_COMMIT" HEAD
+          test "$(git --no-replace-objects rev-parse --verify "refs/tags/v$RELEASE_VERSION^{commit}")" = "$RELEASE_COMMIT"
+          git --no-replace-objects merge-base --is-ancestor "$RELEASE_COMMIT" HEAD
           source_root="$RUNNER_TEMP/release-source"
           mkdir "$source_root"
-          git archive "$RELEASE_COMMIT" | tar -xf - -C "$source_root"
+          git --no-replace-objects archive "$RELEASE_COMMIT" | tar -xf - -C "$source_root"
           verifier="$GITHUB_WORKSPACE"
           # Only the fixed historical commits in verify_publication.py use the old protocols.
           if [[ "$REGISTRY" == false ]]; then verifier="$source_root"; fi
@@ -144,10 +144,10 @@ jobs:
           python3 -B scripts/verify_publication.py latest "$RELEASE_VERSION" \
             --previous="$PREVIOUS_RELEASE_VERSION" "${selection[@]}"
           if [[ -n "$PREVIOUS_RELEASE_VERSION" ]]; then
-            test "$(git rev-parse --verify "refs/tags/v$PREVIOUS_RELEASE_VERSION^{commit}")" = "$PREVIOUS_COMMIT"
-            git merge-base --is-ancestor "$PREVIOUS_COMMIT" HEAD
+            test "$(git --no-replace-objects rev-parse --verify "refs/tags/v$PREVIOUS_RELEASE_VERSION^{commit}")" = "$PREVIOUS_COMMIT"
+            git --no-replace-objects merge-base --is-ancestor "$PREVIOUS_COMMIT" HEAD
             gh release download "v$PREVIOUS_RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern install.sh --dir "$RUNNER_TEMP/previous-assets"
-            git show "$PREVIOUS_COMMIT:install.sh" | cmp - "$RUNNER_TEMP/previous-assets/install.sh"
+            git --no-replace-objects show "$PREVIOUS_COMMIT:install.sh" | cmp - "$RUNNER_TEMP/previous-assets/install.sh"
           fi
       - name: Reconstruct the checksums and compare the tagged installer
         shell: bash

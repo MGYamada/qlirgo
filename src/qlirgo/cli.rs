@@ -113,9 +113,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 )
             })?;
             if !super::manifest::valid_qrate_name(name) {
-                return Err(usage(
-                    "Qrate names must begin with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores.",
-                ));
+                return Err(usage(super::manifest::QRATE_NAME_RULE));
             }
             options.project_name = Some(name.into());
         } else if arg == "--qlilint" || arg.starts_with("--qlilint=") {

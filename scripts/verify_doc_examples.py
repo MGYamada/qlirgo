@@ -63,7 +63,7 @@ def closes_fence(line, opening):
     return delimiter is not None and delimiter[1].startswith(opening) and not delimiter[2].strip(" \t")
 
 
-LIST = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?:[ ]{1,4}(?! )|[ ]|$)")
+LIST = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?:\t|[ ]{1,4}(?! )|[ ]|$)")
 
 
 def continuation(line, containers):
@@ -95,7 +95,7 @@ def opening_containers(line, parents):
             marker = LIST.match(line, offset)
             if marker is None:
                 break
-            result.append(marker.end() - offset)
+            result.append(len(marker[0].expandtabs(4)))
         offset = marker.end()
     return tuple(result), line[offset:]
 
@@ -105,12 +105,19 @@ def examples_from(document, content):
     lines = [line.decode("utf-8") for line in content.splitlines(keepends=True)]
     cursor = 0
     fence = None
+    html_end = None
     containers = ()
     while cursor < len(lines):
         start = cursor
         line = lines[cursor].rstrip("\r\n")
         cursor += 1
         parents, line = continuation(line, containers)
+        if html_end is not None:
+            if parents == containers:
+                if html_end.search(line):
+                    html_end = None
+                continue
+            html_end = None
         if fence is not None:
             if parents == containers:
                 if closes_fence(line, fence):
@@ -120,13 +127,26 @@ def examples_from(document, content):
             # line again as content of the surviving parents.
             fence = None
         containers, line = opening_containers(line, parents)
+        # Fences in raw HTML do not open Markdown code blocks.
+        stripped = line.lstrip(" ")
+        if len(line) - len(stripped) <= 3:
+            if stripped.startswith("<!--") and not stripped.startswith(MARKER):
+                html_end = re.compile(r"--!?>")
+            elif re.match(r"<(?:pre|script|style|textarea)(?:\s|>|$)", stripped, re.I):
+                html_end = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
+            elif re.match(r"<(?:details|div|table|section|article|aside|summary)(?:\s|>|$)", stripped, re.I):
+                html_end = re.compile(r"^[ \t]*$")
+            if html_end is not None:
+                if html_end.search(line):
+                    html_end = None
+                continue
         delimiter = FENCE.match(line)
         if delimiter and (delimiter[1].startswith("~") or "`" not in delimiter[2]):
             fence = delimiter[1]
             continue
         if not line.lstrip().startswith(MARKER):
             continue
-        data = annotation(line, document, start + 1)
+        data = annotation(stripped, document, start + 1)
         if data["expect"] == "run":
             # This expectation belongs to qlirgo doc --test.
             continue
