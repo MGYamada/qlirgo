@@ -26,7 +26,39 @@ const STYLESHEET: &str = "assets/qlidoc.css";
 const SCRIPT: &str = "assets/qlidoc.js";
 const CLIENT: &str = include_str!("client.js");
 const STYLES: &str = include_str!("style.css");
-const PROSE_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
+const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
+const PROSE_OPTIONS: Options = MARKDOWN.union(Options::ENABLE_MATH);
+
+fn insert_assets(output: &mut Site) -> Result<(), Diagnostic> {
+    // Use the existing two local assets so the deployment inventory and
+    // publication limits also cover the renderer and its embedded fonts.
+    let math = output.files.iter().any(|(path, bytes)| {
+        // Author HTML and code are escaped. Only Markdown math events
+        // produce these spans in the pages that survived visibility filtering.
+        path.ends_with(".html")
+            && std::str::from_utf8(bytes)
+                .is_ok_and(|html| html.contains(r#"<span class="math math-"#))
+    });
+    let mut css = STYLES.as_bytes().to_vec();
+    let mut script = CLIENT.as_bytes().to_vec();
+    if math {
+        css.extend_from_slice(include_bytes!("katex/katex.min.css"));
+        css.extend_from_slice(include_bytes!("math.css"));
+        script.extend_from_slice(
+            concat!(
+                "\n/*!\n",
+                include_str!("katex/LICENSE.txt"),
+                "*/\n",
+                include_str!("katex/katex.min.js"),
+                "\n",
+                include_str!("math.js"),
+            )
+            .as_bytes(),
+        );
+    }
+    output.insert(STYLESHEET.into(), css)?;
+    output.insert(SCRIPT.into(), script)
+}
 
 pub(super) fn render(
     output: &mut Site,
@@ -179,8 +211,6 @@ pub(super) fn render(
         "index.html".into(),
         layout("index.html", brand, &heading, &[], &index.text).into_bytes(),
     )?;
-    output.insert(STYLESHEET.into(), STYLES.as_bytes().to_vec())?;
-    output.insert(SCRIPT.into(), CLIENT.as_bytes().to_vec())?;
     let mut items = output.page("search.html");
     let mut languages = BTreeSet::new();
     for module in &document.modules {
@@ -261,6 +291,7 @@ pub(super) fn render(
             )?;
         }
     }
+    insert_assets(output)?;
     Ok(warnings.finish())
 }
 
@@ -331,8 +362,10 @@ fn prepare_guides<'a>(
         // Keep only information needed for links between guides. In particular,
         // do not copy a reference definition into every use before rendering.
         let normalized = normalize_fence_tabs(source);
+        // Keep existing guide titles, links and bookmarks even when a
+        // heading contains TeX that is typeset in the visible heading.
         let (heading, heading_ids, aliases, fragments) =
-            guide_headings(prose_parser(source, &normalized).map(|(event, _)| event));
+            guide_headings(Parser::new_ext(&normalized, MARKDOWN));
         prepared.insert(
             label.as_str(),
             Guide {
@@ -678,6 +711,8 @@ fn supplemental_page(
 }
 
 fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content: &str) -> String {
+    // Every page loads the shared stylesheet, including its font rules.
+    // Permit embedded font data only, even on pages without equations.
     let css = relative_link(path, STYLESHEET, None);
     let index = relative_link(path, "index.html", None);
     let script = relative_link(path, SCRIPT, None);
@@ -708,7 +743,7 @@ fn layout(path: &str, brand: &str, title: &str, sidebar: &[Module<'_>], content:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; font-src data:; base-uri 'none'; form-action 'none'">
 <script src="{script}"></script>
 <title>{title} · {brand}</title>
 <link rel="stylesheet" href="{css}">
@@ -885,7 +920,10 @@ fn summary(markdown: &str) -> String {
     let mut plain = String::new();
     for event in Parser::new_ext(paragraph, PROSE_OPTIONS) {
         match event {
-            Event::Text(text) | Event::Code(text) => plain.push_str(&text),
+            Event::Text(text)
+            | Event::Code(text)
+            | Event::InlineMath(text)
+            | Event::DisplayMath(text) => plain.push_str(&text),
             Event::SoftBreak | Event::HardBreak => plain.push(' '),
             _ => {}
         }
@@ -991,16 +1029,21 @@ fn prose_events<'a>(
     parser: impl Iterator<Item = Event<'a>>,
     mut destination: impl FnMut(CowStr<'a>) -> Option<CowStr<'a>>,
 ) -> impl Iterator<Item = Event<'a>> {
-    let mut code: Option<String> = None;
+    enum Fence {
+        Qli(String),
+        Math(String),
+    }
+    let mut code: Option<Fence> = None;
     let mut open_links = Vec::new();
     // Resolve at most one URL ahead of the bounded HTML writer.
     parser.filter_map(move |event| {
-        if let Some(source) = &mut code {
+        if let Some(Fence::Qli(source) | Fence::Math(source)) = &mut code {
             match event {
                 Event::End(TagEnd::CodeBlock) => {
-                    let block = code_block(source);
-                    code = None;
-                    return Some(Event::Html(block.into()));
+                    return code.take().map(|block| match block {
+                        Fence::Qli(source) => Event::Html(code_block(&source).into()),
+                        Fence::Math(source) => Event::DisplayMath(source.into()),
+                    });
                 }
                 Event::Text(text) => source.push_str(&text),
                 _ => {}
@@ -1008,10 +1051,12 @@ fn prose_events<'a>(
             return None;
         }
         match event {
-            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref language)))
-                if language.split_whitespace().next() == Some("qli") =>
-            {
-                code = Some(String::new());
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref language))) => {
+                code = match language.split_whitespace().next() {
+                    Some("qli") => Some(Fence::Qli(String::new())),
+                    Some("math") => Some(Fence::Math(String::new())),
+                    _ => return Some(event),
+                };
                 None
             }
             Event::Html(text) | Event::InlineHtml(text) => Some(Event::Text(text)),

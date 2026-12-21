@@ -26,6 +26,14 @@ generated index or `guides/README.html` in the output directory. Managed
 `[docs].root`, including when the source root is empty. The HTML index links
 to the guides and API modules.
 
+For equations in `//!` and `///` comments or Markdown guides, use
+`$...$`, `$$...$$` or a `math` fence. For example, `$H\ket{0}=\ket{+}$`
+uses the built-in ket notation. The other macros are `\bra{x}`,
+`\braket{x}{y}`, `\proj{x}`, `\adj{U}` and `\Tr`. Code spans and
+ordinary fences preserve literal dollars. HTML typesets math in the
+browser with bundled KaTeX and fonts, with the TeX readable without
+JavaScript. Markdown output preserves the written notation.
+
 Use `qlidoc deploy SITE --target=github-pages --report=PATH --output=PATH`
 with the saved JSON report from HTML-only generation to validate and prepare
 a Pages artifact. See the

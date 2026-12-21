@@ -41,7 +41,7 @@ fn deployment_prepares_only_the_reported_html_bytes() {
     fs::create_dir(&input).unwrap();
     fs::write(
         input.join("api.qli"),
-        "pub classical fn yes() -> Bit { 1 }\n",
+        "/// Probability $P(1)=1$.\npub classical fn yes() -> Bit { 1 }\n",
     )
     .unwrap();
     let site = root.join("html");
@@ -378,6 +378,82 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
 
     let invalid = ["--stdlib".into(), "src".into()];
     assert_eq!(run(&invalid).exit_code, 2);
+}
+
+#[test]
+fn equations_are_escaped_and_scoped_to_html_prose() {
+    let input = sources(
+        "nested/gates.qli",
+        r#"//! Prepare $\ket{0}$. See [a declaration](#decl-hadamard).
+
+/// A gate with $H^\dagger=H$.
+///
+/// $$
+/// H\ket{0}=\frac{\ket{0}+\ket{1}}{\sqrt{2}}
+/// $$
+///
+/// Keep `$literal$` and \$5 as written.
+/// ```qli
+/// // $code$
+/// ```
+pub unitary fn hadamard(q: Q<Bit>) -> Q<Bit> { h(q) }
+
+pub struct Sample {
+    /// A value $a < b$.
+    pub value: Bit,
+}
+
+/// $hidden$
+fn hidden() -> Bit { 0 }
+"#,
+    );
+    let markdown = render_files(&input, false).unwrap();
+    let both = render_files_with_format(&input, false, OutputFormat::Both).unwrap();
+    for (path, bytes) in &markdown {
+        assert_eq!(&both[path], bytes);
+    }
+    let html = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    for (path, bytes) in &html {
+        assert_eq!(&both[path], bytes);
+    }
+    let module = page(&html, "modules/nested/gates.html");
+    let index = page(&html, "index.html");
+    assert!(index.contains(r#"<span class="math math-inline">\ket{0}</span>"#));
+    assert!(index.contains("modules/nested/gates.html#decl-hadamard"));
+    assert_eq!(module.matches(r#"class="math math-inline""#).count(), 3);
+    assert_eq!(module.matches(r#"class="math math-display""#).count(), 1);
+    assert!(module.contains(r"H\ket{0}=\frac{\ket{0}+\ket{1}}{\sqrt{2}}"));
+    assert!(module.contains("a &lt; b"));
+    assert!(module.contains("<code>$literal$</code> and $5"));
+    assert!(module.contains("$code$"));
+    assert!(!module.contains(">hidden</span>"));
+    let search = page(&html, "search.html");
+    assert!(search.contains(r"H^\dagger=H"));
+    assert!(!search.contains(r#"class="math "#));
+    let css = page(&html, "assets/qlidoc.css");
+    assert_eq!(css.matches("url(data:font/woff2;base64,").count(), 20);
+    assert!(!css.contains("url(fonts/"));
+    assert!(page(&html, "assets/qlidoc.js").contains("katex.render("));
+}
+
+#[test]
+fn hidden_equations_and_code_do_not_add_math_assets() {
+    let input = sources(
+        "api.qli",
+        r#"//! `$inline$`
+/// ```text
+/// $$literal$$
+/// ```
+pub fn visible() -> Bit { 1 }
+/// $\ket{0}$
+fn private() -> Bit { 0 }
+"#,
+    );
+    let public = render_files_with_format(&input, false, OutputFormat::Html).unwrap();
+    assert!(!page(&public, "assets/qlidoc.js").contains("katex.render("));
+    assert!(!page(&public, "assets/qlidoc.css").contains("data:font/"));
+    let all = render_files_with_format(&input, true, OutputFormat::Html).unwrap();
+    assert!(page(&all, "assets/qlidoc.js").contains("katex.render("));
 }
 
 #[test]

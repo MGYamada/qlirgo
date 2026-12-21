@@ -1167,6 +1167,29 @@ On a file URL the copied link is relative to the generated reference root. On a
 hosted page it is absolute. A manual text selection is available if copying is
 unavailable.
 
+#### Equations in source documentation and guides
+
+HTML prose uses pulldown-cmark's math extension for `$...$` (inline)
+and `$$...$$` (display). A fenced block whose first info word is `math`
+also supplies a display equation. This applies to module previews,
+module and declaration comments, documented members and Markdown guides.
+Code spans, other code fences and source listings preserve literal text.
+Authors can escape dollars with `\$`. Guide fragment assignment keeps
+the original Markdown heading rules. Search summaries use plain text,
+including the TeX of inline and display math.
+
+When a generated page contains math, the site includes KaTeX and its
+WOFF2 fonts in the existing local script and stylesheet. These bytes
+count against the output limits and appear in the asset digests.
+HTML stores escaped TeX. The browser renders the marked spans to HTML
+and MathML with external resources disabled for math. Each equation has
+a fresh set of `\ket`, `\bra`, `\braket`, `\proj`, `\adj` and `\Tr`
+macros. Without JavaScript, or for a formula that fails to render, the
+reader sees its source. Generation makes no claim about mathematical
+validity and leaves the executable example protocol unchanged.
+
+#### Output paths and source selection
+
 Markdown for ordinary source roots retains the v0.2.6
 output bytes for the same sources and visibility. The output leaf is `public`
 for public declarations or `all` when private declarations are requested. HTML

@@ -67,6 +67,43 @@ use `--include-source`. Use `--include-proofs` if you have a separate
 These options render material for inspection. QLT draft pages and Lean
 headers are indexes of written sources.
 
+## Write equations in an API comment
+
+In builds with KaTeX support, you can put an equation next to the operation
+it describes. Keep the definition of `identity` and replace its `///` comment
+in `src/lib.qli` with these lines.
+
+```qli
+/// The identity preserves every input state $\ket{\psi}$.
+///
+/// $$
+/// I\ket{\psi} = \ket{\psi}.
+/// $$
+```
+
+Run `qlirgo doc --output-format=both` again. Open `modules/lib.html`
+and find the equation under `identity`. Open `modules/lib.md` to see the same
+TeX in the Markdown output.
+
+Use `$...$` within a sentence and `$$...$$` for a separate equation.
+A fenced block labelled `math` also displays an equation. The same
+notation works in `//!` module comments and Markdown guides. Use a
+code span to show literal syntax or `\$` to print a dollar sign.
+
+| Write | Meaning |
+| --- | --- |
+| `\ket{x}` and `\bra{x}` | State and its dual |
+| `\braket{x}{y}` | Inner product |
+| `\proj{x}` | Projector for a normalized state |
+| `\adj{U}` | Adjoint |
+| `\Tr(\rho)` | Trace |
+
+The HTML site carries KaTeX and its fonts in the local assets. Keep
+the `assets` directory with the pages when copying them. With JavaScript
+disabled you can read the TeX directly. If one equation cannot be
+rendered, the page shows its source with a dotted underline. Rendering
+does not check the mathematical claim.
+
 ## Publish project documentation
 
 With a v0.3.4 bundle, start in the qrate directory. Generate HTML and save

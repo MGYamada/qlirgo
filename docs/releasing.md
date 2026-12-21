@@ -604,6 +604,23 @@ reproducibly on the release tag. Confirm that the `main` deployment and
 live index verification have passed with the release's manual content.
 Include the manual URL in the GitHub release notes.
 
+### Refresh the API reference math assets
+
+The standalone qlidoc qrate owns its browser renderer independently of
+the manual. To reproduce the files under `qrates/qlidoc/src/render/katex`,
+use the pinned npm archive from the repository root.
+
+```sh
+npm pack --ignore-scripts katex@0.19.1
+python3 scripts/update_qlidoc_katex.py katex-0.19.1.tgz
+```
+
+The script checks the archive digest and embeds only the WOFF2 sources.
+For an upgrade, review the browser distribution, font inventory and
+licenses. Update the pin, digest, qrate license file and `NOTICE` together.
+Run the qlidoc engine tests and the Chromium test in the CI workflow.
+Building and using qlidoc needs no npm installation.
+
 ## Replaying the stdlib verification record
 
 For candidates with a bundled qlidoc verification record, replay that
