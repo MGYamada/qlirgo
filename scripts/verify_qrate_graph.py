@@ -55,9 +55,55 @@ class GraphCLI(unittest.TestCase):
         (d / "Qlirgo.toml").write_text(manifest(name) + deps)
         return d
 
+    def test_root_module_checker_transitions(self):
+        app = self.empty_qrate("app", "app")
+        module = app / "src/main.qli"
+        lock = app / "Qlirgo.lock"
+        self.cli(app, "lock")
+        empty = lock.read_bytes()
+        self.assertNotIn(b"native-checker", empty)
+        module.write_text("pub observe fn main() -> Bit { 1 }\n")
+        self.rejected(app, "check", code="lock_drift")
+        self.cli(app, "check", "--trial")
+        self.assertEqual(lock.read_bytes(), empty)
+        self.cli(app, "lock", "--update")
+        full = lock.read_bytes()
+        self.assertIn(b"native-checker", full)
+        module.write_text("pub observe fn main() -> Bit { 0 }\n")
+        self.cli(app, "check", "--locked")
+        self.assertEqual(lock.read_bytes(), full)
+        module.unlink()
+        self.rejected(app, "check", code="lock_drift")
+        self.cli(app, "check", "--trial")
+        self.assertEqual(lock.read_bytes(), full)
+        self.cli(app, "lock", "--update")
+        self.assertEqual(lock.read_bytes(), empty)
+        self.cli(app, "check")
+
+    def test_alias_package_hint(self):
+        self.empty_qrate("my-gates", "my-gates")
+        app = self.empty_qrate("app", "app", '[dependencies]\nmy_gates = { path = "../my-gates" }\n')
+        d = self.rejected(app, "lock", code="dependency_resolution")
+        self.assertIn('package = "my-gates"', d["message"])
+
+    def test_dependency_artifacts_explain_drift(self):
+        lib = self.empty_qrate("lib", "lib")
+        app = self.empty_qrate("app", "app", '[dependencies]\nlib = { path = "../lib" }\n')
+        self.cli(app, "lock")
+        lock = (app / "Qlirgo.lock").read_bytes()
+        for name in [".DS_Store", "._notes", ".foo.swp", "doc~", "Thumbs.db"]:
+            path = lib / "docs" / name
+            path.write_text("temporary")
+            d = self.rejected(app, "check", code="lock_drift")
+            self.assertIn("docs/" + name, d["message"])
+            self.assertEqual(lock, (app / "Qlirgo.lock").read_bytes())
+            path.unlink()
+        self.cli(app, "check")
+
     def test_locked_root_trial_and_last_dependency(self):
         self.empty_qrate("lib", "lib")
         app = self.empty_qrate("app", "app", '[dependencies]\nlib = { path = "../lib" }\n')
+        (app / "src/main.qli").write_text("pub observe fn main() -> Bit { 1 }\n")
         metadata = self.cli(app, "metadata")["result"]
         self.assertEqual(metadata["dependencies"], {"lib": {"path": "../lib"}})
         missing = self.rejected(app, "check", code="lock_missing")

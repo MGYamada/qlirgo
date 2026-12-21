@@ -79,9 +79,9 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             format_seen = true;
         } else if arg == "--help" || arg == "--version" {
             if !options.command.is_empty() {
-                return Err(usage(
-                    "--help and --version must be used without a command.",
-                ));
+                let mut d = usage("--help and --version must be used without a command.");
+                d.suggestion = Some("Use qlirgo --help or qlirgo --version.".into());
+                return Err(d);
             }
             options.command = arg[2..].into();
         } else if arg == "--manifest-path" || arg.starts_with("--manifest-path=") {
@@ -215,7 +215,11 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             }
             options.deny_warnings = true;
         } else if arg.starts_with('-') {
-            return Err(usage(format!("Unknown option: {arg}")));
+            let mut diagnostic = usage(format!("Unknown option: {arg}"));
+            if arg == "-V" {
+                diagnostic.suggestion = Some("Use qlirgo --version.".into());
+            }
+            return Err(diagnostic);
         } else if options.command.is_empty() {
             if ![
                 "check",
@@ -234,10 +238,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             .contains(&arg)
             {
                 let mut diagnostic = usage(format!("Unknown command: {arg}"));
-                diagnostic.suggestion = Some(if ["add", "remove", "update", "install", "publish"].contains(&arg) {
-                    "Qlirgo supports local path dependencies only. Use a local Qlirgo.toml with check, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation."
-                } else {
-                    "Use qlirgo --help to see supported commands."
+                diagnostic.suggestion = Some(match arg {
+                    "add" => "Edit [dependencies] in the local Qlirgo.toml, for example gates = { path = \"../gates\" }. Run qlirgo check --trial, then qlirgo lock --update.",
+                    "remove" => "Remove the entry from [dependencies] in Qlirgo.toml, then run qlirgo check --trial and qlirgo lock --update.",
+                    "update" => "Review local changes with qlirgo check --trial, then run qlirgo lock --update.",
+                    "clippy" => "Use qlirgo lint.",
+                    "clean" => "To clean generated output, remove target/qlirgo and target/qlidoc.",
+                    "install" | "publish" => "Qlirgo supports local path dependencies only. Use a local Qlirgo.toml with check, lock, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation.",
+                    _ => "Use qlirgo --help to see supported commands.",
                 }.into());
                 return Err(diagnostic);
             }

@@ -548,6 +548,13 @@ fn capture_inputs(
                     .then(|| (relative.to_owned(), bytes.clone()))
             })
             .collect();
+        // Graph binding also reads nested manifests in the test and docs roots.
+        // Preflight their full labels before calling the pinned frontend.
+        for (label, bytes) in &files {
+            if label.contains('/') && crate::support::manifest::is_manifest(Path::new(label)) {
+                crate::support::manifest::text(label, bytes)?;
+            }
+        }
         crate::support::manifest::normalize(&nested)?;
         let prefix = format!("{}/", manifest.source.root);
         let sources = files
@@ -657,14 +664,53 @@ pub(super) fn with_selected_manifest<T>(
     })
 }
 
+fn dependency_identifier(alias: &str) -> bool {
+    use qleisli::frontend::lexer::{Token, TokenKind, lex};
+    matches!(
+        lex(alias).as_deref(),
+        Ok([Token { kind: TokenKind::Ident(id), .. }, Token { kind: TokenKind::Eof, .. }])
+            if id == alias && id != "_"
+    )
+}
+
+fn dependency_path_error(s: &str) -> Option<&'static str> {
+    if s.is_empty() {
+        return Some("empty path");
+    }
+    let bytes = s.as_bytes();
+    if bytes[0] == b'/' || bytes[0] == b'\\' {
+        return Some("absolute path");
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Some("absolute path");
+    }
+    if bytes.iter().any(|&b| b == b'\\' || b == b':' || b == 0) {
+        return Some("invalid path character");
+    }
+    if bytes[bytes.len() - 1] == b'/' {
+        return Some("remove the trailing slash");
+    }
+    if s.contains("//") {
+        return Some("empty component");
+    }
+    None
+}
+
 pub(super) fn parse_manifest(
     name: &str,
     bytes: &[u8],
 ) -> Result<(Manifest, Vec<PathBuf>), Diagnostic> {
     let text = crate::support::manifest::text(name, bytes)?;
-    let parsed: toml::Value = toml::from_str(text).map_err(|e| {
-        Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
-    })?;
+    let invalid_toml = |error: toml::de::Error, dependency: bool| {
+        let reason = error.message().lines().collect::<Vec<_>>().join(" ");
+        let diagnostic = if dependency {
+            invalid_dependency(reason)
+        } else {
+            Diagnostic::error("invalid_manifest", "qlirgo", reason)
+        };
+        crate::support::manifest::locate(diagnostic, name, text, error.span().unwrap_or(0..0))
+    };
+    let parsed: toml::Value = toml::from_str(text).map_err(|e| invalid_toml(e, false))?;
     if parsed
         .get("schema-version")
         .and_then(toml::Value::as_integer)
@@ -741,34 +787,46 @@ pub(super) fn parse_manifest(
         return Err(diagnostic);
     }
     // Decode the original text to preserve TOML field types; Value converts datetimes to strings.
-    let manifest: Manifest = toml::from_str(text).map_err(|e| {
-        if parsed.get("dependencies").is_some() {
-            return invalid_dependency(format!("Invalid {name}: {e}"));
-        }
-        Diagnostic::error("invalid_manifest", "qlirgo", format!("Invalid {name}: {e}"))
-    })?;
+    let manifest: Manifest =
+        toml::from_str(text).map_err(|e| invalid_toml(e, parsed.get("dependencies").is_some()))?;
     let roots = validate_manifest_fields(&manifest)?;
     for (alias, dep) in &manifest.dependencies {
-        use qleisli::frontend::lexer::{Token, TokenKind, lex};
-        if alias == "std"
-            || dep.target(alias) == "std"
-            || !valid_qrate_name(dep.target(alias))
-            || !matches!(
-                lex(alias).as_deref(),
-                Ok([Token { kind: TokenKind::Ident(id), .. }, Token { kind: TokenKind::Eof, .. }])
-                    if id == alias && id != "_"
-            )
-            || dep.path.is_empty()
-            || dep.path.starts_with('/')
-            || dep.path.contains(['\\', ':', '\0'])
-            || dep.path.split('/').any(str::is_empty)
-            || dep
-                .version
-                .as_deref()
-                .is_some_and(|v| !valid_qrate_version(v))
-        {
-            return Err(invalid_dependency(format!(
-                "Invalid local dependency {alias:?}. Bundled std is reserved. Each dependency requires an identifier, a relative path and, when specified, an exact version."
+        let fail = |message: String| invalid_dependency(format!("Dependency {alias:?}: {message}"));
+        if alias == "std" || dep.target(alias) == "std" {
+            return Err(fail(
+                "std is reserved for the bundled standard library.".into(),
+            ));
+        }
+        if !dependency_identifier(alias) {
+            let replacement = alias.replace('-', "_");
+            let hint = if valid_qrate_name(alias) && dependency_identifier(&replacement) {
+                format!(
+                    " Use {replacement} = {{ package = {:?}, path = {:?} }}.",
+                    dep.target(alias),
+                    dep.path
+                )
+            } else {
+                String::new()
+            };
+            return Err(fail(format!(
+                "the alias must be a Qleisli identifier.{hint}"
+            )));
+        }
+        if !valid_qrate_name(dep.target(alias)) {
+            return Err(fail(format!(
+                "invalid package name {:?}. {QRATE_NAME_RULE}",
+                dep.target(alias)
+            )));
+        }
+        if let Some(reason) = dependency_path_error(&dep.path) {
+            return Err(fail(format!(
+                "path {:?}: {reason}. Use a relative path with / separators.",
+                dep.path
+            )));
+        }
+        if let Some(version) = dep.version.as_deref().filter(|v| !valid_qrate_version(v)) {
+            return Err(fail(format!(
+                "version {version:?} must be an exact version such as \"0.1.0\"."
             )));
         }
     }

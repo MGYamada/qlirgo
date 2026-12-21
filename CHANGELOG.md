@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Check manifest nesting before decoding, locate TOML errors and indent
+  multiline diagnostics. Explain dependency and command mistakes and
+  flag loose source files during init.
+- Name possible OS and editor artifacts in dependency drift and document
+  checker changes at the first and last source module.
+
 - Explain tool-only lock drift and preserve the lock during trial checks.
   Refuse oversized or self-referential locks. Track physical directories,
   report dependency-relative locations from the root and expose direct

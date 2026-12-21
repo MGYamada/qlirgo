@@ -114,8 +114,17 @@ Move it outside those inputs to install a lock. A lock-only report gives
   manifest files and every relative file path and byte in the source,
   test and docs roots. It includes non-Qleisli files. It excludes a
   dependency's own root lock. The root's current `input_id` appears in
-  each checking report. Its source, tests and docs can change without
-  requiring a lock update.
+  each checking report. Ordinary root edits preserve the lock while the
+  required checker and profile stay the same. Adding the first module
+  to an empty graph introduces a native checker binding. Removing the
+  last module removes that binding. Run `qlirgo check --trial` to inspect
+  either change without writing, then `qlirgo lock --update` and
+  `qlirgo check --locked`.
+- Hidden files, including `.gitkeep`, count as captured content. For a
+  changed dependency, drift reports identify up to three current OS or
+  editor artifacts such as `.DS_Store` or swap files. These are candidates
+  for inspection. Schema 1 stores only a digest for the whole input, so it
+  cannot establish which individual files changed or disappeared.
 - Lock creation and replacement stage complete bytes and recheck the
   captured directory and prior lock before atomic installation. A failed
   resolution, missing input, write failure or rejected replacement

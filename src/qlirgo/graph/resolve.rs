@@ -65,7 +65,7 @@ fn require_target(
 ) -> Result<(), Diagnostic> {
     if dep.target(alias) != name {
         return Err(invalid(format!(
-            "{route} selects {name}, expected {}.",
+            "{route} selects {name}, expected {}. To use this qrate, set package = \"{name}\" on dependency {alias}.",
             dep.target(alias)
         )));
     }

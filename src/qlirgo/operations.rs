@@ -71,7 +71,7 @@ fn qrate_operation_with_verifier(
             "QLT execution is not implemented.",
         );
         diagnostic.suggestion =
-            Some("For runnable Markdown examples, use qlirgo doc --test.".into());
+            Some("For a single qrate without dependencies, run qleisli test <root> --qrate. For runnable Markdown examples, use qlirgo doc --test.".into());
         return Ok(failed(
             "test",
             diagnostic,

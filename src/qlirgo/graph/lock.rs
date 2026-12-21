@@ -91,9 +91,33 @@ fn tool_only(changed: &[&str]) -> bool {
             .all(|k| *k == "frontend-image" || *k == "native-checker" || *k == "route")
 }
 
-pub(super) fn drift(previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
+fn editor_artifact(s: &str) -> bool {
+    let name = match s.rfind('/') {
+        Some(idx) => &s[idx + 1..],
+        None => s,
+    };
+    if name == ".DS_Store" || name == "Thumbs.db" {
+        return true;
+    }
+    if name.starts_with("._") {
+        return true;
+    }
+    if name.ends_with('~') {
+        return true;
+    }
+    name.strip_prefix('.')
+        .is_some_and(|rest| rest.ends_with(".swp"))
+}
+
+pub(super) fn drift(graph: &Graph, previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
     let mut d = if let Some(bytes) = previous {
-        let parse = |b: &[u8]| std::str::from_utf8(b).ok()?.parse::<toml::Table>().ok();
+        let parse = |b: &[u8]| {
+            let text = std::str::from_utf8(b).ok()?;
+            if crate::support::manifest::excessive_nesting(text).is_some() {
+                return None;
+            }
+            text.parse::<toml::Table>().ok()
+        };
         let reason = match (parse(bytes), parse(expected)) {
             (Some(old), Some(new)) => {
                 let keys: Vec<_> = new
@@ -129,7 +153,35 @@ pub(super) fn drift(previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
                             .and_then(toml::Value::as_array)
                             .is_some_and(|rows| rows.contains(node))
                         {
-                            changed.push(node["name"].as_str().unwrap_or("qrate").into());
+                            let name = node["name"].as_str().unwrap_or("qrate");
+                            changed.push(name.into());
+                            // The lock has one digest per dependency, no historical file list.
+                            // Report candidates only for dependencies with changed content.
+                            let previous = old
+                                .get("qrate")
+                                .and_then(toml::Value::as_array)
+                                .and_then(|rows| {
+                                    rows.iter().find(|row| row.get("name") == node.get("name"))
+                                });
+                            if previous
+                                .is_some_and(|row| row.get("content-id") != node.get("content-id"))
+                                && name != graph.root
+                            {
+                                let candidates = graph.nodes[name]
+                                    .qrate
+                                    .files()
+                                    .keys()
+                                    .filter(|label| editor_artifact(label))
+                                    .take(3)
+                                    .map(|label| format!("{label:?}"))
+                                    .collect::<Vec<_>>();
+                                if !candidates.is_empty() {
+                                    changed.push(format!(
+                                        "check captured artifacts in {name}: {}",
+                                        candidates.join(", ")
+                                    ));
+                                }
+                            }
                         }
                     }
                 }

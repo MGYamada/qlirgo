@@ -232,13 +232,13 @@ impl<'a> TerminalText<'a> {
     }
 }
 
-fn escape_terminal(c: char, diff_body: bool) -> bool {
+fn escape_terminal(c: char, allow_tab: bool) -> bool {
     let bidi = c == '\u{061C}'
         || c == '\u{200E}'
         || c == '\u{200F}'
         || ('\u{202A}'..='\u{202E}').contains(&c)
         || ('\u{2066}'..='\u{2069}').contains(&c);
-    bidi || (c.is_control() && !(diff_body && c == '\t'))
+    bidi || (c.is_control() && !(allow_tab && c == '\t'))
 }
 
 impl std::fmt::Display for TerminalText<'_> {
@@ -252,6 +252,21 @@ impl std::fmt::Display for TerminalText<'_> {
         }
         f.write_str(rest)
     }
+}
+
+fn diagnostic_text(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '\n' {
+            result.push('\n');
+            result.push_str("    ");
+        } else if escape_terminal(c, true) {
+            result.extend(c.escape_debug());
+        } else {
+            result.push(c);
+        }
+    }
+    result
 }
 
 pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
@@ -271,10 +286,10 @@ pub fn emit_diagnostics(diagnostics: &[Diagnostic]) -> io::Result<()> {
             "{}[{}]: {}",
             TerminalText::field(&diagnostic.severity),
             TerminalText::field(&diagnostic.id),
-            TerminalText::field(&diagnostic.message)
+            diagnostic_text(&diagnostic.message)
         )?;
         if let Some(suggestion) = &diagnostic.suggestion {
-            writeln!(errors, "  suggestion: {}", TerminalText::field(suggestion))?;
+            writeln!(errors, "  suggestion: {}", diagnostic_text(suggestion))?;
         }
     }
     Ok(())
@@ -398,6 +413,9 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 if let Some(root) = result["source_root"].as_str() {
                     let root = TerminalText::field(root);
                     match result["source_count"].as_u64() {
+                        Some(0) if result["unselected_source"].is_string() => {
+                            writeln!(output, "  Source root: {root} (no QLI sources found).")?
+                        }
                         Some(0) => writeln!(
                             output,
                             "  Source root: {root} (no QLI sources found). Set [source].root in Qlirgo.toml for another layout."
@@ -410,6 +428,13 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                             output,
                             "  Source root: {root} (could not determine the QLI source count)"
                         )?,
+                    }
+                    if let Some(label) = result["unselected_source"].as_str() {
+                        writeln!(
+                            output,
+                            "  {} is outside the source root. To include it, move it to {root}/.",
+                            TerminalText::field(label)
+                        )?;
                     }
                 }
             } else {
@@ -629,4 +654,18 @@ fn terminal_line(output: &mut impl Write, line: TerminalText<'_>, color: bool) -
         _ => return writeln!(output, "{line}"),
     };
     writeln!(output, "{prefix}{line}\x1b[0m")
+}
+
+#[cfg(test)]
+mod diagnostic_rendering {
+    use super::*;
+
+    #[test]
+    fn continuations_preserve_tabs_only_in_prose() {
+        assert_eq!(
+            diagnostic_text("one\n\ttwo\n\u{1b}\u{85}\u{202e}\r"),
+            "one\n    \ttwo\n    \\u{1b}\\u{85}\\u{202e}\\r"
+        );
+        assert_eq!(TerminalText::field("a\n\tb").to_string(), "a\\n\\tb");
+    }
 }

@@ -154,12 +154,14 @@ fn qrate_check_identifies_the_actual_invalid_manifest() {
         let arg = format!("--manifest-path={name}");
         let (output, report) = document_test(path, &["check", &arg], false);
         assert_eq!(output.status.code(), Some(1), "{report}");
+        let diagnostic = &report["diagnostics"][0];
+        assert_eq!(diagnostic["primary"]["path"], name, "{report}");
+        assert_eq!(diagnostic["primary"]["column"], 2);
         assert!(
-            report["diagnostics"][0]["message"]
+            diagnostic["message"]
                 .as_str()
                 .unwrap()
-                .contains(name),
-            "{report}"
+                .contains("unknown field")
         );
         fs::remove_file(path.join(name)).unwrap();
     }
