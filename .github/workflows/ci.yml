@@ -187,7 +187,7 @@ jobs:
         run: |
           python3 -B scripts/verify_example_version.py \
             --qlirgo "$RUNNER_TEMP/qlirgo-source/target/release/qlirgo"
-      - name: Test stdlib documentation search in Chromium
+      - name: Test documentation search and KaTeX rendering in Chromium
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         shell: bash
         run: |

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Render equations in HTML API comments and guides with local KaTeX,
+  MathML and embedded fonts. Keep written TeX in Markdown and as a
+  fallback when browser rendering is unavailable.
+
 - Render the manual's measurement examples with KaTeX, MathML and local
   fonts. Explain how the example annotations match the expected outcomes.
 

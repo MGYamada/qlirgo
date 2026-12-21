@@ -414,6 +414,47 @@ fn managed_documentation_validates_and_publishes_the_selected_formats() {
 }
 
 #[test]
+fn managed_doc_publishes_equations_from_guides_with_unchanged_source_listings() {
+    let root = qrate();
+    fs::write(
+        root.path().join("src/module.qli"),
+        format!("// $raw$\n{SOURCE}"),
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("docs/intro.md"),
+        r#"# Axis $x$
+
+[Jump](#axis-x)
+
+```math
+\begin{pmatrix}1&0\\0&1\end{pmatrix}
+```
+"#,
+    )
+    .unwrap();
+    let args = ["--output-format=html".into(), "--include-source".into()];
+    let report = run(root.path(), "doc", &args);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+    let site = root
+        .path()
+        .join(result(&report)["artifact_path"].as_str().unwrap());
+    let guide = fs::read_to_string(site.join("guides/intro.html")).unwrap();
+    assert!(guide.contains(r#"id="axis-x""#));
+    assert!(guide.contains("href=\"#axis-x\""));
+    assert!(guide.contains(r#"class="math math-display""#));
+    assert!(guide.contains(r"1&amp;0\\0&amp;1"));
+    let source = fs::read_to_string(site.join("source/module.html")).unwrap();
+    assert!(source.contains("$raw$") && !source.contains("math-inline"));
+    assert!(
+        fs::read_to_string(site.join("assets/qlidoc.js"))
+            .unwrap()
+            .contains("katex.render(")
+    );
+    assert_eq!(run(root.path(), "doc", &args).envelope, report.envelope);
+}
+
+#[test]
 fn managed_html_binds_the_qrate_name_and_lists_only_indexed_languages() {
     let root = qrate();
     let generate = |format: &str| {
