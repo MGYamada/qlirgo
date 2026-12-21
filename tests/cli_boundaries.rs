@@ -623,3 +623,42 @@ fn command_suggestions_identify_the_supported_workflow() {
             && suggestion.contains("qlirgo doc --test")
     );
 }
+
+#[test]
+fn workspace_requests_name_the_single_root_lock_and_preserve_inputs() {
+    let root = qrate();
+    let file = root.path().join("Qlirgo.toml");
+    let lock = root.path().join("Qlirgo.lock");
+    fs::write(&lock, "unchanged").unwrap();
+    for prefix in ["", MANIFEST] {
+        let manifest = format!("{prefix}[workspace]\nmembers=['app','gates']\n");
+        fs::write(&file, &manifest).unwrap();
+        for args in [
+            vec!["check"],
+            vec!["lock", "--update"],
+            vec!["check", "--workspace"],
+            vec!["check", "-p", "app"],
+        ] {
+            let out = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+                .current_dir(root.path())
+                .args(args)
+                .arg("--format=json")
+                .output()
+                .unwrap();
+            assert!(!out.status.success());
+            let report = json(&out);
+            let d = &report["diagnostics"][0];
+            assert!(
+                d["message"].as_str().unwrap().contains("workspace"),
+                "{report}"
+            );
+            let hint = d["suggestion"].as_str().unwrap();
+            assert!(
+                hint.contains("Qlirgo.lock") && hint.contains("--manifest-path"),
+                "{report}"
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), manifest);
+            assert_eq!(fs::read_to_string(&lock).unwrap(), "unchanged");
+        }
+    }
+}

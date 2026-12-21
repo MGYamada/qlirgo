@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Classify small residuals in documentation examples after Boolean readout
+  operations. Explain unsupported workspace requests and per-root locks.
+
 - Check manifest nesting before decoding, locate TOML errors and indent
   multiline diagnostics. Explain dependency and command mistakes and
   flag loose source files during init.
