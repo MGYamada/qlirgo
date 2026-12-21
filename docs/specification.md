@@ -841,9 +841,11 @@ the operation and can appear as a relative phase under coherent control.
 | `x_before_z_measurement` | resource | A primitive Z measurement directly consumes X. The result is the complement of measuring its input in Z. |
 | `gate_before_discard` | resource | A primitive discard directly consumes primitive H, X or D. A local unitary on the discarded wire leaves the reduced state of retained wires unchanged. Preserve the discard itself. |
 
-Among overlapping three-gate conjugation and sandwich patterns the
-outermost finding takes precedence. A repeated H run takes precedence
-over a conjugation starting at its second H.
+For overlapping three-gate conjugation and sandwich patterns, an enabled
+outer finding takes precedence over inner findings of equal or lower
+policy level. The same rule applies to a repeated H run and a conjugation
+starting at its final H. An allowed outer rule never hides an enabled
+inner finding. A stricter inner rule still reports its own finding.
 
 Readout and discard observations apply only at the specified consuming call.
 A basis change or a user-defined operation in between falls outside the rule.

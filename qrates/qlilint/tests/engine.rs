@@ -2742,3 +2742,37 @@ fn maximal_mixed_phase_and_overlapping_gate_windows() {
         }
     }
 }
+
+#[test]
+fn overlapping_gates_respect_the_effective_policy() {
+    for (expr, outer, inner) in [
+        ("x(t(x(t(q))))", "x_conjugated_phase", "phase_sandwich"),
+        ("h(h(x(h(q))))", "repeated_hadamard", "hadamard_conjugation"),
+    ] {
+        let source = format!("pub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}");
+        for (outer_level, inner_level) in [("allow", "warn"), ("allow", "deny"), ("warn", "forbid")]
+        {
+            let policy = serde_json::json!({"version":1, "settings":[
+                {"kind":"rule", "id":outer, "level":outer_level},
+                {"kind":"rule", "id":inner, "level":inner_level}
+            ]});
+            let report = lint_with_policy(&[("api.qli", &source)], &policy.to_string());
+            let items = &report.envelope.diagnostics;
+            let found = items
+                .iter()
+                .find(|d| d.id == inner)
+                .unwrap_or_else(|| panic!("{expr} with {policy}: {items:?}"));
+            assert_eq!(
+                found.severity,
+                if inner_level == "warn" {
+                    "warning"
+                } else {
+                    "error"
+                }
+            );
+            if outer_level == "allow" {
+                assert_eq!(items.len(), 1);
+            }
+        }
+    }
+}

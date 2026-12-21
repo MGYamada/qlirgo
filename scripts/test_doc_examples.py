@@ -72,6 +72,7 @@ class DocumentationExamples(unittest.TestCase):
     def test_list_tabs_html_fences_and_indented_annotations(self):
         bogus = '<!-- qlirgo-example {"id":"listed-bogus","expect":"bogus"} -->'
         for before in ["-\t", "1.\t", "<!--\n\x60\x60\x60\n-->\n\n",
+                       "<!--\n\x60\x60\x60\n--!>\n\n", "<!-- comment --!>\n\n",
                        "<details>\n<pre>\n\x60\x60\x60\n</pre>\n</details>\n\n",
                        " ", "  ", "   "]:
             with self.subTest(before=before), self.assertRaisesRegex(RuntimeError, "Unsupported expectation"):

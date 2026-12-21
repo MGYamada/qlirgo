@@ -131,7 +131,7 @@ def examples_from(document, content):
         stripped = line.lstrip(" ")
         if len(line) - len(stripped) <= 3:
             if stripped.startswith("<!--") and not stripped.startswith(MARKER):
-                html_end = re.compile("-->")
+                html_end = re.compile(r"--!?>")
             elif re.match(r"<(?:pre|script|style|textarea)(?:\s|>|$)", stripped, re.I):
                 html_end = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
             elif re.match(r"<(?:details|div|table|section|article|aside|summary)(?:\s|>|$)", stripped, re.I):

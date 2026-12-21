@@ -709,7 +709,10 @@ impl<'a> Visitor<'a> {
                 return self.repeated_involution(gate, argument, parent, span);
             }
             if gate == "h" {
-                if parent.and_then(|name| self.involution_call(name)) == Some("h") {
+                if parent.and_then(|name| self.involution_call(name)) == Some("h")
+                    && self.gate_level(&rules::REPEATED_HADAMARD, span)
+                        >= self.gate_level(&rules::HADAMARD_CONJUGATION, span)
+                {
                     return None;
                 }
                 let conjugate = match self.standard_involution(inner)? {
