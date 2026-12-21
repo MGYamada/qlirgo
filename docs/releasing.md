@@ -581,10 +581,21 @@ For the initial deployment, select **GitHub Actions** in the repository's
 manual changes on `main`. To deploy again, dispatch **User manual** on `main`.
 
 Use [mdBook 0.5.4](https://github.com/rust-lang/mdBook/releases/tag/v0.5.4)
-to build the manual from a release candidate checkout.
+and mdbook-katex 0.10.0 to build the manual from a release candidate checkout.
+The preprocessor renders the math to HTML and MathML during the build.
+Keep the KaTeX CSS and WOFF2 files in sync with the embedded renderer.
+See [the source and licenses](../manual/src/katex/LICENSE.txt).
+
+In manual prose, write `\\(\ket{0}\\)` for inline math and use
+`\\[` and `\\]` on separate lines for display math. Inside a formula
+use ordinary TeX, including `\\` between matrix rows. Keep notation in
+[the macro file](../manual/theme/macros.txt). These settings apply to
+the manual only. The `qlirgo doc` command has its own renderer.
 
 ```sh
+cargo install --locked --version '=0.10.0' mdbook-katex
 mdbook build manual
+python3 manual/check_math.py manual/book
 ```
 
 Open `manual/book/index.html` to review the generated chapters. Before

@@ -1,0 +1,29 @@
+/* Match the active mdBook theme. Keep wide equations inside the column. */
+.katex {
+    color: inherit;
+    font-size: 1.1em;
+}
+
+.katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.4em;
+    margin-block: 0.6em;
+}
+
+/* Center short equations without losing the left edge of a wide one. */
+.katex-display > .katex {
+    width: max-content;
+    min-width: 100%;
+}
+
+@media print {
+    .katex {
+        color: black;
+    }
+
+    .katex-display {
+        overflow: visible;
+        break-inside: avoid;
+    }
+}

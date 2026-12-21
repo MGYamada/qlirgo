@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Render the manual's measurement examples with KaTeX, MathML and local
+  fonts. Explain how the example annotations match the expected outcomes.
+
 - Classify small residuals in documentation examples after Boolean readout
   operations. Explain unsupported workspace requests and per-root locks.
 

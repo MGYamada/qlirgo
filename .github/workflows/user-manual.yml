@@ -45,6 +45,11 @@ jobs:
           printf '%s  %s\n' 5222beabd3e37dc5be0d18ff99b79058469354db5c220153a1b92db5ba12be89 \
             "$tool_dir/mdbook.tar.gz" | sha256sum --check
           tar -xzf "$tool_dir/mdbook.tar.gz" -C "$tool_dir" mdbook
+      - name: Install the pinned math preprocessor
+        shell: bash
+        run: |
+          cargo install --locked --version '=0.10.0' mdbook-katex
+          test "$(mdbook-katex --version)" = "mdbook-katex 0.10.0"
       - name: Build the manual twice
         id: book
         shell: bash
@@ -54,6 +59,7 @@ jobs:
           "$mdbook" build manual --dest-dir "$output"
           "$mdbook" build manual --dest-dir "$RUNNER_TEMP/manual-rebuild"
           diff --recursive --brief "$output" "$RUNNER_TEMP/manual-rebuild"
+          python3 manual/check_math.py "$output"
           test -s "$output/index.html"
           printf 'index_sha256=%s\n' "$(sha256sum "$output/index.html" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Upload the manual for Pages
