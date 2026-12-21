@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::qlilint::LintMode;
 use crate::qlilint_engine::policy::{CapturedPolicy, POLICY_FILE, ScopeReporting};
 use crate::report::{Diagnostic, Report, ToolIdentity};
 use crate::snapshot::{Files, FrozenSources, materialize};
@@ -150,15 +151,26 @@ fn inspect_version_at(
     Ok(result)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct LintInput<'a> {
+    pub sources: &'a FrozenSources,
+    pub configuration: &'a Files,
+    pub mode: LintMode,
+}
+
 pub(crate) fn lint(
-    sources: &FrozenSources,
-    configuration: &Files,
+    input: LintInput<'_>,
     explicit: Option<&Path>,
     lint_config: Option<&Path>,
     scope_reporting: ScopeReporting,
     deny_warnings: bool,
     orchestrator: &ToolIdentity,
 ) -> Result<Report, Diagnostic> {
+    let LintInput {
+        sources,
+        configuration,
+        mode,
+    } = input;
     let policy = lint_config.map(CapturedPolicy::capture).transpose()?;
     // Configuration failures on empty inputs precede source checking. Reject
     // them here without asking a child for an impossible count-zero failed
@@ -168,6 +180,9 @@ pub(crate) fn lint(
     }
     // The child sees the captured configuration, including captured absence.
     let mut args = vec!["--no-inherited-manifests".into()];
+    if mode == LintMode::SyntaxOnly {
+        args.push("--syntax-only".into());
+    }
     if deny_warnings {
         args.push("--deny-warnings".into());
     }
@@ -197,8 +212,7 @@ pub(crate) fn lint(
             let mut envelope = response::lint_response(
                 bytes,
                 status,
-                sources,
-                configuration,
+                input,
                 digest,
                 deny_warnings,
                 policy.as_ref(),
@@ -263,8 +277,11 @@ mod configuration_tests {
         )]);
         let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION).unwrap();
         let diagnostic = lint(
-            &sources,
-            &configuration,
+            LintInput {
+                sources: &sources,
+                configuration: &configuration,
+                mode: LintMode::Checked,
+            },
             Some(Path::new("/nonexistent/qlilint-not-selected")),
             None,
             ScopeReporting::Ignore,

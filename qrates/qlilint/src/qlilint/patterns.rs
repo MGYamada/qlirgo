@@ -1,4 +1,4 @@
-//! Narrow patterns over the syntax accepted by the ordinary checker.
+//! Narrow patterns over local syntax and, when available, checked names.
 
 use super::{
     BindingKind, BitExpr, Block, Compare, Expr, ExprKind, Finding, NatKind, Natural, Ordering,
@@ -509,14 +509,15 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn standard_function(&self, written: &str, module_name: &str, name: &str) -> bool {
-        written.rsplit_once("::").map_or_else(
-            || {
-                written == name
-                    && self.bare_std_functions.contains(name)
-                    && !self.active_binders.contains_key(name)
-            },
-            |(module, member)| module == module_name && member == name,
-        )
+        self.resolved
+            && written.rsplit_once("::").map_or_else(
+                || {
+                    written == name
+                        && self.bare_std_functions.contains(name)
+                        && !self.active_binders.contains_key(name)
+                },
+                |(module, member)| module == module_name && member == name,
+            )
     }
 
     fn standard_involution(&self, name: &str) -> Option<&'static str> {

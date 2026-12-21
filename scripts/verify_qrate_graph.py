@@ -55,6 +55,30 @@ class GraphCLI(unittest.TestCase):
         (d / "Qlirgo.toml").write_text(manifest(name) + deps)
         return d
 
+    def test_root_tools_preserve_external_paths(self):
+        self.cli(self.home, "new", "app")
+        self.cli(self.home, "new", "lib")
+        app = self.home / "app"
+        with (app / "Qlirgo.toml").open("a") as file:
+            file.write('\n[dependencies]\nlib = { path = "../lib" }\n')
+        source = app / "src/lib.qli"
+        formatted = ("pub unitary fn pass(q: Q<Bit>) -> Q<Bit> {\n"
+                     "    @lib::lib::identity(q)\n}\n")
+        source.write_text(formatted)
+        checked = self.cli(app, "check", "--trial")["result"]
+        self.assertEqual(checked["source_count"], 2)
+        self.assertEqual(checked["qleisli_check"]["status"], "passed")
+        for args in [("fmt", "--check"), ("lint",), ("doc",)]:
+            result = self.cli(app, *args)["result"]
+            self.assertEqual(result["source_count"], 1)
+            self.assertEqual(result["qleisli_check"], {"status": "not_run", "reason": "syntax_only"})
+        source.write_text(formatted.replace("    ", ""))
+        self.cli(app, "fmt")
+        self.assertEqual(source.read_text(), formatted)
+        self.cli(app, "fmt", "--check")
+        self.cli(app, "check", "--trial")
+        self.assertFalse((app / "Qlirgo.lock").exists())
+
     def test_root_module_checker_transitions(self):
         app = self.empty_qrate("app", "app")
         module = app / "src/main.qli"

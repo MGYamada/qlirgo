@@ -1,8 +1,13 @@
 # Configure linting
 
-`qlirgo lint` checks the qrate with Qleisli, then reports advisories.
-Use the same native checker as `qlirgo check`. The lint catalog and
-explanations also work on their own, without a project.
+For a qrate without dependencies, `qlirgo lint` checks the source with
+Qleisli before reporting advisories. Use the same native checker as
+`qlirgo check`. The lint catalog and explanations also work outside a project.
+
+In development builds after 0.3.4, a root with local dependencies gets
+[syntax-only linting](commands.md#local-dependencies). The same policy and
+warning controls apply. Rules that need resolved imports or checked gate
+identities are skipped. Use `qlirgo check --trial` separately for the graph.
 
 ## Enable one advisory
 

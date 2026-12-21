@@ -1,4 +1,4 @@
-//! Advisory linting of the same frozen sources accepted by the ordinary checker.
+//! Advisory linting of frozen sources, with a syntax-only mode for graph roots.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -6,13 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::support::source::{parse_diagnostic, syntax_step};
+use crate::support::syntax::{ExternalPaths, lex, parse_with_external_paths};
 use qleisli::frontend::ast::{
     AxisSelection, BasisExpr, BasisExprKind, Block, CoherentArm, Compare, Count, Decl, Expr,
     ExprKind, FnBody, FnKind, Ident, MatchArm, Module, NatKind, Natural, Pattern, PatternKind,
     Predicate, QuantumLabel, Requirement, Span, StaticOp, StaticOpKind, StaticParamKind, StmtKind,
     Type, TypeDeclKind, TypeKind, UseDecl, VariantValue,
 };
-use qleisli::frontend::lexer::{TokenKind, lex};
+use qleisli::frontend::lexer::TokenKind;
 use qleisli::frontend::project::{ImportKind, ImportOrigin, ModuleOrigin, Project, SourceModule};
 use serde_json::json;
 
@@ -35,7 +37,35 @@ use crate::snapshot::{Files, FrozenSources};
 mod patterns;
 
 const FORMAT: &str = "qlilint.result";
-const HELP: &str = "qlilint <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests]\nqlilint --list-rules [--format=json]\nqlilint --explain ID [--format=json]\nqlilint --version [--format=json]\nqlilint --help [--format=json]\n\nCheck frozen Qleisli sources before emitting advisory lint diagnostics.\nNo source rewriting or mathematical evidence is produced.";
+const HELP: &str = "qlilint <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests] [--syntax-only]\nqlilint --list-rules [--format=json]\nqlilint --explain ID [--format=json]\nqlilint --version [--format=json]\nqlilint --help [--format=json]\n\nLint frozen Qleisli sources. Local dependencies or --syntax-only select syntax rules without native checking.\nNo source rewriting or mathematical evidence is produced.";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LintMode {
+    Checked,
+    SyntaxOnly,
+}
+
+impl LintMode {
+    /// Standalone selection uses the captured root manifest only. The
+    /// linked loader still validates all editions before either analysis.
+    pub(crate) fn for_configuration(configuration: &Files) -> Self {
+        let dependencies = configuration
+            .get(crate::support::manifest::CANONICAL)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .is_some_and(|table| {
+                table
+                    .get("dependencies")
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|edges| !edges.is_empty())
+            });
+        if dependencies {
+            Self::SyntaxOnly
+        } else {
+            Self::Checked
+        }
+    }
+}
 
 struct Options {
     source_root: Option<PathBuf>,
@@ -43,6 +73,7 @@ struct Options {
     scope_reporting: ScopeReporting,
     deny_warnings: bool,
     no_inherited_manifests: bool,
+    syntax_only: bool,
     help: bool,
     version: bool,
     list_rules: bool,
@@ -65,6 +96,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
         scope_reporting: ScopeReporting::Ignore,
         deny_warnings: false,
         no_inherited_manifests: false,
+        syntax_only: false,
         help: false,
         version: false,
         list_rules: false,
@@ -85,6 +117,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
                 };
             }
             Some("--deny-warnings") if !options.deny_warnings => options.deny_warnings = true,
+            Some("--syntax-only") if !options.syntax_only => options.syntax_only = true,
             Some("--no-inherited-manifests") if !options.no_inherited_manifests => {
                 options.no_inherited_manifests = true;
             }
@@ -143,6 +176,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             || options.lint_config.is_some()
             || options.scope_reporting != ScopeReporting::Ignore
             || options.no_inherited_manifests
+            || options.syntax_only
         {
             return Err(Box::new(usage(
                 "Help, version, rule listing, and explanations must be used separately, without lint arguments.",
@@ -213,6 +247,11 @@ pub fn run(args: &[OsString]) -> Report {
         input.sources(),
         input.configuration(),
         input.manifest_paths(),
+        if options.syntax_only {
+            LintMode::SyntaxOnly
+        } else {
+            LintMode::for_configuration(input.configuration())
+        },
         options.deny_warnings,
         policy.as_ref(),
         options.scope_reporting,
@@ -257,6 +296,7 @@ fn analyze(
     sources: &FrozenSources,
     configuration: &Files,
     manifest_paths: &BTreeMap<String, String>,
+    mode: LintMode,
     deny_warnings: bool,
     configured: Option<&CapturedPolicy>,
     scope_reporting: ScopeReporting,
@@ -277,29 +317,36 @@ fn analyze(
         }
         result
     };
-    let checked = match adapter::check_qrate(sources, configuration, manifest_paths) {
-        Ok(checked) => checked,
+    let defaults = Policy::default();
+    let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
+    let analysis = match mode {
+        LintMode::Checked => {
+            adapter::check_qrate(sources, configuration, manifest_paths).and_then(|checked| {
+                let diagnostics = match checked.project() {
+                    Some(project) => lint_project(project, sources, policy)?,
+                    None => Vec::new(),
+                };
+                Ok((checked.qleisli_check(), diagnostics))
+            })
+        }
+        LintMode::SyntaxOnly => lint_syntax(sources, configuration, manifest_paths, policy)
+            .map(|diagnostics| (syntax_step(sources.count()), diagnostics)),
+    };
+    let (step, mut diagnostics) = match analysis {
+        Ok(analysis) => analysis,
         Err(diagnostic) if diagnostic.category != "compiler" || sources.count() == 0 => {
             return Report::fail(FORMAT, "lint", diagnostic, 1);
         }
         Err(diagnostic) => {
             let mut report = Report::fail(FORMAT, "lint", diagnostic, 1);
-            report.envelope.result = Some(bound_result(json!({
-                "status":"failed", "reason":"compiler_error",
-            })));
+            report.envelope.result = Some(bound_result(match mode {
+                LintMode::Checked => json!({"status":"failed", "reason":"compiler_error"}),
+                LintMode::SyntaxOnly => syntax_step(sources.count()),
+            }));
             return report;
         }
     };
-    let defaults = Policy::default();
-    let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
-    let mut diagnostics = match checked.project() {
-        Some(project) => match lint_project(project, sources, policy) {
-            Ok(diagnostics) => diagnostics,
-            Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
-        },
-        None => Vec::new(),
-    };
-    let mut result = bound_result(checked.qleisli_check());
+    let mut result = bound_result(step);
     match scope_reporting.record(policy, sources, &mut result) {
         Ok(scope_error) => diagnostics.extend(scope_error),
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
@@ -342,154 +389,220 @@ fn lint_project(
                 "Checked source bytes do not match the captured source snapshot.",
             ));
         }
-        let level = |rule: &Rule, span| policy.level(rule, &path, span, Some(&module.ast));
-        let mut visitor = Visitor::for_checked_module(module);
-        visitor.gate_policy = Some(&level);
-        visitor.module(&module.ast);
-        visitor.import_layout(&module.ast.uses);
-        let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
-            let Some(severity) = level(rule, span).severity() else {
-                return false;
-            };
-            diagnostics.push(lint_diagnostic(
-                rule,
-                &path,
-                &module.source,
-                span,
-                severity,
-                message,
-                suggestion.unwrap_or(rule.suggestion),
-            ));
-            true
+        lint_module(
+            &path,
+            &module.source,
+            &module.ast,
+            Some(module),
+            ExternalPaths::default(),
+            policy,
+            &mut diagnostics,
+        );
+    }
+    sort_diagnostics(&mut diagnostics);
+    Ok(diagnostics)
+}
+
+fn lint_syntax(
+    sources: &FrozenSources,
+    configuration: &Files,
+    manifest_paths: &BTreeMap<String, String>,
+    policy: &Policy,
+) -> Result<Vec<Diagnostic>, Diagnostic> {
+    // Validate the staged configuration with the linked loader's empty
+    // project path. No module resolution or native checker is involved.
+    let empty = FrozenSources::from_files(Files::new())?;
+    adapter::check_qrate(&empty, configuration, manifest_paths)?;
+    let mut diagnostics = Vec::new();
+    for (path, bytes) in sources.files() {
+        let source = std::str::from_utf8(bytes).map_err(|_| {
+            Diagnostic::error("parse", "compiler", format!("{path} must be UTF-8."))
+        })?;
+        let (module, paths) = parse_with_external_paths(source)
+            .map_err(|error| parse_diagnostic(path, source, &error))?;
+        lint_module(
+            path,
+            source,
+            &module.syntax,
+            None,
+            paths,
+            policy,
+            &mut diagnostics,
+        );
+    }
+    sort_diagnostics(&mut diagnostics);
+    Ok(diagnostics)
+}
+
+fn lint_module(
+    path: &str,
+    source: &str,
+    ast: &Module,
+    checked: Option<&SourceModule>,
+    paths: ExternalPaths,
+    policy: &Policy,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let level = |rule: &Rule, span| policy.level(rule, path, span, Some(ast));
+    let mut visitor = match checked {
+        Some(module) => Visitor::for_checked_module(module),
+        None => Visitor {
+            source,
+            paths,
+            ..Visitor::default()
+        },
+    };
+    visitor.gate_policy = Some(&level);
+    visitor.module(ast);
+    visitor.import_layout(&ast.uses);
+    let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
+        let span = visitor.paths.original_span(span);
+        let Some(severity) = level(rule, span).severity() else {
+            return false;
         };
-        let written_import_paths: BTreeSet<_> = module
-            .ast
-            .uses
-            .iter()
-            .map(|usage| {
-                usage
-                    .path
-                    .iter()
-                    .map(|part| part.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join("::")
-            })
-            .collect();
-        let mut reported_qualified_imports = BTreeSet::new();
-        for call in &visitor.qualified_calls {
-            let Some((origin, short)) = call.text.rsplit_once("::") else {
-                continue;
-            };
-            if module.imports.get(short).is_some_and(|import| {
+        diagnostics.push(lint_diagnostic(
+            rule,
+            path,
+            source,
+            span,
+            severity,
+            message,
+            suggestion.unwrap_or(rule.suggestion),
+        ));
+        true
+    };
+    let written_import_paths: BTreeSet<_> = ast
+        .uses
+        .iter()
+        .map(|usage| {
+            usage
+                .path
+                .iter()
+                .map(|part| part.text.as_str())
+                .collect::<Vec<_>>()
+                .join("::")
+        })
+        .collect();
+    let mut reported_qualified_imports = BTreeSet::new();
+    for call in &visitor.qualified_calls {
+        let Some((origin, short)) = call.text.rsplit_once("::") else {
+            continue;
+        };
+        if checked
+            .and_then(|module| module.imports.get(short))
+            .is_some_and(|import| {
                 matches!(import.kind, ImportKind::Function(_))
                     && ((import.module == origin && import.name == short)
                         || written_import_paths.contains(&call.text))
-            }) && emit(
+            })
+            && emit(
                 &ABSOLUTE_PATHS,
                 call.span,
                 format!("Call uses a qualified path for the imported declaration `{short}`."),
                 None,
-            ) {
-                reported_qualified_imports.insert(short);
-            }
+            )
+        {
+            reported_qualified_imports.insert(short);
         }
-        let imports = &module.ast.uses;
-        let mut unused_statements = BTreeSet::new();
-        let mut unused_nested = BTreeSet::new();
-        for statement in imports.chunk_by(|a, b| a.span == b.span) {
-            if statement.len() == 1 || statement[0].public {
-                continue;
-            }
-            let removable: BTreeSet<_> = statement
-                .iter()
-                .filter_map(|leaf| leaf.path.last())
-                .filter(|name| {
-                    !visitor.names.contains(&name.text)
-                        && !reported_qualified_imports.contains(name.text.as_str())
-                        && level(&UNUSED_IMPORT, name.span).severity().is_some()
-                })
-                .map(|name| name.span.start)
-                .collect();
-            if removable.len() == statement.len() {
-                unused_statements.insert(statement[0].span.start);
-            } else if !removable.is_empty() {
-                unused_nested.extend(empty_nested_imports(&module.source, statement, &removable));
-            }
+    }
+    let imports = &ast.uses;
+    let mut unused_statements = BTreeSet::new();
+    let mut unused_nested = BTreeSet::new();
+    for statement in imports.chunk_by(|a, b| a.span == b.span) {
+        if statement.len() == 1 || statement[0].public {
+            continue;
         }
-        for (index, import) in imports.iter().enumerate() {
-            // A public reexport may be used externally even without a local call.
-            if import.public {
-                continue;
-            }
-            let Some(name) = import.path.last() else {
-                continue;
-            };
-            if !visitor.names.contains(&name.text) {
-                // The parser expands a group into adjacent leaves sharing a statement span.
-                let shared_group = index
-                    .checked_sub(1)
-                    .is_some_and(|previous| imports[previous].span == import.span)
-                    || imports
-                        .get(index + 1)
-                        .is_some_and(|next| next.span == import.span);
-                let suffix = &module.source[name.span.end..import.span.end];
-                let grouped = shared_group
-                    || (suffix.contains('}')
-                        && lex(suffix).is_ok_and(|tokens| {
-                            tokens.iter().any(|token| token.kind == TokenKind::RBrace)
-                        }));
-                let has_reported_call = reported_qualified_imports.contains(name.text.as_str());
-                let message = if has_reported_call {
-                    format!(
-                        "Import `{}` is unused because the reported calls are qualified.",
-                        name.text
-                    )
-                } else {
-                    format!("Import `{}` has no possible use in this module.", name.text)
-                };
-                let suggestion = if has_reported_call {
-                    Some("Keep this import and use its short name in the reported qualified calls.")
-                } else if unused_statements.contains(&import.span.start) {
-                    Some("Remove the entire use statement for this unused group.")
-                } else if unused_nested.contains(&name.span.start) {
-                    Some(
-                        "Remove the unused nested import group, including any enclosing groups it leaves empty and the separating comma, if present.",
-                    )
-                } else if shared_group {
-                    Some("Remove only this member from the grouped import.")
-                } else {
-                    grouped
-                        .then_some("Remove the entire use statement for this single-member group.")
-                };
-                emit(
-                    &UNUSED_IMPORT,
-                    if grouped { name.span } else { import.span },
-                    message,
-                    suggestion,
-                );
-            }
-        }
-        let literal_spans: BTreeSet<_> = visitor
-            .findings
+        let removable: BTreeSet<_> = statement
             .iter()
-            .filter(|finding| finding.rule.id == LITERAL_BIT_EXPRESSION.id)
-            .map(|finding| (finding.span.start, finding.span.end))
+            .filter_map(|leaf| leaf.path.last())
+            .filter(|name| {
+                !visitor.names.contains(&name.text)
+                    && !reported_qualified_imports.contains(name.text.as_str())
+                    && level(&UNUSED_IMPORT, name.span).severity().is_some()
+            })
+            .map(|name| name.span.start)
             .collect();
-        for finding in visitor.findings {
-            if finding.rule.id == EQ_OP.id
-                && literal_spans.contains(&(finding.span.start, finding.span.end))
-                && level(&EQ_OP, finding.span) == level(&LITERAL_BIT_EXPRESSION, finding.span)
-            {
-                continue;
-            }
+        if removable.len() == statement.len() {
+            unused_statements.insert(statement[0].span.start);
+        } else if !removable.is_empty() {
+            unused_nested.extend(empty_nested_imports(source, statement, &removable));
+        }
+    }
+    for (index, import) in imports.iter().enumerate() {
+        // A public reexport may be used externally even without a local call.
+        if import.public {
+            continue;
+        }
+        let Some(name) = import.path.last() else {
+            continue;
+        };
+        if !visitor.names.contains(&name.text) {
+            // The parser expands a group into adjacent leaves sharing a statement span.
+            let shared_group = index
+                .checked_sub(1)
+                .is_some_and(|previous| imports[previous].span == import.span)
+                || imports
+                    .get(index + 1)
+                    .is_some_and(|next| next.span == import.span);
+            let suffix = &source[name.span.end..import.span.end];
+            let grouped = shared_group
+                || (suffix.contains('}')
+                    && lex(suffix).is_ok_and(|tokens| {
+                        tokens.iter().any(|token| token.kind == TokenKind::RBrace)
+                    }));
+            let has_reported_call = reported_qualified_imports.contains(name.text.as_str());
+            let message = if has_reported_call {
+                format!(
+                    "Import `{}` is unused because the reported calls are qualified.",
+                    name.text
+                )
+            } else {
+                format!("Import `{}` has no possible use in this module.", name.text)
+            };
+            let suggestion = if has_reported_call {
+                Some("Keep this import and use its short name in the reported qualified calls.")
+            } else if unused_statements.contains(&import.span.start) {
+                Some("Remove the entire use statement for this unused group.")
+            } else if unused_nested.contains(&name.span.start) {
+                Some(
+                    "Remove the unused nested import group, including any enclosing groups it leaves empty and the separating comma, if present.",
+                )
+            } else if shared_group {
+                Some("Remove only this member from the grouped import.")
+            } else {
+                grouped.then_some("Remove the entire use statement for this single-member group.")
+            };
             emit(
-                finding.rule,
-                finding.span,
-                finding.message.into_owned(),
-                finding.suggestion,
+                &UNUSED_IMPORT,
+                if grouped { name.span } else { import.span },
+                message,
+                suggestion,
             );
         }
     }
+    let literal_spans: BTreeSet<_> = visitor
+        .findings
+        .iter()
+        .filter(|finding| finding.rule.id == LITERAL_BIT_EXPRESSION.id)
+        .map(|finding| (finding.span.start, finding.span.end))
+        .collect();
+    for finding in visitor.findings {
+        if finding.rule.id == EQ_OP.id
+            && literal_spans.contains(&(finding.span.start, finding.span.end))
+            && level(&EQ_OP, finding.span) == level(&LITERAL_BIT_EXPRESSION, finding.span)
+        {
+            continue;
+        }
+        emit(
+            finding.rule,
+            finding.span,
+            finding.message.into_owned(),
+            finding.suggestion,
+        );
+    }
+}
+
+fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
     diagnostics.sort_by(|a, b| {
         a.primary
             .as_ref()
@@ -501,7 +614,6 @@ fn lint_project(
             )
             .then_with(|| a.id.cmp(&b.id))
     });
-    Ok(diagnostics)
 }
 
 /// Locate written groups whose leaves would all be removed by this lint run.
@@ -812,11 +924,12 @@ fn repeated_bit_condition(outer: &Ident, branch: &Block, established: bool) -> O
 }
 
 fn coherent_same_arms<'a>(
+    paths: &ExternalPaths,
     span: Span,
     arms: impl Iterator<Item = &'a CoherentArm>,
 ) -> Option<Finding> {
     let mut names = arms.map(|arm| match &arm.operation()?.kind {
-        StaticOpKind::Name(name) => Some(name.text.as_str()),
+        StaticOpKind::Name(name) => Some(paths.key(name)),
         _ => None,
     });
     let first = names.next()??;
@@ -857,6 +970,8 @@ struct Visitor<'a> {
     unused_locals: BTreeSet<usize>,
     binding_undo: Vec<(&'a str, Option<BindingKind>)>,
     qualified_calls: Vec<&'a Ident>,
+    paths: ExternalPaths,
+    resolved: bool,
     bare_primitives: BTreeSet<&'static str>,
     classical_unit_calls: BTreeSet<&'a str>,
     bare_std_functions: BTreeSet<&'static str>,
@@ -934,6 +1049,7 @@ impl<'a> Visitor<'a> {
             .collect();
         Self {
             source: &module.source,
+            resolved: true,
             bare_primitives,
             classical_unit_calls,
             bare_std_functions,
@@ -1502,7 +1618,7 @@ impl<'a> Visitor<'a> {
     ) {
         if literal.is_some_and(|value| {
             arms.iter().any(|arm| {
-                arm.label.type_name.text == value.type_name.text
+                self.paths.key(&arm.label.type_name) == self.paths.key(&value.type_name)
                     && arm.label.variant.text == value.variant.text
             })
         }) {
@@ -1517,7 +1633,7 @@ impl<'a> Visitor<'a> {
                 if literal.is_none()
                     && arms.iter().all(|arm| {
                         variant(&arm.body).is_some_and(|value| {
-                            value.type_name.text == arm.label.type_name.text
+                            self.paths.key(&value.type_name) == self.paths.key(&arm.label.type_name)
                                 && value.variant.text == arm.label.variant.text
                         })
                     }) =>
@@ -2103,6 +2219,7 @@ impl<'a> Visitor<'a> {
             }
             ExprKind::QuantumMatch(selection) => {
                 self.findings.extend(coherent_same_arms(
+                    &self.paths,
                     expression.span,
                     selection.arms.iter().map(|arm| &arm.body),
                 ));
@@ -2121,8 +2238,11 @@ impl<'a> Visitor<'a> {
                 zero,
                 one,
             } => {
-                self.findings
-                    .extend(coherent_same_arms(expression.span, [zero, one].into_iter()));
+                self.findings.extend(coherent_same_arms(
+                    &self.paths,
+                    expression.span,
+                    [zero, one].into_iter(),
+                ));
                 self.expr(control);
                 self.expr(target);
                 self.coherent_arm(zero);
@@ -2472,6 +2592,7 @@ mod tests {
             frozen,
             input.configuration(),
             input.manifest_paths(),
+            LintMode::Checked,
             false,
             None,
             ScopeReporting::Ignore,
@@ -2500,6 +2621,7 @@ mod tests {
             &source,
             &Files::new(),
             &BTreeMap::new(),
+            LintMode::Checked,
             true,
             None,
             ScopeReporting::Ignore,
@@ -2521,6 +2643,7 @@ mod tests {
             &source,
             &configuration,
             &BTreeMap::new(),
+            LintMode::Checked,
             false,
             None,
             ScopeReporting::Ignore,

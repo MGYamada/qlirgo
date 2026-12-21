@@ -124,6 +124,14 @@ fn qrate_operation_with_verifier(
 }
 
 pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
+    execute_with_lint_guard(request, || Ok(()))
+}
+
+/// Only the captured root determines whether lint requires native checking.
+pub(super) fn execute_with_lint_guard(
+    request: &Request,
+    allow_native_lint: impl FnOnce() -> Result<(), Diagnostic>,
+) -> Result<Report, Diagnostic> {
     match request {
         Request::Help => Ok(Report::ok(FORMAT, "help", json!({"help":cli::HELP}))),
         Request::Version => Ok(Report::ok(
@@ -156,10 +164,17 @@ pub(super) fn execute(request: &Request) -> Result<Report, Diagnostic> {
         } => {
             let subject = CapturedSubject::capture_for_lint(input)?;
             let configuration = subject.lint_configuration()?;
+            let mode = subject.lint_mode(&configuration);
+            if mode == crate::qlilint::LintMode::Checked {
+                allow_native_lint()?;
+            }
             let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
             let mut report = tools::lint(
-                subject.sources(),
-                &configuration,
+                tools::LintInput {
+                    sources: subject.sources(),
+                    configuration: &configuration,
+                    mode,
+                },
                 executable.as_deref(),
                 lint_config.as_deref(),
                 *scope_reporting,

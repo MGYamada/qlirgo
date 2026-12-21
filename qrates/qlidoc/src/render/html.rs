@@ -3,10 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;
 
+use crate::support::syntax::lex;
 use pulldown_cmark::{
     BrokenLink, CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html,
 };
-use qleisli::frontend::lexer::{TokenKind, lex};
+use qleisli::frontend::lexer::TokenKind;
 
 use super::super::examples::{extract_document, normalize_fence_tabs};
 use crate::support::{

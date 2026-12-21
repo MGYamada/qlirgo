@@ -248,6 +248,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                     "remove" => "Remove the entry from [dependencies] in Qlirgo.toml, then run qlirgo check --trial and qlirgo lock --update.",
                     "update" => "Review local changes with qlirgo check --trial, then run qlirgo lock --update.",
                     "clippy" => "Use qlirgo lint.",
+                    "run" | "sample" => "Use qleisli run or qleisli sample for a single qrate without dependencies. Graph execution is tracked in qlirgo #347 (v0.4.4).",
                     "clean" => "To clean generated output, remove target/qlirgo and target/qlidoc.",
                     "install" | "publish" => "Qlirgo supports local path dependencies only. Use a local Qlirgo.toml with check, lock, build, lint, fmt, doc, or test. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo operations. See https://github.com/MGYamada/qlirgo#installation.",
                     _ => "Use qlirgo --help to see supported commands.",

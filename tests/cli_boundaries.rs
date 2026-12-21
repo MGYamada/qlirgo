@@ -600,6 +600,8 @@ fn command_suggestions_identify_the_supported_workflow() {
         (&["remove"], "[dependencies]"),
         (&["update"], "qlirgo lock --update"),
         (&["clippy"], "qlirgo lint"),
+        (&["run"], "#347"),
+        (&["sample"], "#347"),
         (&["clean"], "target/qlirgo"),
         (&["help", "check"], "qlirgo --help"),
         (&["check", "--help"], "qlirgo --help"),
@@ -661,4 +663,160 @@ fn workspace_requests_name_the_single_root_lock_and_preserve_inputs() {
             assert_eq!(fs::read_to_string(&lock).unwrap(), "unchanged");
         }
     }
+}
+
+#[test]
+fn graph_root_tools_preserve_locations_and_scope_without_resolving_dependencies() {
+    let root = qrate();
+    let app = root.path();
+    fs::write(
+        app.join("Qlirgo.toml"),
+        format!("{MANIFEST}\n[dependencies]\nlib={{path='../missing'}}\n"),
+    )
+    .unwrap();
+    fs::write(app.join("Qlirgo.lock"), "unread lock").unwrap();
+    let file = app.join("src/lib.qli");
+    let source = "// 雪\r\npub unitary fn pass(q:Q<Bit>)->Q<Bit>{@lib::lib::identity(q)}";
+    fs::write(&file, source).unwrap();
+    let invoke = |args: &[&str], status| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .args(args)
+            .arg("--format=json")
+            .current_dir(app)
+            .env("QLEISLI_KERNEL", app.join("absent-checker"))
+            .output()
+            .unwrap();
+        let report = json(&output);
+        assert_eq!(output.status.code(), Some(status), "{args:?}: {report}");
+        report
+    };
+    let fmt = invoke(&["fmt", "--check"], 1);
+    assert_eq!(fmt["diagnostics"][0]["id"], "formatting_required");
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    invoke(&["fmt"], 0);
+    let formatted = fs::read_to_string(&file).unwrap();
+    assert!(formatted.contains("@lib::lib::identity(q)"));
+    let check = invoke(&["fmt", "--check"], 0);
+    for args in [
+        &["lint"][..],
+        &["lint", "src"],
+        &["fmt", "--check", "src"],
+        &["doc"],
+    ] {
+        let report = invoke(args, 0);
+        let result = &report["result"];
+        assert_eq!(result["source_count"], 1);
+        assert_eq!(result["source_id"], check["result"]["source_id"]);
+        assert_eq!(
+            result["qleisli_check"],
+            serde_json::json!({"status":"not_run","reason":"syntax_only"})
+        );
+        if args.contains(&"src") {
+            assert!(result.get("input_id").is_none());
+        } else {
+            assert_eq!(result["input_id"], check["result"]["input_id"]);
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(app.join("Qlirgo.lock")).unwrap(),
+        "unread lock"
+    );
+    for args in [&["build"][..], &["test"], &["doc", "--test"]] {
+        let report = invoke(args, 1);
+        let diagnostic = &report["diagnostics"][0];
+        assert_eq!(diagnostic["id"], "graph_operation");
+        assert!(diagnostic["message"].as_str().unwrap().contains("#347"));
+    }
+    assert!(!app.join("target/qlirgo").exists());
+    let invalid = "// 雪\r\nfn f() -> Bit { @bad }";
+    fs::write(&file, invalid).unwrap();
+    for command in ["fmt", "lint", "doc"] {
+        let report = invoke(&[command], 1);
+        let diagnostic = &report["diagnostics"][0];
+        assert_eq!(diagnostic["id"], "parse", "{report}");
+        let at = &diagnostic["primary"];
+        assert_eq!(at["path"], "src/lib.qli");
+        assert_eq!(at["start"], invalid.find('@').unwrap());
+        assert_eq!(at["line"], 2);
+        assert_eq!(fs::read_to_string(&file).unwrap(), invalid);
+    }
+}
+
+#[test]
+fn graph_lint_applies_function_scopes_even_with_a_source_edition_manifest() {
+    let root = qrate();
+    let app = root.path();
+    fs::write(
+        app.join("Qlirgo.toml"),
+        format!("{MANIFEST}\n[dependencies]\nlib={{path='../missing'}}\n"),
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/Qlirgo.toml"),
+        "schema-version=2\n[qrate]\nedition='2026'\n",
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/lib.qli"),
+        "fn use_lib(b: Bit) -> Bit { @lib::m::f(not not b) }",
+    )
+    .unwrap();
+    fs::write(
+        app.join("policy.json"),
+        r#"{"version":1,"scopes":[{
+        "module":"lib.qli","function":"use_lib","reason":"test",
+        "settings":[{"kind":"rule","id":"double_negation","level":"deny"}]}]}"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .args([
+            "lint",
+            "--format=json",
+            "--lint-config=policy.json",
+            "--deny-unmatched-scopes",
+        ])
+        .current_dir(app)
+        .output()
+        .unwrap();
+    let report = json(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(
+        report["diagnostics"][0]["id"], "double_negation",
+        "{report}"
+    );
+    assert_eq!(report["diagnostics"][0]["primary"]["path"], "src/lib.qli");
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(report["result"]["steps"][2]["reason"], "denied_lints");
+}
+
+#[cfg(unix)]
+#[test]
+fn tracked_installation_allows_graph_syntax_lint_but_refuses_native_lint() {
+    let root = qrate();
+    let app = root.path();
+    let bin = app.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(app.join(".crates2.json"), "{}").unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_qlirgo"), bin.join("qlirgo")).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_qlilint"), bin.join("qlilint")).unwrap();
+    let lint = || {
+        json(
+            &Command::new(bin.join("qlirgo"))
+                .args(["lint", "--format=json"])
+                .current_dir(app)
+                .output()
+                .unwrap(),
+        )
+    };
+    fs::write(app.join("src/lib.qli"), "fn f() -> Bit { 1 }").unwrap();
+    assert_eq!(lint()["diagnostics"][0]["id"], "pair_qualification");
+    fs::write(
+        app.join("Qlirgo.toml"),
+        format!("{MANIFEST}\n[dependencies]\nlib={{path='../missing'}}\n"),
+    )
+    .unwrap();
+    let report = lint();
+    assert_eq!(report["outcome"], "ok", "{report}");
+    assert_eq!(report["result"]["qleisli_check"]["reason"], "syntax_only");
+    assert!(report["result"].get("qualification").is_none());
 }

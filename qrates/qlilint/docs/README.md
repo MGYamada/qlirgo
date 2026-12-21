@@ -4,6 +4,12 @@ This local qrate contains one short Qleisli management sample, `src/smoke.qli`, 
 
 qlilint is part of the standard Rust bundle alongside qlifmt and qlidoc. Snapshot, diagnostic, identity and syntax utilities come from the neutral Rust modules in `tool-support/`. qlifmt formats Qleisli sources; qlidoc generates Markdown from syntax and doc comments. QLT execution remains unavailable. Qlirgo never substitutes Cargo tests or Rustdoc for Qleisli tools. Build records, lint results, formatting, and generated documentation are metadata, not mathematical evidence.
 
+When the captured root manifest declares local dependencies, `qlilint src`
+parses external paths and applies local syntax rules. Use `--syntax-only`
+to select that mode explicitly. The Qleisli step reports
+`not_run/syntax_only` on nonempty inputs. Use `qlirgo check --trial` for
+full graph checking. Ordinary lint still requires the native checker.
+
 `qlilint --list-rules --format=json` returns rule catalog version 12. The
 catalog is available outside a qrate and without a native checker. The default
 warnings are `unused_import`, `redundant_repeat_one`, and `double_inverse`.

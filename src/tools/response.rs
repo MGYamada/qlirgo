@@ -1,11 +1,14 @@
 //! Validate closed child-tool responses against frozen sources and tool identities.
 
-use qleisli::frontend::{ast::Span, parser::parse_module};
+use crate::support::syntax::parse_module;
+use qleisli::frontend::ast::Span;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::LintInput;
+use crate::qlilint::LintMode;
 use crate::qlilint_engine::policy::{CapturedPolicy, Policy};
 use crate::report::{Diagnostic, Envelope};
 use crate::snapshot::{Files, FrozenSources};
@@ -164,13 +167,16 @@ pub(super) fn version_response(
     Ok(tool)
 }
 
-fn step_valid(step: &Value, source_count: usize) -> bool {
+fn lint_step_valid(step: &Value, mode: LintMode, count: usize, compiler_failed: bool) -> bool {
+    if count == 0 || mode == LintMode::SyntaxOnly {
+        return *step == crate::support::source::syntax_step(count)
+            && (count != 0 || !compiler_failed);
+    }
     closed_object(step, &["status", "reason"])
-        && if source_count == 0 {
-            step["status"] == "not_run" && step["reason"] == "no_sources"
+        && if compiler_failed {
+            step["status"] == "failed" && step["reason"] == "compiler_error"
         } else {
-            (step["status"] == "passed" && step["reason"].is_null())
-                || (step["status"] == "failed" && step["reason"] == "compiler_error")
+            step["status"] == "passed" && step["reason"].is_null()
         }
 }
 
@@ -271,12 +277,16 @@ fn location_valid_for(
 pub(super) fn lint_response(
     bytes: &[u8],
     status: i32,
-    sources: &FrozenSources,
-    configuration: &Files,
+    input: LintInput<'_>,
     digest: &str,
     deny: bool,
     configured: Option<&CapturedPolicy>,
 ) -> Result<Envelope, Diagnostic> {
+    let LintInput {
+        sources,
+        configuration,
+        mode,
+    } = input;
     let _: Response<Option<LintResult>> = serde_json::from_slice(bytes).map_err(|_| {
         transport("qlilint returned repeated fields, unsupported fields or invalid field types.")
     })?;
@@ -345,6 +355,7 @@ pub(super) fn lint_response(
             lint_errors |= severity == "error";
             warnings |= severity == "warning";
         } else if category != "compiler"
+            || (mode == LintMode::SyntaxOnly && !matches!(id, "project" | "parse" | "limit"))
             || ![
                 "project",
                 "parse",
@@ -389,7 +400,12 @@ pub(super) fn lint_response(
     if !closed_object(result, &fields)
         || result["source_count"].as_u64() != Some(sources.count() as u64)
         || result["source_id"] != sources.source_id()
-        || !step_valid(&result["qleisli_check"], sources.count())
+        || !lint_step_valid(
+            &result["qleisli_check"],
+            mode,
+            sources.count(),
+            compiler_failed,
+        )
     {
         return Err(transport(
             "qlilint results are not bound to the captured sources.",
@@ -404,7 +420,6 @@ pub(super) fn lint_response(
     let failed = compiler_failed || lint_errors || deny && warnings;
     if value["outcome"] != if failed { "error" } else { "ok" }
         || status != i32::from(failed)
-        || compiler_failed != (result["qleisli_check"]["status"] == "failed")
         || (compiler_failed && (lint_errors || warnings))
     {
         return Err(transport(
@@ -575,8 +590,11 @@ mod tests {
             lint_response(
                 &serde_json::to_vec(value).unwrap(),
                 1,
-                &sources,
-                &Files::new(),
+                LintInput {
+                    sources: &sources,
+                    configuration: &Files::new(),
+                    mode: LintMode::Checked,
+                },
                 "digest",
                 false,
                 configured,
@@ -594,12 +612,62 @@ mod tests {
     }
 
     #[test]
+    fn lint_responses_must_match_the_requested_checking_mode() {
+        let sources = FrozenSources::from_files(Files::from([(
+            "lib.qli".into(),
+            b"fn call() -> Bit { @lib::api::bit() }".to_vec(),
+        )]))
+        .unwrap();
+        let configuration = Files::new();
+        let accepts = |mode, step: Value| {
+            let response = json!({
+                "format":"qlilint.result", "version":1, "command":"lint",
+                "outcome":"ok", "diagnostics":[],
+                "result":{"source_count":1, "source_id":sources.source_id(),
+                    "qleisli_check":step,
+                    "tool":{"name":"qlilint","version":VERSION,"executable_sha256":"digest",
+                        "qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}
+            });
+            lint_response(
+                &serde_json::to_vec(&response).unwrap(),
+                0,
+                LintInput {
+                    sources: &sources,
+                    configuration: &configuration,
+                    mode,
+                },
+                "digest",
+                false,
+                None,
+            )
+            .is_ok()
+        };
+        let syntax = crate::support::source::syntax_step(1);
+        assert!(accepts(LintMode::SyntaxOnly, syntax.clone()));
+        assert!(!accepts(LintMode::Checked, syntax));
+        assert!(!accepts(
+            LintMode::SyntaxOnly,
+            json!({"status":"passed","reason":null})
+        ));
+        assert!(!accepts(
+            LintMode::SyntaxOnly,
+            crate::support::source::syntax_step(0)
+        ));
+    }
+
+    #[test]
     fn failed_compiler_steps_cannot_carry_lint_warnings() {
         let sources = FrozenSources::from_files(BTreeMap::from([(
             "module.qli".into(),
             b"unitary fn identity(q:Q<Bit>)->Q<Bit>{q}".to_vec(),
         )]))
         .unwrap();
+        let configuration = Files::new();
+        let input = LintInput {
+            sources: &sources,
+            configuration: &configuration,
+            mode: LintMode::Checked,
+        };
         let warning = json!({"id":"unused_import","category":"lint","severity":"warning", "primary":{"path":"module.qli","start":0,"end":1,"line":1,"column":1},"message":"advice","suggestion":null});
         let compiler = json!({"id":"type_mismatch","category":"compiler","severity":"error","primary":null,"message":"rejected","suggestion":null});
         let mut response = json!({"format":"qlilint.result","version":1,"command":"lint","outcome":"error","diagnostics":[warning],
@@ -609,8 +677,7 @@ mod tests {
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),
                 1,
-                &sources,
-                &Files::new(),
+                input,
                 "digest",
                 true,
                 None,
@@ -622,8 +689,7 @@ mod tests {
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),
                 1,
-                &sources,
-                &Files::new(),
+                input,
                 "digest",
                 true,
                 None,
@@ -635,8 +701,7 @@ mod tests {
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),
                 1,
-                &sources,
-                &Files::new(),
+                input,
                 "digest",
                 true,
                 None,
@@ -647,9 +712,7 @@ mod tests {
             let mut old = response.clone();
             old["format"] = json!(legacy);
             let bytes = serde_json::to_vec(&old).unwrap();
-            assert!(
-                lint_response(&bytes, 1, &sources, &Files::new(), "digest", true, None).is_err()
-            );
+            assert!(lint_response(&bytes, 1, input, "digest", true, None).is_err());
         }
         for reason in [Value::Null, json!("other"), json!("no_sources"), json!(42)] {
             response["result"]["qleisli_check"]["reason"] = reason;
@@ -657,8 +720,7 @@ mod tests {
                 lint_response(
                     &serde_json::to_vec(&response).unwrap(),
                     1,
-                    &sources,
-                    &Files::new(),
+                    input,
                     "digest",
                     true,
                     None,
@@ -670,25 +732,13 @@ mod tests {
         let repeated = serde_json::to_string(&response)
             .unwrap()
             .replace("\"version\":1", "\"version\":1,\"version\":1");
-        assert!(
-            lint_response(
-                repeated.as_bytes(),
-                1,
-                &sources,
-                &Files::new(),
-                "digest",
-                true,
-                None
-            )
-            .is_err()
-        );
+        assert!(lint_response(repeated.as_bytes(), 1, input, "digest", true, None).is_err());
         response["result"] = Value::Null;
         assert!(
             lint_response(
                 &serde_json::to_vec(&response).unwrap(),
                 1,
-                &sources,
-                &Files::new(),
+                input,
                 "digest",
                 true,
                 None,

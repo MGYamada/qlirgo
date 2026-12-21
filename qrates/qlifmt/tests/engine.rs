@@ -1992,3 +1992,53 @@ fn explicit_config_resolves_parent_alias_but_refuses_leaf_alias() {
     assert!(fs::read_to_string(dir.path().join("src/a.qli")).unwrap().contains("\n  q\n"));
     assert!(!format("alias/leaf").status.success());
 }
+
+#[test]
+fn external_paths_survive_layout_and_validation() {
+    let input = files(concat!(
+        "//! λ @literal\r\n#![no_implicit_prelude]\r\n",
+        "/// Export @a::m::f.\r\npub use@a::{m::f,m::Y};\r\n",
+        "use {@a::m::x,@b::n::z};\r\n",
+        "pub unitary fn pass(q:Q<@a::m::Y>)->Q<@a::m::Y>{",
+        "/* @ignored /* @ */ */@a::m::f(@ /* λ */ b::n::g(q))}",
+    ));
+    for style in [FormatStyle::Standard, FormatStyle::Legacy] {
+        let output = format_files_with_style(&input, style).unwrap();
+        validate_formatted(&input, &output).unwrap();
+        let text = std::str::from_utf8(&output["library.qli"]).unwrap();
+        for fragment in [
+            "//! λ @literal",
+            "/// Export @a::m::f.",
+            "pub use @a::",
+            "@a::m::x",
+            "@b::n::z",
+            "Q<@a::m::Y>",
+            "/* @ignored /* @ */ */",
+            "@a::m::f(",
+            "@ /* λ */ b::n::g(q)",
+        ] {
+            assert!(text.contains(fragment), "{text}");
+        }
+        assert_eq!(format_files_with_style(&output, style).unwrap(), output);
+        assert!(validate_formatted(&input, &files(&text.replace("@a::", "a::"))).is_err());
+    }
+}
+
+#[test]
+fn misplaced_external_markers_are_parse_errors() {
+    for source in [
+        "fn @a() -> Bit { 1 }",
+        "fn f() -> Bit { @a }",
+        "fn f() -> Bit { @fn::m::x() }",
+        "fn f() -> Bit { local::@a::m::x() }",
+        "use @a::{@b::m::x};",
+        "use @a::m::@b;",
+        "use @@a::m::x;",
+        "use @_::m::x;",
+    ] {
+        let error = format_files(&files(source)).unwrap_err();
+        assert_eq!(error.id, "parse", "{source}");
+        let location = error.primary.unwrap();
+        assert_eq!(&source[location.start..location.end], "@", "{source}");
+    }
+}

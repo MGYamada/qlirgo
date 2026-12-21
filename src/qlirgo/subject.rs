@@ -26,9 +26,9 @@ pub(super) enum CapturedSubject {
 impl CapturedSubject {
     pub(super) fn capture(selection: &SourceSelection) -> Result<Self, Diagnostic> {
         match selection {
-            SourceSelection::Qrate { manifest } => Ok(Self::Qrate(Box::new(manifest::capture(
-                manifest.as_deref(),
-            )?))),
+            SourceSelection::Qrate { manifest } => Ok(Self::Qrate(Box::new(
+                manifest::capture_graph(manifest.as_deref())?,
+            ))),
             SourceSelection::Standalone(root) => {
                 let original_root = InputDirectory::open(root)?;
                 let sources = FrozenSources::from_files(original_root.collect(Some("qli"))?)?;
@@ -44,9 +44,7 @@ impl CapturedSubject {
 
     pub(super) fn capture_for_lint(selection: &SourceSelection) -> Result<Self, Diagnostic> {
         match selection {
-            SourceSelection::Qrate { manifest } => Ok(Self::Qrate(Box::new(manifest::capture(
-                manifest.as_deref(),
-            )?))),
+            SourceSelection::Qrate { .. } => Self::capture(selection),
             SourceSelection::Standalone(root) => {
                 let input = adapter::CapturedCheckInput::capture(root)?;
                 let manifest_paths = input.manifest_paths().clone();
@@ -86,6 +84,16 @@ impl CapturedSubject {
             (Self::Standalone { .. }, _) => {
                 FormatConfiguration::capture(path, Some(self.original_root()), overrides, style)
             }
+        }
+    }
+
+    pub(super) fn lint_mode(&self, configuration: &Files) -> crate::qlilint::LintMode {
+        use crate::qlilint::LintMode;
+        // A source-root edition manifest can shadow the owning manifest
+        // in the staged configuration, but cannot remove its dependencies.
+        match self {
+            Self::Qrate(qrate) if !qrate.manifest().dependencies.is_empty() => LintMode::SyntaxOnly,
+            _ => LintMode::for_configuration(configuration),
         }
     }
 

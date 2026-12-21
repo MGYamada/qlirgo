@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::support::syntax::{lex, parse_documented_module};
 use qleisli::frontend::ast::{Decl, FnBody, TypeDeclKind};
 use qleisli::frontend::documentation::DocComment;
-use qleisli::frontend::lexer::{Token, TokenKind, lex};
-use qleisli::frontend::parser::parse_documented_module;
+use qleisli::frontend::lexer::{Token, TokenKind};
 
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{Files, portable_relative};

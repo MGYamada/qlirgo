@@ -2776,3 +2776,79 @@ fn overlapping_gates_respect_the_effective_policy() {
         }
     }
 }
+
+#[test]
+fn syntax_lint_distinguishes_external_and_local_names() {
+    let source = r#"
+unitary fn mixed(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>@a::m::x,1=>a::m::x}}
+unitary fn same(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qif(s,q){0=>@a::m::x,1=>@/* λ */a::m::x}}
+fn different()->Bit{match @a::m::E::V {a::m::E::V=>0}}
+fn identical()->Bit{match @a::m::E::V {@a::m::E::V=>0}}
+"#;
+    let root = root(&[("main.qli", source)]);
+    let config = root.path().join("lint.json");
+    fs::write(
+        &config,
+        r#"{"version":1,"settings":[
+            {"kind":"rule","id":"coherent_same_arms","level":"warn"},
+            {"kind":"rule","id":"literal_match_scrutinee","level":"warn"}
+        ]}"#,
+    )
+    .unwrap();
+    let report = qlilint::run(&[
+        root.path().as_os_str().to_owned(),
+        "--syntax-only".into(),
+        "--lint-config".into(),
+        config.into_os_string(),
+    ]);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let findings: Vec<_> = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|item| (item.id.as_str(), item.primary.as_ref().unwrap().line))
+        .collect();
+    assert_eq!(
+        findings,
+        [("coherent_same_arms", 3), ("literal_match_scrutinee", 5)]
+    );
+    let location = report.envelope.diagnostics[1].primary.as_ref().unwrap();
+    assert_eq!(&source[location.start..location.end], "@a::m::E::V");
+}
+
+#[test]
+fn graph_root_lint_is_local_and_validates_the_captured_edition() {
+    let source = "// λ @ignored\r\nuse @dep::m::{f, unused};\r\nfn pass(b:Bit)->Bit{f(b)}";
+    let root = root(&[("src/lib.qli", source)]);
+    fs::write(
+        root.path().join("Qlirgo.toml"),
+        "schema-version=2\n[qrate]\nedition='2026'\n[dependencies]\ndep={path='../missing'}\n",
+    )
+    .unwrap();
+    let args = [
+        root.path().join("src").into_os_string(),
+        "--deny-warnings".into(),
+    ];
+    let report = qlilint::run(&args);
+    assert_eq!(report.exit_code, 1);
+    assert_eq!(
+        report.envelope.result.unwrap()["qleisli_check"],
+        serde_json::json!({"status":"not_run","reason":"syntax_only"})
+    );
+    assert_eq!(report.envelope.diagnostics.len(), 1);
+    let diagnostic = &report.envelope.diagnostics[0];
+    assert_eq!(diagnostic.id, "unused_import");
+    let location = diagnostic.primary.as_ref().unwrap();
+    assert_eq!(&source[location.start..location.end], "unused");
+
+    fs::create_dir(root.path().join("src/sub")).unwrap();
+    fs::write(
+        root.path().join("src/sub/Qlirgo.toml"),
+        "schema-version=2\n[qrate]\nedition='2027'\n",
+    )
+    .unwrap();
+    let invalid = qlilint::run(&args);
+    assert_eq!(invalid.exit_code, 1);
+    assert_eq!(invalid.envelope.diagnostics[0].id, "project");
+    assert!(invalid.envelope.diagnostics[0].message.contains("2027"));
+}

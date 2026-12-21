@@ -1511,3 +1511,32 @@ fn standalone_qrate_brand_is_escaped_in_titles_and_navigation() {
         assert!(!html.contains("R&D <core>"));
     }
 }
+
+#[test]
+fn external_reexports_and_types_keep_their_alias_in_both_formats() {
+    let input = sources(
+        "lib.qli",
+        concat!(
+            "/// See @a::m::f.\npub use @a::{m::f, m::Y};\n",
+            "pub unitary fn pass(q: Q<@a::m::Y>) -> Q<@a::m::Y> { @a::m::f(q) }\n",
+        ),
+    );
+    let docs = render_reference(
+        &input,
+        false,
+        OutputFormat::Both,
+        &HtmlInputs {
+            qlt: &Files::new(),
+            proofs: None,
+            include_source: true,
+        },
+    )
+    .unwrap();
+    let markdown = page(&docs, "modules/lib.md");
+    assert!(markdown.contains("pub use @a::m::f;"));
+    assert!(markdown.contains("pub use @a::m::Y;"));
+    assert!(markdown.contains("Q<@a::m::Y>"));
+    assert_eq!(markdown.matches("See @a::m::f.").count(), 2);
+    assert!(page(&docs, "modules/lib.html").contains("@a::m::Y"));
+    assert!(page(&docs, "source/lib.html").contains("@a::m::f(q)"));
+}
