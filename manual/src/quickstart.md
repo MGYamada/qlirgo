@@ -66,7 +66,8 @@ Open `docs/examples.md`. The annotation selects `example::emit_bit`,
 a public function defined by the following QLI block. Predict the result
 from `measure_z(init0())` and compare it with the expected bit in the
 annotation. The command checks the example, simulates the entry and
-passes when the only outcome is `0`.
+passes when the only outcome is `0`. The initial state is \\(\ket{0}\\),
+so the probability of measuring zero is \\(\lvert\braket{0}{0}\rvert^2=1\\).
 
 ```sh
 qlirgo doc --output-format=html

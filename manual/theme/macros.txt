@@ -1,0 +1,6 @@
+\ket:\lvert #1\rangle
+\bra:\langle #1\rvert
+\braket:\langle #1\mid #2\rangle
+\proj:\ket{#1}\!\bra{#1}
+\adj:{#1}^{\dagger}
+\Tr:\operatorname{Tr}

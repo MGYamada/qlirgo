@@ -8,3 +8,12 @@ src = "src"
 site-url = "/qlirgo/"
 git-repository-url = "https://github.com/MGYamada/qlirgo"
 edit-url-template = "https://github.com/MGYamada/qlirgo/edit/main/manual/{path}"
+additional-css = ["theme/katex.min.css", "theme/math.css"]
+
+[preprocessor.katex]
+output = "htmlAndMathml"
+throw-on-error = true
+no-css = true
+macros = "theme/macros.txt"
+block-delimiter = { left = '\\[', right = '\\]' }
+inline-delimiter = { left = '\\(', right = '\\)' }

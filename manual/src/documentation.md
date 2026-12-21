@@ -188,6 +188,17 @@ If you adapt the example to call `lib::identity`, use the managed form.
 The `entry` must name a public function in an example file, with no
 arguments or static parameters and a closed classical return value.
 
+Why does the annotation list two outcomes? The Hadamard gate prepares
+an equal superposition. Squaring the magnitude of each amplitude gives
+the probabilities that `doc --test` compares.
+
+\\[
+\begin{aligned}
+  H\ket{0} &= \frac{\ket{0}+\ket{1}}{\sqrt{2}}, \\
+  P(0) = P(1) &= \left|\frac{1}{\sqrt{2}}\right|^2 = \frac{1}{2}.
+\end{aligned}
+\\]
+
 For a deterministic example, use `"bits":"0"` in place of
 `probabilities`. Try that change without changing `flip` and rerun
 `qlirgo doc --test docs/coin.md`. The command exits 1 and shows the
