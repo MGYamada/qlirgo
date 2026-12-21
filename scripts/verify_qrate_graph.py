@@ -138,6 +138,28 @@ class GraphCLI(unittest.TestCase):
         self.rejected(app, "lock", "--update", code="limit")
         self.assertEqual(lock.read_bytes(), b"old")
 
+    def test_shared_layers_reuse_physical_directories(self):
+        def edges(level, upper=False):
+            names = [f"a{level}", f"b{level}"]
+            return "[dependencies]\n" + "".join(
+                f'{name} = {{ path = "../{name.upper() if upper else name}" }}\n'
+                for name in names)
+
+        app = self.empty_qrate("app", "app", edges(0))
+        levels = 4
+        for level in range(levels):
+            for name in (f"a{level}", f"b{level}"):
+                self.empty_qrate(name, name, edges(level + 1) if level + 1 < levels else "")
+        result = self.cli(app, "lock")["result"]
+        self.assertEqual(len(result["graph"]["instances"]), 1 + 2 * levels)
+        original = (app / "Qlirgo.lock").read_bytes()
+        (app / "Qlirgo.toml").write_text(manifest("app") + edges(0, upper=True))
+        proc = subprocess.run([BINARY, "lock", "--update", "--format=json"], cwd=app,
+                              capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, 1, proc.stdout[:1200])
+        self.assertEqual(json.loads(proc.stdout)["diagnostics"][0]["id"], "dependency_resolution")
+        self.assertEqual((app / "Qlirgo.lock").read_bytes(), original)
+
     def test_directory_spelling_and_custom_root_alias(self):
         app = self.empty_qrate("app", "other")
         custom = app / "Custom.toml"
