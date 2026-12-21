@@ -696,6 +696,8 @@ fn dependency_path_error(s: &str) -> Option<&'static str> {
     None
 }
 
+pub(super) const WORKSPACE_HINT: &str = "Workspaces are not supported. Each root qrate has its own Qlirgo.lock. Select a member with --manifest-path=app/Qlirgo.toml.";
+
 pub(super) fn parse_manifest(
     name: &str,
     bytes: &[u8],
@@ -726,6 +728,15 @@ pub(super) fn parse_manifest(
                 .into(),
         );
         return Err(diagnostic);
+    }
+    if parsed.get("workspace").is_some() {
+        let mut d = Diagnostic::error(
+            "invalid_manifest",
+            "qlirgo",
+            "A [workspace] table cannot select a qrate.",
+        );
+        d.suggestion = Some(WORKSPACE_HINT.into());
+        return Err(d);
     }
     if parsed.get("dev-dependencies").is_some() {
         return Err(invalid_dependency(

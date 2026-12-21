@@ -74,6 +74,25 @@ single qrate refuse graphs. They cannot silently certify only the root.
 A graph with no source modules requires no native decisions. A root
 with no source modules still checks all reachable modules.
 
+## Working on several qrates
+
+Each root keeps its own lock. Workspaces, a shared workspace lock, and the
+`--workspace` and `-p` selectors are unsupported. Use `--manifest-path` to
+choose a member. For example, if `app` depends on `gates` and `gates` on
+`algebra`, a change to a captured file in `algebra` affects both dependents.
+From their common parent, inspect each root, then record the reviewed inputs.
+
+```sh
+qlirgo check --trial --manifest-path=gates/Qlirgo.toml
+qlirgo check --trial --manifest-path=app/Qlirgo.toml
+qlirgo lock --update --manifest-path=gates/Qlirgo.toml
+qlirgo lock --update --manifest-path=app/Qlirgo.toml
+qlirgo check --locked --manifest-path=gates/Qlirgo.toml
+qlirgo check --locked --manifest-path=app/Qlirgo.toml
+```
+
+Updating the lock in `gates` does not update the lock in `app`.
+
 ## Root lock schema 1
 
 `Qlirgo.lock` is generated UTF-8 TOML. The schema is independent of

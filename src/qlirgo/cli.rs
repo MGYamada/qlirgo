@@ -214,6 +214,11 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
                 return Err(usage("--deny-warnings may only be supplied once."));
             }
             options.deny_warnings = true;
+        } else if matches!(arg, "--workspace" | "-p" | "--package") || arg.starts_with("--package=")
+        {
+            let mut diagnostic = usage(format!("Unsupported workspace option: {arg}"));
+            diagnostic.suggestion = Some(super::manifest::WORKSPACE_HINT.into());
+            return Err(diagnostic);
         } else if arg.starts_with('-') {
             let mut diagnostic = usage(format!("Unknown option: {arg}"));
             if arg == "-V" {

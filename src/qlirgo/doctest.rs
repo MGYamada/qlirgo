@@ -8,7 +8,7 @@ use qleisli::edition::Edition;
 use qleisli::frontend::compile::ParsedProgram;
 use qleisli::frontend::project::{SourcePolicy, bundled_std, read_source_file};
 use qleisli::interchange::native::Kernel;
-use qleisli::sim::{SimulationLimits, run_closed, terminal_exact_zeros};
+use qleisli::sim::{SimulationLimits, run_closed};
 use serde::Serialize;
 use serde_json::json;
 
@@ -27,6 +27,7 @@ use super::request::DocumentTestSelection;
 use super::{FORMAT, manifest};
 
 mod dependencies;
+mod readout;
 use dependencies::referenced_modules;
 
 impl Expectation {
@@ -442,7 +443,7 @@ fn compare(
             Expectation::Distribution { .. } => true,
         }
     {
-        let zeros = terminal_exact_zeros(program).map_err(|reason| {
+        let zeros = readout::exact_zeros(program).map_err(|reason| {
             at_example(
                 example,
                 "doc_test_uncertain",

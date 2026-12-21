@@ -375,6 +375,16 @@ A known nonzero extra branch remains a mismatch. Actual endpoint roundoff up to
 2⁻⁴⁰ above 1 is clamped to 1, as in the upstream runner. Zero classification
 does not change the recorded observations.
 
+The exact-zero profile requires a closed pure circuit with complete Z readout,
+at most six quantum axes, six output bits and 2,048 original Raw operations.
+The linked classifier also imposes its gate, work and arithmetic limits.
+Classical constants, `not`, `xor` and `and` may combine readouts. For these
+operations, the same native checker must first accept a separate circuit
+exposing every measurement. An output is exactly zero only when every
+readout word producing it is exactly zero. Classical branches, feedback,
+discard and reset are outside this profile. Ordinary simulation and its
+recorded observations always use the original accepted program.
+
 The implementation accepts up to 64 runnable examples per invocation, up to
 256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
 64 modules including bundled modules, 64 KiB per module, and 1 MiB for the

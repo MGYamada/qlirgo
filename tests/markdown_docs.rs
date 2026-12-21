@@ -955,6 +955,16 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
         ));
     }
     rare_source.push_str("carry11 }");
+    let inverse = example(
+        "rare-not",
+        "\"bits\":\"1\"",
+        &rare_source.replace("carry11 }", "not carry11 }"),
+    );
+    let parity = example(
+        "rare-xor",
+        "\"bits\":\"0\"",
+        &rare_source.replace("carry11 }", "carry11 xor 0 }"),
+    );
     let rare = example("rare", "\"bits\":\"0\"", &rare_source);
     let coin = example(
         "x-then-coin",
@@ -973,7 +983,7 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
     );
     fs::write(
         path.join("README.md"),
-        format!("{precision}{cancelled}{rare}{coin}{rare_distribution}{wrong}"),
+        format!("{precision}{cancelled}{rare}{coin}{rare_distribution}{wrong}{inverse}{parity}"),
     )
     .unwrap();
     let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
@@ -1002,6 +1012,11 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
     }
     assert_eq!(rows[4]["comparison"], "uncertain", "{report}");
     assert_eq!(rows[5]["comparison"], "mismatched", "{report}");
+    for (index, word) in [(6, "0"), (7, "1")] {
+        assert_eq!(rows[index]["comparison"], "uncertain", "{report}");
+        let probability = rows[index]["observed"][word].as_f64().unwrap();
+        assert!(probability > 0.0 && probability < 1e-9);
+    }
     let probability = rows[2]["observed"]["1"].as_f64().unwrap();
     assert!(probability > 0.0 && probability < 1e-9, "{report}");
     assert_eq!(
@@ -1309,4 +1324,71 @@ fn interrupted_doc_test_releases_checker_and_source_snapshot() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["diagnostics"][0]["id"], "tool_execution", "{report}");
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn doc_tests_classify_boolean_functions_of_complete_readouts() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    let not = "use std::gate::x; pub observe fn run_example() -> Bit { not measure_z(x(init0())) }";
+    let xor = "use std::gate::x; pub observe fn run_example() -> Bit { measure_z(x(init0())) xor measure_z(init0()) }";
+    let parity = "use std::gate::x; pub observe fn run_example() -> Bit { measure_z(x(init0())) and measure_z(init0()) }";
+    let outputs = "use std::gate::x; pub observe fn run_example() -> (Bit, Bit, Bit) { let a = measure_z(x(init0())); (not a, a xor 0, a) }";
+    let outcomes = [
+        example("not", "\"bits\":\"0\"", not),
+        example("xor", "\"bits\":\"1\"", xor),
+        example("distribution", "\"probabilities\":{\"0\":1.0}", not),
+        example("and", "\"bits\":\"0\"", parity),
+        example("ordered", "\"bits\":\"011\"", outputs),
+    ]
+    .concat();
+    fs::write(path.join("README.md"), outcomes).unwrap();
+    let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
+    assert_eq!(output.status.code(), Some(0), "{report}");
+    let rows = report["result"]["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert!(
+        rows.iter().all(|r| r["comparison"] == "matched"),
+        "{report}"
+    );
+    for (i, key) in [(0, "1"), (1, "0"), (2, "1"), (4, "100")] {
+        let p = rows[i]["observed"][key].as_f64().unwrap();
+        assert!(p > 0.0 && p < 1e-9, "{report}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn readout_above_six_axes_keeps_the_uncertain_result() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let path = root.path();
+    let source = "use std::gate::x;
+        pub observe fn run_example() -> (Bit, Bit, Bit, Bit, Bit, Bit, Bit) {
+            (not measure_z(x(init0())), measure_z(init0()), measure_z(init0()), measure_z(init0()),
+             measure_z(init0()), measure_z(init0()), measure_z(init0()))
+        }";
+    fs::write(
+        path.join("README.md"),
+        example("seven", "\"bits\":\"0000000\"", source),
+    )
+    .unwrap();
+    let (output, report) = document_test(path, &["doc", "--test", "README.md"], true);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(
+        report["diagnostics"][0]["id"], "doc_test_uncertain",
+        "{report}"
+    );
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("work or size limit")
+    );
 }
