@@ -2689,3 +2689,56 @@ fn struct_and_enum_names_are_not_function_selectors() {
         ])
     );
 }
+
+
+#[test]
+fn regular_file_names_the_expected_source_root() {
+    let dir = root(&[("input.qli", APPLY)]);
+    let file = dir.path().join("input.qli");
+    let report = qlilint::run(&[file.into_os_string()]);
+    let text = &report.envelope.diagnostics[0].message;
+    assert!(
+        text.contains("source-root directory") && text.contains("input.qli"),
+        "{text}"
+    );
+    assert!(!text.contains("symlink"));
+}
+
+#[test]
+fn maximal_mixed_phase_and_overlapping_gate_windows() {
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"mixed_standard_phases","level":"warn"},
+        {"kind":"rule","id":"repeated_hadamard","level":"warn"},
+        {"kind":"rule","id":"hadamard_conjugation","level":"warn"},
+        {"kind":"rule","id":"x_conjugated_phase","level":"warn"},
+        {"kind":"rule","id":"phase_sandwich","level":"warn"}
+    ]}"#;
+    for (expr, expected) in [
+        ("t(sdg(t(sdg(q))))", vec!["mixed_standard_phases"]),
+        (
+            "h(h(x(h(h(q)))))",
+            vec!["repeated_hadamard", "repeated_hadamard"],
+        ),
+        ("h(h(x(h(q))))", vec!["repeated_hadamard"]),
+        ("x(t(x(t(q))))", vec!["x_conjugated_phase"]),
+    ] {
+        let imports = if expr.contains("sdg") {
+            "use std::gate::{t, sdg};"
+        } else if expr.contains("t(") {
+            "use std::gate::t;"
+        } else {
+            ""
+        };
+        let source = format!("{imports}\npub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}");
+        let report = lint_with_policy(&[("api.qli", &source)], policy);
+        let items = &report.envelope.diagnostics;
+        assert_eq!(
+            items.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+            expected,
+            "{items:?}"
+        );
+        if expr.starts_with("t(") {
+            assert!(items[0].message.contains("std::gate::sdg"));
+        }
+    }
+}

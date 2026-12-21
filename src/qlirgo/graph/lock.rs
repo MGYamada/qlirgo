@@ -19,7 +19,7 @@ struct Lock<'a> {
     frontend: &'a str,
     frontend_image: &'a str,
     route: &'a str,
-    native_checker: Option<&'a str>,
+    native_checker: Option<String>,
     std_content_id: &'a str,
     profile: &'static str,
     protocol: &'static str,
@@ -69,7 +69,7 @@ pub(super) fn encode(graph: &Graph, binding: &Binding) -> Result<Vec<u8>, Diagno
         frontend: &binding.frontend,
         frontend_image: &binding.host_image,
         route: &binding.route,
-        native_checker: binding.checker.as_deref(),
+        native_checker: binding.checker.as_ref().map(|id| format!("sha256:{id}")),
         std_content_id: &binding.std_id,
         profile: PROFILE,
         protocol: PROTOCOL,
@@ -84,11 +84,38 @@ pub(super) fn previous(dir: &InputDirectory) -> Result<Option<Vec<u8>>, Diagnost
     dir.read_regular_if_exists(OsStr::new(NAME))
 }
 
+fn tool_only(changed: &[&str]) -> bool {
+    !changed.is_empty()
+        && changed
+            .iter()
+            .all(|k| *k == "frontend-image" || *k == "native-checker" || *k == "route")
+}
+
 pub(super) fn drift(previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
     let mut d = if let Some(bytes) = previous {
         let parse = |b: &[u8]| std::str::from_utf8(b).ok()?.parse::<toml::Table>().ok();
         let reason = match (parse(bytes), parse(expected)) {
             (Some(old), Some(new)) => {
+                let keys: Vec<_> = new
+                    .iter()
+                    .filter(|(key, value)| old.get(*key) != Some(*value))
+                    .map(|(key, _)| key.as_str())
+                    .collect();
+                if old.len() == new.len()
+                    && new.keys().all(|k| old.contains_key(k))
+                    && tool_only(&keys)
+                {
+                    let mut diagnostic = error(
+                        "lock_toolchain",
+                        "qlirgo",
+                        format!(
+                            "{NAME} records the same graph with different checking tools ({}).",
+                            keys.join(", ")
+                        ),
+                    );
+                    diagnostic.suggestion = Some("Use qlirgo check --trial to inspect this toolchain. Review it before running qlirgo lock --update.".into());
+                    return diagnostic;
+                }
                 let mut changed = Vec::new();
                 for (key, value) in &new {
                     if key != "qrate" && old.get(key) != Some(value) {
@@ -126,9 +153,14 @@ pub(super) fn drift(previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
             format!("The root qrate needs {NAME}."),
         )
     };
-    d.suggestion = Some(
-        "Use qlirgo check --trial to inspect local edits. Use qlirgo lock --update to record the selected inputs.".into(),
-    );
+    let command = if previous.is_some() {
+        "qlirgo lock --update"
+    } else {
+        "qlirgo lock"
+    };
+    d.suggestion = Some(format!(
+        "Use qlirgo check --trial to inspect local edits. Use {command} to record the selected inputs."
+    ).into());
     d
 }
 
@@ -142,6 +174,25 @@ pub(super) fn install(
     use crate::publication::{FileInstallError, install_file_at};
     use rustix::fs::{AtFlags, FileType, FlockOperation, flock, statat};
     let problem = |message: String| error("lock_write", "qlirgo", message);
+    if bytes.len() as u64 > crate::snapshot::FILE_BYTES {
+        return Err(error(
+            "limit",
+            "qlirgo",
+            format!(
+                "{NAME} would be {} bytes and exceed the 1 MiB input limit.",
+                bytes.len()
+            ),
+        ));
+    }
+    if let Some(name) = &graph.lock_overlap {
+        return Err(error(
+            "lock_overlap",
+            "qlirgo",
+            format!(
+                "{NAME} would change a captured input of dependency {name}. Move the consumer outside its declared roots."
+            ),
+        ));
+    }
     let root = graph.nodes[&graph.root].qrate.held_directory();
     root.editable_root()?;
     let held = root.held_file()?;

@@ -17,10 +17,12 @@ Path options accept both `--option=PATH` and `--option PATH`.
 | --- | --- |
 | `qlirgo new PATH [--name NAME]` | Create a starter library at an unused path with an existing parent. Available from alpha. |
 | `qlirgo init [PATH] [--name NAME]` | Adopt an existing directory, defaulting to the current one. Available from alpha. |
-| `qlirgo metadata [--manifest-path=PATH]` | Report the selected manifest, qrate fields and declared paths. Available from alpha. |
+| `qlirgo metadata [--manifest-path=PATH]` | Report the selected manifest, qrate fields, declared paths and direct dependencies. Available from alpha. |
 | `qlirgo doctor` | Inspect the companion tools and run a native checker probe. Available from beta. |
 | `qlirgo set-version VERSION [--dry-run]` | Preview or write the qrate's version literal. Available from beta. |
-| `qlirgo check` | Check captured Qleisli source. |
+| `qlirgo lock` | Create the root lock. Pass `--update` to record reviewed changes. |
+| `qlirgo check` or `qlirgo check --locked` | Check all reachable sources against the lock for a graph. |
+| `qlirgo check --trial` | Check current inputs without reading or updating the lock. |
 | `qlirgo build` | Check the source and save a snapshot, public module index and build record under `target/qlirgo/`. |
 | `qlirgo lint [source-root]` | Check source and report lints. See [Configure linting](linting.md) for policy options. |
 | `qlirgo fmt [source-root]` | Format in place. Use `--check` to preview or `--backup` when writing. See [Preview and apply formatting](formatting.md). |
@@ -32,6 +34,26 @@ Use an explicit companion path with `--qlilint` on `lint`, `--qlifmt`
 on `fmt` or `--qlidoc` on reference generation. Without one, qlirgo
 looks for an executable sibling and then on `PATH`. A selected tool
 must match the full qlirgo product version.
+
+## Local dependencies
+
+From 0.3.4, declare a sibling qrate in your application's manifest.
+
+```toml
+[dependencies]
+gates = { path = "../gates" }
+```
+
+Use `@gates::api::run` to call a public `run` in `gates/src/api.qli`.
+Run `qlirgo metadata`, `qlirgo lock` and `qlirgo check` from the application.
+After editing a dependency, use `check --trial`. Review the inputs before
+`lock --update` and run `check` again. Locked checks require the same tool
+images, including the native checker for nonempty sources.
+
+Adding dependencies disables managed `fmt`, `lint`, `doc`, `doc --test` and
+`build`. Standalone tools cannot parse external `@alias` paths with the
+0.3.4 frontend. The `test` command has no QLT backend.
+See [graph tooling progress](https://github.com/MGYamada/qlirgo/issues/311).
 
 ## Standalone tools
 

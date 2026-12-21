@@ -196,7 +196,7 @@ SHA-1 remains discouraged.
 
 <!-- ANCHOR_END: external-qrate-release-identity -->
 
-`qlirgo metadata` reports the manifest version. `qlirgo build` reports a SHA-256
+`qlirgo metadata` reports the manifest version and direct dependency declarations, including the path and any explicit package and version. `qlirgo build` reports a SHA-256
 `input_id` covering the manifest and declared roots. Publishing or resolving a
 release under the rules above requires a release protocol. See
 [the ecosystem policy](ecosystem-policy.md#provenance-before-dependency-convenience)
@@ -215,7 +215,7 @@ accept a successfully verified signature.
 
 ## Commands
 
-- `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The initial version is `0.1.0` and the edition is explicitly `2026`. The root and declared subdirectories use the process umask. The starter includes a library source, a runnable Markdown example, and a test-root placeholder that survives Git clones. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands accept parent components and directory aliases when resolving the external parent of a new qrate or the existing directory to adopt. The default qrate name is the basename of the resulting directory. Declared roots remain descriptor-anchored and cannot be symlinks.
+- `qlirgo new PATH [--name NAME]` creates a library qrate at a new path with an existing parent. The exact qrate name `std` is reserved for the bundled standard library in new, init and managed manifests. The initial version is `0.1.0` and the edition is explicitly `2026`. The root and declared subdirectories use the process umask. The starter includes a library source, a runnable Markdown example, and a test-root placeholder that survives Git clones. `qlirgo init [PATH] [--name NAME]` adopts an existing directory, defaulting to the current directory. Both commands accept parent components and directory aliases when resolving the external parent of a new qrate or the existing directory to adopt. The default qrate name is the basename of the resulting directory. Declared roots remain descriptor-anchored and cannot be symlinks.
 - Init preserves existing files and puts a `.gitkeep` file in each new root. It probes the filesystem before creating roots and installs the manifest last using atomic no-replace rename or, when the flag is unsupported, a no-replace hard link. It rejects existing manifests. For schema-2 edition-only configuration, it explains how to add the qrate name, version and all three roots without rewriting existing TOML. Neither command runs a checker or invokes a version control tool.
 - New requires atomic no-replace directory rename on the destination filesystem. If the filesystem lacks it, create the destination with `mkdir` and run `qlirgo init` there.
 - `qlirgo metadata [--manifest-path=PATH]` validates and reports the selected manifest without traversing the declared roots or selecting a native checker. Its result has `manifest` (the selected filename), `schema_version`, `qrate` (name, version and edition) and `roots` (source, tests and docs with their declared relative paths).
@@ -236,7 +236,7 @@ accept a successfully verified signature.
 - `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
-All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr and escape control characters in diagnostic fields, including paths and decoded annotation names. Human result paths, check diffs and changed-file lists also escape control characters. Only the renderer adds terminal colors. Explicit source and patch output retain their own byte contracts. JSON preserves the original field values. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
+All commands accept --format=json once, anywhere. All four executables support --help and --version. Unknown/repeated options, invalid option combinations and missing arguments are usage errors. Path options accept both equality syntax (--manifest-path=PATH, --qlilint=PATH, --qlifmt=PATH, --qlidoc=PATH, --output=PATH) and space-separated syntax (--manifest-path PATH, etc.). Empty values and repetition across either form are rejected. A space-separated value cannot start with a hyphen; use equality syntax or a ./ prefix for such paths. --format=json retains equality syntax. Handled JSON-mode results emit exactly one UTF-8 object followed by LF on stdout, with no progress/log prose. Human diagnostics use stderr and escape control characters in diagnostic fields, including paths and decoded annotation names. Human result paths, check diffs and changed-file lists also escape control characters. All these fields escape Unicode bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E and U+2066–U+2069). Only source lines in human check diffs preserve horizontal tabs. Path labels always escape tabs. Only the renderer adds terminal colors. Explicit source and patch output retain their own byte contracts. JSON preserves the original field values. Exit codes: 0 success (including warnings), 1 execution/validation/compiler/backend failure, denied warnings, or formatting differences in --check mode, 2 usage. --deny-warnings applies only to linting; --check applies only to formatting; --document-private-items applies only to documentation.
 
 For valid zero-.qli inputs, check/build/lint/fmt/doc report `source_count=0` and `not_run/no_sources` without native selection or invocation. Configuration-aware capture validates found manifests even on empty inputs. Empty-input configuration failures and early capture failures have null result. For qlirgo check/build after input/environment capture, nonempty compiler/loader failures retain the bound `failed/compiler_error` result, `effective_std`, `source_configuration_id` and `native_decisions=null`. Child qlilint retains its source/tool-bound failure fields. Parent lint records its staged source configuration ID. Explicit lint settings also bind configured results to the lint policy. Managed commands retain their owning-qrate manifest validation. Standalone fmt/doc remain syntax-only and gain no source-configuration capture or native checks. No `verified=true` or entry-request claim is invented; nonempty fmt/doc use `not_run/syntax_only`.
 
@@ -834,12 +834,16 @@ the operation and can appear as a relative phase under coherent control.
 
 | Rule | Group | Finding |
 | --- | --- | --- |
-| `mixed_standard_phases` | complexity | Two distinct directly nested phase gates give one named phase gate. Add their eighth turns modulo eight. Inverse pairs, identical gates and totals with no single name are excluded. |
+| `mixed_standard_phases` | complexity | Combine a maximal run of distinct adjacent phases modulo eight and report it once if the total has a single name. Equal or inverse neighbors end a mixed run. |
 | `phase_sandwich` | complexity | D(X(D(q))) equals X(q) multiplied by w. Both phase gates must be the same. |
 | `x_conjugated_phase` | complexity | X(D(X(q))) equals the inverse of D applied to q and multiplied by w. Report the inverse and the scalar. |
 | `x_on_fresh_plus` | resource | X fixes the positive eigenstate prepared by primitive H on a fresh standard zero. |
 | `x_before_z_measurement` | resource | A primitive Z measurement directly consumes X. The result is the complement of measuring its input in Z. |
 | `gate_before_discard` | resource | A primitive discard directly consumes primitive H, X or D. A local unitary on the discarded wire leaves the reduced state of retained wires unchanged. Preserve the discard itself. |
+
+Among overlapping three-gate conjugation and sandwich patterns the
+outermost finding takes precedence. A repeated H run takes precedence
+over a conjugation starting at its second H.
 
 Readout and discard observations apply only at the specified consuming call.
 A basis change or a user-defined operation in between falls outside the rule.
@@ -1067,6 +1071,11 @@ has its own documentation input role. Users can document syntactically valid
 modules with type errors. Empty inputs produce an index, and generating either
 format leaves example execution and Qleisli verification unrun. Reexport
 chains are resolved once per qualified name for search and cross-links.
+The total retained bytes for expanded reexport targets and their signatures
+cannot exceed 16 MiB across all modules. Check the limit before allocating
+either string. Output paths with a missing component conservatively reserve
+ASCII case variants of `target/qlirgo` and `target/qlidoc`. Existing distinct
+directories on case-sensitive volumes retain their identities.
 Missing, ambiguous and cyclic targets remain unresolved.
 
 ### Prepare documentation for GitHub Pages

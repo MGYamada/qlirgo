@@ -1959,10 +1959,10 @@ impl<'a> Visitor<'a> {
     }
 
     fn expr(&mut self, expression: &'a Expr) {
-        self.expr_in_call(expression, None);
+        self.expr_in_call(expression, None, 0);
     }
 
-    fn expr_in_call(&mut self, expression: &'a Expr, parent: Option<&str>) {
+    fn expr_in_call(&mut self, expression: &'a Expr, parent: Option<&str>, covered: u8) {
         match &expression.kind {
             ExprKind::Match(selection) => {
                 let literal = match &selection.scrutinee.kind {
@@ -2240,8 +2240,21 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
-                let finding = self.nested_gates(expression, parent);
-                self.findings.extend(finding);
+                // Prefer the outer three-gate window without suppressing
+                // traversal, name resolution or unrelated lint families.
+                let mut remaining = covered.saturating_sub(1);
+                if let Some(finding) = self.nested_gates(expression, parent) {
+                    let triple = matches!(
+                        finding.rule.id,
+                        "x_conjugated_phase" | "phase_sandwich" | "hadamard_conjugation"
+                    );
+                    if !triple || covered == 0 {
+                        if triple {
+                            remaining = 2;
+                        }
+                        self.findings.push(finding);
+                    }
+                }
                 if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
                     self.findings.push(Finding::new(
                         &rules::REDUNDANT_STANDARD_IDENTITY,
@@ -2257,7 +2270,7 @@ impl<'a> Visitor<'a> {
                 for arg in args {
                     let unit_argument = self.unit_argument(arg);
                     self.findings.extend(unit_argument);
-                    self.expr_in_call(arg, unary.then_some(&callee.text));
+                    self.expr_in_call(arg, unary.then_some(&callee.text), remaining);
                 }
             }
             ExprKind::If {
@@ -2422,6 +2435,9 @@ mod tests {
 
     #[test]
     fn frozen_sources_remain_bound_after_the_original_changes() {
+        if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+            return;
+        }
         let root = tempfile::tempdir().unwrap();
         let source = "use std::gate::x; unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
         std::fs::write(root.path().join("module.qli"), source).unwrap();

@@ -354,7 +354,13 @@ the `gh release view` output carries its SHA-256 `digest`. Compare it with
 For tags from v0.3.3, configure Git for SSH signing with the approved
 release key. The published-release verifier checks the annotated tag's
 embedded name, direct target and signature against
-[the pinned signer](../scripts/release-signers). The initial key is the
+[the pinned signer](../scripts/release-signers). The verifier checks the
+inventory in both the dispatched checkout and the tagged commit against
+the SHA-256 pin for the v0.3.4 signer file. Review the dispatched verifier
+independently and approve any rotation before changing the pin. Git object
+replacement is disabled during release selection and archiving.
+
+The initial key is the
 one that verified the official v0.3.3 tag, object
 `9a86d0988bed58d4b5228f8326b8eb9b21035385`, and has fingerprint
 `SHA256:TV6bemSJekDGwb/TZfM4uh7ZKWwoqh9x6Pxz+rJAwj0`. Review any

@@ -709,6 +709,9 @@ impl<'a> Visitor<'a> {
                 return self.repeated_involution(gate, argument, parent, span);
             }
             if gate == "h" {
+                if parent.and_then(|name| self.involution_call(name)) == Some("h") {
+                    return None;
+                }
                 let conjugate = match self.standard_involution(inner)? {
                     "x" => "z",
                     _ => "x",
@@ -769,11 +772,40 @@ impl<'a> Visitor<'a> {
                 format!("These {count} applications of `{outer}` give {replacement}."),
             ))
         } else {
-            let gate = Self::phase_name(a + b)?;
+            // Only the outermost pair scans a mixed run. Repetitions
+            // and exact inverse pairs are handled by their own rules.
+            if parent
+                .and_then(|name| self.standard_phase(name))
+                .is_some_and(|p| p != a && p + a != 8)
+            {
+                return None;
+            }
+            let mut turns = a + b;
+            let mut last = b;
+            let mut count = 2;
+            let mut rest = argument;
+            while let Some((name, next)) = Self::unary_call(rest) {
+                let Some(phase) = self.standard_phase(name) else {
+                    break;
+                };
+                if phase == last || phase + last == 8 {
+                    break;
+                }
+                turns = (turns + phase) % 8;
+                count += 1;
+                last = phase;
+                rest = next;
+            }
+            let gate = Self::phase_name(turns)?;
+            let gates = if count == 2 {
+                format!("The phase gates `{inner}` and `{outer}`")
+            } else {
+                format!("These {count} phase gates")
+            };
             Some(Finding::new(
                 &rules::MIXED_STANDARD_PHASES,
                 span,
-                format!("The phase gates `{inner}` and `{outer}` combine to `std::gate::{gate}`."),
+                format!("{gates} combine to `std::gate::{gate}`."),
             ))
         }
     }

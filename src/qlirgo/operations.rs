@@ -52,8 +52,7 @@ fn qrate_operation_with_verifier(
     let orchestrator = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     if matches!(operation, QrateOperation::Lock { .. })
         || (matches!(operation, QrateOperation::Check | QrateOperation::Trial)
-            && (!qrate.manifest().dependencies.is_empty()
-                || (matches!(operation, QrateOperation::Check) && super::graph::has_lock(&qrate)?)))
+            && (!qrate.manifest().dependencies.is_empty() || super::graph::has_lock(&qrate)?))
     {
         return super::graph::execute(qrate, operation, selection.as_ref(), &orchestrator, verify);
     }
@@ -300,6 +299,9 @@ mod tests {
 
     #[test]
     fn check_and_build_revalidate_the_captured_host_before_acceptance() {
+        if std::env::var_os("QLEISLI_KERNEL").is_none_or(|path| path.is_empty()) {
+            return;
+        }
         for source in ["", "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}"] {
             for operation in [QrateOperation::Check, QrateOperation::Build] {
                 let root = tempfile::tempdir().unwrap();

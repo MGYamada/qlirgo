@@ -86,7 +86,7 @@ impl CapturedQrate {
             return Err(Diagnostic::error(
                 "graph_operation",
                 "qlirgo",
-                "Local dependencies require qlirgo check or qlirgo lock. This command supports single qrates only.",
+                "This command supports single qrates only. Use qlirgo check --trial for local dependencies. Graph-aware companion tools are tracked in qlirgo #311 and Qleisli #1369.",
             ));
         }
         Ok(self)
@@ -327,11 +327,19 @@ pub(super) fn valid_qrate_version(value: &str) -> bool {
     })
 }
 
+pub(super) const QRATE_NAME_RULE: &str = "Qrate names must begin with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores. The name std is reserved for the bundled standard library.";
+
 pub(super) fn valid_qrate_name(name: &str) -> bool {
-    name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    if name == "std" {
+        return false;
+    }
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {
+            chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        }
+        _ => false,
+    }
 }
 
 fn validate_manifest_fields(manifest: &Manifest) -> Result<Vec<PathBuf>, Diagnostic> {
@@ -361,7 +369,7 @@ fn validate_manifest_fields(manifest: &Manifest) -> Result<Vec<PathBuf>, Diagnos
         return Err(Diagnostic::error(
             "invalid_manifest",
             "qlirgo",
-            "Qrate names must begin with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores.",
+            QRATE_NAME_RULE,
         ));
     }
     if !valid_qrate_version(&manifest.qrate.version) {

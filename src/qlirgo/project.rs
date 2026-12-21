@@ -90,7 +90,10 @@ pub(super) fn scaffold(
     if !manifest::valid_qrate_name(name) {
         return Err(project_error(
             "invalid_qrate_name",
-            "The directory name is not a valid qrate name. Supply --name with an ASCII letter followed by ASCII letters, digits, hyphens or underscores.",
+            format!(
+                "{} Supply a different name with --name.",
+                manifest::QRATE_NAME_RULE
+            ),
         ));
     }
     let manifest = manifest_bytes(name);
@@ -269,6 +272,7 @@ pub(super) fn metadata(explicit: Option<&Path>) -> Result<Report, Diagnostic> {
             json!({
                 "manifest": selected.name,
                 "schema_version": qrate.schema_version,
+                "dependencies": qrate.dependencies,
                 "qrate": {
                     "name": qrate.qrate.name,
                     "version": qrate.qrate.version,

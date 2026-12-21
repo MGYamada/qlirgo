@@ -17,6 +17,16 @@ from verify_publication import (
 
 
 class PublicationTests(unittest.TestCase):
+    def test_signer_inventory_matches_the_reviewed_fingerprint(self):
+        from verify_publication import RELEASE_SIGNERS, SIGNER_INVENTORY
+        import base64
+        data = RELEASE_SIGNERS.read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), SIGNER_INVENTORY)
+        fields = data.split()
+        key = base64.b64decode(fields[fields.index(b"ssh-ed25519") + 1], validate=True)
+        fingerprint = base64.b64encode(hashlib.sha256(key).digest()).decode().rstrip("=")
+        self.assertEqual(fingerprint, "TV6bemSJekDGwb/TZfM4uh7ZKWwoqh9x6Pxz+rJAwj0")
+
     def test_only_a_matching_tag_in_verifier_history_is_accepted(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -63,7 +73,11 @@ class PublicationTests(unittest.TestCase):
                 signers = Path(keys) / "allowed"
                 signers.write_text("fixture " + key.with_suffix(".pub").read_text())
                 with patch("verify_publication.RELEASE_SIGNERS", signers):
-                    commit, tagged = tagged_release(root, "0.3.3")
+                    git("replace", first, head)
+                    try:
+                        commit, tagged = tagged_release(root, "0.3.3")
+                    finally:
+                        git("replace", "-d", first)
                     git("update-ref", "refs/tags/v0.3.6", "refs/tags/v0.3.3")
                     with self.assertRaisesRegex(ValueError, "tag name"):
                         verify_signature(root, "0.3.6", first)

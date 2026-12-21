@@ -66,6 +66,18 @@ fn deployment_prepares_only_the_reported_html_bytes() {
         "--output".into(),
         output.as_os_str().to_owned(),
     ];
+    for tree in ["Target/QLIRGO", "target/QLIDOC"] {
+        let directory = root.join(tree);
+        let path = directory.join("pages");
+        let mut nested = deploy.clone();
+        nested[7] = path.clone().into_os_string();
+        for args in [nested.as_slice(), &command_args(&input, &path)] {
+            let refused = run(args);
+            assert_eq!(refused.exit_code, 1);
+            assert_eq!(refused.envelope.diagnostics[0].id, "read_only_artifact");
+            assert!(!directory.exists());
+        }
+    }
     for tree in ["target/qlirgo", "target/qlidoc"] {
         let snapshot = root.join(tree).join("snapshot");
         fs::create_dir_all(&snapshot).unwrap();
