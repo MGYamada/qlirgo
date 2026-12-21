@@ -11,9 +11,122 @@ pub const LEGACY: &str = "Qargo.toml";
 pub const NAMES: [&str; 2] = [CANONICAL, LEGACY];
 pub const MAX_MANIFEST_BYTES: usize = 65_536;
 
+// Adapted from Qleisli src/frontend/project/edition.rs (Apache-2.0).
+// Copyright 2026 Qleisli Project Contributors.
+// Keep the preflight in sync until the pinned frontend exports this check.
+const MAX_MANIFEST_NESTING: usize = 64;
+
+// The TOML parser limits each dotted key and the inline syntax separately.
+// Their combination can still create thousands of implicit tables, including
+// in a partial tree dropped on a parse error. Check the active path first.
+pub(crate) fn excessive_nesting(source: &str) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut containers = Vec::new();
+    let (mut header, mut depth, mut dots) = (0, 0, 0);
+    let mut assignment = false;
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'#' => {
+                while bytes.get(i).is_some_and(|&b| b != b'\n') {
+                    i += 1;
+                }
+                continue;
+            }
+            b'"' | b'\'' => {
+                i = after_quoted(bytes, i);
+                continue;
+            }
+            b'.' => dots += 1,
+            // Each absolute table header replaces the previous prefix.
+            b'[' if !assignment => (),
+            b']' if !assignment => {
+                header = dots + 1;
+                depth = header;
+            }
+            b'=' => {
+                assignment = true;
+                depth += dots;
+                dots = 0;
+            }
+            b'[' | b'{' => {
+                depth += 1;
+                containers.push(depth);
+            }
+            b']' | b'}' | b',' => {
+                if byte != b',' {
+                    containers.pop();
+                }
+                depth = containers.last().copied().unwrap_or(header);
+                dots = 0;
+            }
+            b'\n' if containers.is_empty() => {
+                assignment = false;
+                depth = header;
+                dots = 0;
+            }
+            _ => (),
+        }
+        if depth > MAX_MANIFEST_NESTING {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// Ignore punctuation inside basic and literal strings, including multiline
+// terminators with one or two extra quotes. TOML still decides syntax validity.
+fn after_quoted(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let multiline = bytes[start..].starts_with(&[quote; 3]);
+    let mut i = start + if multiline { 3 } else { 1 };
+    while let Some(&byte) = bytes.get(i) {
+        if byte == b'\\' && quote == b'"' {
+            i += 2;
+        } else if byte == quote {
+            let first = i;
+            while bytes.get(i) == Some(&quote) {
+                i += 1;
+            }
+            if !multiline || i - first >= 3 {
+                break;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
+pub(crate) fn locate(
+    mut diagnostic: Diagnostic,
+    name: &str,
+    source: &str,
+    span: std::ops::Range<usize>,
+) -> Diagnostic {
+    let (line, column) = crate::support::report::coordinates(source, span.start);
+    diagnostic.primary = Some(Box::new(crate::support::report::Location {
+        path: name.into(),
+        start: span.start,
+        end: span.end,
+        line,
+        column,
+    }));
+    diagnostic
+}
+
 pub fn text<'a>(name: &str, bytes: &'a [u8]) -> Result<&'a str, Diagnostic> {
     if bytes.len() <= MAX_MANIFEST_BYTES {
         if let Ok(text) = std::str::from_utf8(bytes) {
+            if let Some(offset) = excessive_nesting(text) {
+                let d = Diagnostic::error(
+                    "invalid_manifest",
+                    "qlirgo",
+                    format!("{name} exceeds the manifest nesting limit of {MAX_MANIFEST_NESTING}."),
+                );
+                return Err(locate(d, name, text, offset..offset + 1));
+            }
             return Ok(text);
         }
     }

@@ -98,6 +98,7 @@ pub(super) fn scaffold(
     }
     let manifest = manifest_bytes(name);
     let tool = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+    let mut loose_source = None;
     let (created, source_count) = match kind {
         Scaffold::New => {
             let parent_path = destination.parent().expect("project path has parent");
@@ -147,7 +148,10 @@ pub(super) fn scaffold(
             let root = existing_root.expect("init captured an existing directory");
             let mut created = Vec::new();
             match initialize(&root, &manifest, &tool, &mut created) {
-                Ok(count) => (created, Some(count)),
+                Ok(count) => {
+                    loose_source = direct_source(&root);
+                    (created, Some(count))
+                }
                 Err(diagnostic) => {
                     if created.is_empty() {
                         return Err(diagnostic);
@@ -168,8 +172,39 @@ pub(super) fn scaffold(
     if let Some(count) = source_count {
         result["source_root"] = json!(ROOTS[0]);
         result["source_count"] = json!(count);
+        if let Some(label) = loose_source {
+            result["unselected_source"] = json!(label);
+        }
     }
     Ok(Report::ok(FORMAT, kind.name(), result))
+}
+
+// Only inspect direct names. Do not open loose files, follow links or guess a root.
+#[cfg(unix)]
+fn direct_source(root: &InputDirectory) -> Option<String> {
+    use rustix::fs::{AtFlags, Dir, FileType, statat};
+    let directory = root.held_file().ok()?;
+    let mut entries = Dir::read_from(&directory).ok()?;
+    let mut first: Option<String> = None;
+    while let Some(entry) = entries.read() {
+        let entry = entry.ok()?;
+        let Ok(name) = entry.file_name().to_str() else {
+            continue;
+        };
+        if Path::new(name).extension().is_some_and(|ext| ext == "qli")
+            && first.as_deref().is_none_or(|old| name < old)
+            && statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)
+        {
+            first = Some(name.to_owned());
+        }
+    }
+    first
+}
+
+#[cfg(not(unix))]
+fn direct_source(_: &InputDirectory) -> Option<String> {
+    None
 }
 
 fn ensure_no_manifest(root: &InputDirectory) -> Result<(), Diagnostic> {

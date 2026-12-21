@@ -269,7 +269,7 @@ pub(super) fn execute(
         let changed = previous.as_deref() != Some(bytes.as_slice());
         if let QrateOperation::Lock { update } = operation {
             if changed && previous.is_some() && !update {
-                return Err(lock::drift(previous.as_deref(), &bytes));
+                return Err(lock::drift(&graph, previous.as_deref(), &bytes));
             }
             if changed {
                 lock::install(&graph, previous.as_deref(), &bytes, confirm)?;
@@ -281,7 +281,7 @@ pub(super) fn execute(
             return Ok(Report::ok(FORMAT, command, result));
         }
         if changed {
-            return Err(lock::drift(previous.as_deref(), &bytes));
+            return Err(lock::drift(&graph, previous.as_deref(), &bytes));
         }
     }
     let report = qrate_graph::check_graph(&request, checker.as_ref().map(|c| c.path.as_path()));

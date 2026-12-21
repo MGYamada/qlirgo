@@ -896,3 +896,24 @@ fn human_diff_keeps_source_tabs_but_escapes_path_tabs_and_bidi() {
         assert!(json["result"]["diff"].as_str().unwrap().contains(file));
     }
 }
+
+#[test]
+fn init_reports_loose_sources_without_moving_them() {
+    let home = tempfile::tempdir().unwrap();
+    let main = home.path().join("main.qli");
+    fs::write(&main, "unfinished").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(home.path())
+        .args(["init", "--name=legacy"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("main.qli") && text.contains("move") && text.contains("src/"),
+        "{text}"
+    );
+    assert!(!text.contains("Set [source].root"));
+    assert_eq!(fs::read_to_string(main).unwrap(), "unfinished");
+    assert!(!home.path().join("src/main.qli").exists());
+}

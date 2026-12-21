@@ -488,3 +488,138 @@ fn qlilint_rust_and_language_sources_belong_to_the_qrate_identity_and_snapshot()
         files["src/smoke.qli"]
     );
 }
+
+#[test]
+fn manifest_errors_and_suggestions_have_readable_locations_and_lines() {
+    let root = qrate();
+    let path = root.path().join("Qlirgo.toml");
+    let human = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(root.path())
+            .arg("metadata")
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    fs::write(&path, "# 測試\r\nbad = ]\n").unwrap();
+    let text = human();
+    assert!(
+        text.starts_with("Qlirgo.toml:2:7: error[invalid_manifest]"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1);
+    let report = json(&qlirgo(&[
+        "metadata",
+        "--manifest-path",
+        path.to_str().unwrap(),
+    ]));
+    let d = &report["diagnostics"][0];
+    assert_eq!(d["primary"]["path"], "Qlirgo.toml");
+    assert_eq!(d["primary"]["line"], 2);
+    assert_eq!(d["primary"]["column"], 7);
+    assert!(!d["message"].as_str().unwrap().contains('\n'));
+    fs::write(&path, "schema-version=2\n").unwrap();
+    let text = human();
+    assert!(
+        text.contains("\n    [source]\n    root = \"src\""),
+        "{text}"
+    );
+    assert!(!text.contains("\\n"));
+}
+
+#[test]
+fn dependencies_diagnose_the_failed_rule() {
+    let root = qrate();
+    let path = root.path().join("Qlirgo.toml");
+    for (entry, hint) in [
+        ("gates = {path='../gates/'}", "trailing"),
+        ("gates = {path='../a//b'}", "empty component"),
+        ("gates = {path=''}", "empty path"),
+        ("gates = {path='/gates'}", "absolute"),
+        ("gates = {path='C:\u{5c}gates'}", "absolute"),
+        ("gates = {path='../gates',version='^0.1'}", "exact version"),
+        ("gates = {path='../gates',package='!'}", "package"),
+        (
+            "my-gates = {path='../my-gates'}",
+            "my_gates = { package = \"my-gates\"",
+        ),
+        ("std = {path='../gates'}", "reserved"),
+        ("gates = {path='../gates',package='std'}", "reserved"),
+        ("fn = {path='../gates'}", "identifier"),
+    ] {
+        fs::write(&path, format!("{MANIFEST}[dependencies]\n{entry}\n")).unwrap();
+        let r = json(&qlirgo(&[
+            "metadata",
+            "--manifest-path",
+            path.to_str().unwrap(),
+        ]));
+        let d = &r["diagnostics"][0];
+        assert_eq!(d["id"], "invalid_manifest", "{entry} {r}");
+        assert!(d["message"].as_str().unwrap().contains(hint), "{entry} {d}");
+    }
+}
+
+#[test]
+fn deeply_nested_manifests_are_refused_before_deserialization() {
+    let root = qrate();
+    let key = vec!["a"; 79].join(".");
+    let value = (0..79).fold("1".to_owned(), |value, _| format!("{{{key}={value}}}"));
+    let source = format!("schema-version=2\nx={value}\n[qrate]\nedition='2026'\n");
+    assert!(source.len() < 65_536);
+    let path = root.path().join("Qlirgo.toml");
+    for (label, command) in [
+        ("src/Qlirgo.toml", "lock"),
+        ("docs/Qargo.toml", "lock"),
+        ("Qlirgo.toml", "metadata"),
+    ] {
+        let file = root.path().join(label);
+        fs::write(&file, &source).unwrap();
+        let output = qlirgo(&[command, "--manifest-path", path.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let report = json(&output);
+        let d = &report["diagnostics"][0];
+        assert!(
+            d["message"]
+                .as_str()
+                .unwrap()
+                .contains("manifest nesting limit of 64"),
+            "{d}"
+        );
+        assert_eq!(d["primary"]["line"], 2);
+        assert!(d["primary"]["column"].as_u64().unwrap() > 1);
+        assert_eq!(d["primary"]["path"], label);
+        fs::remove_file(file).unwrap();
+    }
+}
+
+#[test]
+fn command_suggestions_identify_the_supported_workflow() {
+    for (args, hint) in [
+        (&["add"][..], "[dependencies]"),
+        (&["remove"], "[dependencies]"),
+        (&["update"], "qlirgo lock --update"),
+        (&["clippy"], "qlirgo lint"),
+        (&["clean"], "target/qlirgo"),
+        (&["help", "check"], "qlirgo --help"),
+        (&["check", "--help"], "qlirgo --help"),
+        (&["-V"], "qlirgo --version"),
+        (&["publish"], "lock"),
+    ] {
+        let r = json(&qlirgo(args));
+        let d = &r["diagnostics"][0];
+        assert!(d["suggestion"].as_str().unwrap().contains(hint), "{d}");
+    }
+    let root = qrate();
+    let file = root.path().join("Qlirgo.toml");
+    let r = json(&qlirgo(&[
+        "test",
+        "--manifest-path",
+        file.to_str().unwrap(),
+    ]));
+    let suggestion = r["diagnostics"][0]["suggestion"].as_str().unwrap();
+    assert!(
+        suggestion.contains("qleisli test <root> --qrate")
+            && suggestion.contains("qlirgo doc --test")
+    );
+}
