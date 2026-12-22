@@ -56,8 +56,11 @@ arguments
 
 Help/version stop before input capture. QLT stops with its explicit unavailable
 result after qrate validation. Check/build use ordinary linked checking; lint
-validates the linked checker result returned by qlilint. Formatting/documentation
-use syntax only. Empty inputs retain their explicit skipped-check status.
+validates the linked checker result returned by qlilint for single qrates.
+When the root declares dependencies, lint selects syntax-only analysis
+before launching the child. It accepts only the matching skipped-check
+status. Formatting and documentation always use syntax only. Empty inputs
+retain their explicit skipped-check status.
 
 For [local graphs](qrate-graph-contract.md), qlirgo resolves local paths
 and freezes inputs. Qlirgo calls the graph module in its linked

@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use crate::support::syntax::{lex, parse_documented_module};
 use qleisli::frontend::ast::{BasisExprKind, ExprKind, FnBody, Span};
 use qleisli::frontend::documentation::DocumentedModule;
-use qleisli::frontend::lexer::{TokenKind, lex};
-use qleisli::frontend::parser::parse_documented_module;
+use qleisli::frontend::lexer::TokenKind;
 use qleisli::frontend::project::bundled_std;
 
 use crate::support::report::Diagnostic;

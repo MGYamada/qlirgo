@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Format, lint and document a local graph's root without resolving dependencies
+  (#311). Preserve external paths in formatting and public reexports. Graph
+  lint reports syntax-only analysis. Use `check` to verify the graph.
+
 - Render equations in HTML API comments and guides with local KaTeX,
   MathML and embedded fonts. Keep written TeX in Markdown and as a
   fallback when browser rendering is unavailable.

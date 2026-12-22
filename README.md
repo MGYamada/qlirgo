@@ -99,10 +99,16 @@ all bodies. Edits confined to the application's sources keep its lock valid.
 The [local graph contract](docs/qrate-graph-contract.md) covers direct
 edges, public re-exports, lock drift, diagnostic locations and tool identity.
 
-With dependencies, use `metadata`, `lock` and `check`. In 0.3.4 the managed
-`fmt`, `lint`, `doc`, `doc --test` and `build` commands require a single
-qrate. `test` has no QLT backend. Standalone tools also lack the graph
-parser for `@alias` paths. See [#311](https://github.com/MGYamada/qlirgo/issues/311).
+In development builds after 0.3.4, run `qlirgo fmt --check`, `qlirgo lint`
+and `qlirgo doc` in the application even before creating a lock. They process
+only the root qrate. The standalone tools also understand `@gates::api::run`.
+Lint reports `not_run/syntax_only` for the Qleisli check on a graph root.
+Use `qlirgo check --trial` for name resolution, types, ownership and contracts.
+
+Published 0.3.4 supports `metadata`, `lock` and `check` on graphs but lacks
+these root tools. Graph builds, tests, executable documentation examples,
+`run` and `sample` remain unavailable. Follow
+[#347](https://github.com/MGYamada/qlirgo/issues/347) for the v0.4.4 plan.
 
 ## Format Qleisli sources
 

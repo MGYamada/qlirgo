@@ -69,8 +69,15 @@ reserved output `Qlirgo.lock` cannot act as a graph manifest.
 | `qlirgo lock --update` | Resolve and record the selected local graph, including changes. Run a separate check to verify bodies. |
 
 A single qrate with no dependencies and no lock uses the existing
-single-project check. Managed builds and tool commands requiring a
-single qrate refuse graphs. They cannot silently certify only the root.
+single-project check. In development builds after 0.3.4, `fmt`, `lint` and
+`doc` accept a root with dependencies. They capture the declared root
+inputs without following edges or consulting a lock. Their source and
+input identities cover the same local inputs as for a single qrate.
+[Root linting](specification.md#local-dependency-graphs) reports the skipped
+check explicitly. Managed `build`, `test` and `doc --test` refuse graphs.
+[Issue #347](https://github.com/MGYamada/qlirgo/issues/347) tracks the
+v0.4.4 workspace operations, including `run` and `sample`.
+
 A graph with no source modules requires no native decisions. A root
 with no source modules still checks all reachable modules.
 

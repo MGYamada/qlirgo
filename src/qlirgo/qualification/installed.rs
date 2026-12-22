@@ -319,9 +319,12 @@ pub(in crate::qlirgo) fn execute(
         return operations::execute(request);
     };
     if !supported {
-        return Err(failure(
-            "this installed pair supports native verification only for doctor and check",
-        ));
+        let unsupported =
+            failure("this installed pair supports native verification only for doctor and check");
+        if matches!(request, Request::Lint { .. }) {
+            return operations::execute_with_lint_guard(request, || Err(unsupported));
+        }
+        return Err(unsupported);
     }
     run(request, route, &directory, bin.as_deref()).map_err(|error| repair(route, error))
 }

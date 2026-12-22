@@ -23,7 +23,7 @@ takes precedence. These routes run `doctor` and `check` without manual checker
 selection. Success adds
 `result.qualification` to schema 2. Invalid acquisition state exits 1 with
 `pair_qualification`, without developer fallback. On those routes, other native
-operations (`build`, `lint`, `doc --test`) fail until qualified. The ordinary
+operations (`build`, checked `lint`, `doc --test`) fail until qualified. The ordinary
 source and published 0.3.1 contracts remain unchanged.
 
 The Unix [`qualification-trial` command](qualification-trial-command.md)
@@ -110,7 +110,7 @@ A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, 
 
 The semantic subject of a qrate is its local Qleisli modules, public declarations, and contracts checked by the selected Qleisli implementation. Its raw input identity is a provenance envelope and can also contain host-language sources, tests, and documentation. Including Rust in that envelope does not extend Qleisli checking to Rust or make the host engine part of a proved Qleisli interface. The standard tool qrates are management examples whose smoke interfaces do not describe or certify their Rust engines. Schema 2 provides local source management, an explicit language edition, and provenance; it does not promise registry identity, dependency compatibility, or a complete semantic package contract.
 
-Qlirgo 0.3.4 links the Qleisli `=0.3.4` acceptance frontend. Nonempty qlirgo check/build and qlilint use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
+Qlirgo 0.3.4 links the Qleisli `=0.3.4` acceptance frontend. For nonempty inputs, check, build and checker-backed lint use its ordinary project report API with one explicitly selected native kernel; missing/incompatible/failing native checking fails without fallback. Qlirgo captures actual std metadata from `bundled_std()`, not a second registry or user selector. `finite-v0` remains the source adapter compatibility label, not native identity or proof. PATH `qleisli` and manager state do not replace this linked frontend. See [source configuration and report fields](linked-qleisli-030.md).
 
 qleisliup may launch a complete qlirgo bundle through its offline proxies. Its repository declaration and selection environment choose the executable bundle before qlirgo starts; qlirgo does not interpret `qleisli-toolchain.toml`, `QLEISLIUP_TOOLCHAIN`, `QLEISLIUP_HOME`, or manager state. Proxy selection does not change the linked checker or parser. Manager declarations outside the declared qrate inputs are not included in the current input identity or build snapshot. The [qleisliup compatibility plan](toolchains.md#qleisliup-compatibility-plan) specifies future development checks and protocol prerequisites without adding a current command, manifest field, or result field.
 
@@ -168,9 +168,34 @@ type checking. `qlirgo check` and `qlirgo check --locked` compare the
 root lock before checking a dependency graph. `qlirgo check --trial`
 uses the captured local edits without changing the lock. These commands
 accept `--manifest-path` and `--format=json`. A single qrate without
-dependencies or a lock retains the original checking path. Other managed
-operations that require source judgments do not accept a partial graph.
+dependencies or a lock retains the original checking path.
 The linked toolchain continues to select the canonical std.
+
+Development builds after 0.3.4 support `fmt`, `lint` and `doc` on the
+selected root alone. They validate and capture its normal declared inputs,
+preserve the existing local identities and neither resolve dependencies
+nor consult or update a lock. Syntax tools accept `@alias::module::item`
+in imports, grouped imports, public reexports, calls and type references.
+Formatting keeps the written marker and comments. Documentation retains
+external names without resolving them against local declarations.
+
+For lint, a nonempty `[dependencies]` table in the owning manifest or
+effective source-root configuration selects syntax-only analysis. Standalone
+`qlilint` uses the effective root configuration, including inherited bytes,
+or an explicit `--syntax-only`. Qlirgo sends that flag on syntax-only
+requests, including when a source-root edition manifest shadows the owner.
+The linked loader still validates the captured edition configuration.
+The linter parses only local modules. It runs lexical and structural rules
+without resolved imports, primitive bindings or checked standard-library
+identities. Lint policies, scope reporting and denial still apply. A parse
+error discards all findings. Selection precedes analysis and an ordinary
+checker failure never triggers syntax-only analysis.
+
+Run `qlirgo check` or `qlirgo check --trial` to check the graph. Managed
+`build`, `test` and `doc --test` reject local dependencies with
+`graph_operation`. [Issue #347](https://github.com/MGYamada/qlirgo/issues/347)
+tracks these operations, graph-wide checked linting and the future
+`run` and `sample` commands for v0.4.4.
 
 ## External qrate version identity
 
@@ -231,7 +256,7 @@ accept a successfully verified signature.
 - qlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=legacy|standard] [--config=PATH] [--config-option=KEY=VALUE] [--check|--backup]: format a standalone source root when explicitly provided; otherwise format the qrate source root. A source-root and --manifest-path are mutually exclusive and their combination is a usage error. Invoke qlifmt on a frozen copy, validate the candidates, and apply them to the original sources only after confirming that captured source contents are unchanged. --check reports differences without updating the originals.
 - `qlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--include-proofs]` generates qrate documentation through qlidoc from frozen inputs. It validates the child response and every generated file before publishing under `target/qlidoc/<input-id>/<tool-id>/<output-leaf>/`. The identity components use SHA-256 hex without the `sha256:` prefix.
 - qlirgo test [--manifest-path=PATH]: validate the qrate, then fail explicitly with backend_unavailable because QLT execution is not implemented, including empty packages. The diagnostic points to `qlirgo doc --test` for runnable Markdown examples and `qleisli test <root> --qrate` for a single dependency-free qrate. Do not substitute a host-language test runner.
-- qlilint <source-root> [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]: freeze .qli sources, check their actual source/IR through the linked Qleisli ordinary check API and selected native kernel, then lint local ASTs. Compiler failures prevent lint evaluation.
+- `qlilint <source-root> [--syntax-only] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]` freezes .qli sources and lints local ASTs. Outside [syntax-only mode](#local-dependency-graphs), the linked Qleisli ordinary check API and selected native kernel must first accept nonempty input. Compiler failures prevent lint evaluation.
 - qlilint --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlilint --explain ID (also --explain=ID): explain an exact, case-sensitive qlilint rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
 - qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
@@ -412,7 +437,14 @@ with status 1. An invocation with no runnable examples succeeds and reports
 
 Each envelope has exactly format, version, command, outcome, diagnostics and result. `qlirgo.result` uses version 2 for all commands, early errors, usage and version responses. `qlilint.result`, `qlifmt.result` and `qlidoc.result` retain version 1. Diagnostic and ToolIdentity shapes remain closed and unchanged. Diagnostics retain id/category/severity/primary/message/suggestion; locations retain path/start/end/line/column with original half-open UTF-8 spans and one-based Unicode scalar coordinates (CRLF counts once). Local paths remain relative and bundled source locations use `std://`. No lossy encoding or private stage path is permitted.
 
-Success has no error diagnostics. Failure has at least one error diagnostic except denied-warning failure, which retains the warning diagnostics. Formatting differences in --check mode produce formatting_required with severity error. Explanatory message and suggestion text are not stable identifiers. Lint results include source_count, source_id, a qleisli_check step, and tool information (engine/version, linked Qleisli version, profile). Compiler rejection retains that input/tool binding with qleisli_check.status=failed; input capture or usage failure may have a null result. Steps have status passed/not_run/unavailable/failed and a reason. For qlilint's `qleisli_check`, nonempty inputs allow exactly `passed` with `reason=null` or `failed` with `reason="compiler_error"`; empty inputs allow exactly `not_run` with `reason="no_sources"`. Other failure reasons, including null, are rejected by qlirgo transport validation. A denied-warning result still includes the actual analysis result. Qlirgo lint also records its orchestrator identity and execution steps, and includes input_id when a qrate was captured. Build-output failures retain the captured input and source-check outcome.
+Success has no error diagnostics. Failure has at least one error diagnostic except denied-warning failure, which retains the warning diagnostics. Formatting differences in --check mode produce formatting_required with severity error. Explanatory message and suggestion text are not stable identifiers. Lint results include source_count, source_id, a qleisli_check step, and tool information (engine/version, linked Qleisli version, profile). Compiler rejection retains that input/tool binding with qleisli_check.status=failed; input capture or usage failure may have a null result. Steps have status passed/not_run/unavailable/failed and a reason. For qlilint's ordinary `qleisli_check`, nonempty inputs allow exactly `passed` with `reason=null` or `failed` with `reason="compiler_error"`; empty inputs allow exactly `not_run` with `reason="no_sources"`. Other failure reasons, including null, are rejected by qlirgo transport validation. A denied-warning result still includes the actual analysis result. Qlirgo lint also records its orchestrator identity and execution steps, and includes input_id when a qrate was captured. Build-output failures retain the captured input and source-check outcome.
+
+For a nonempty [syntax-only lint request](#local-dependency-graphs),
+`qleisli_check` must be `not_run` with reason `syntax_only`, even for parse
+or edition errors. The parent validates the mode against its captured request.
+Compiler diagnostics in this mode are limited to `parse`, `project` and
+`limit`. They fail the command and leave the parent lint step
+`not_run/compiler_error`. Empty sources retain `not_run/no_sources`.
 
 After successful input/environment capture, check/build results retain
 `effective_std` and `source_configuration_id` even when checking fails or the
@@ -542,8 +574,8 @@ allowance in that module looks like this.
 
 Run `qlirgo lint --lint-config lint.json --report-unmatched-scopes`, or pass
 the same options to `qlilint <source-root>`. The option requires an explicit
-policy. After successful checking, or a skipped check for an empty source
-set, the result includes `unmatched_scopes`. Each entry has `module` (the
+policy. After successful checking, successful syntax-only analysis or a
+skipped check for an empty source set, the result includes `unmatched_scopes`. Each entry has `module` (the
 source-relative selector), `function` (a name or null), and `reason`
 (`missing_module` or `missing_function`). Entries are sorted by module
 and then function, with module-only scopes first. An empty list means every
@@ -652,7 +684,7 @@ reported calls. Their configured levels still apply independently.
 When removing a leaf from a grouped import, remove any enclosing groups
 left empty and the separating comma if present.
 
-Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Syntax and all normal compiler checks apply before these advisory rules.
+Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Ordinary lint requires compiler acceptance. Syntax-only lint omits rules that require checked identities.
 
 The ownership-boundary lints use the captured module's declarations and resolved imports together with the lexical binding scope. A candidate bare primitive spelling must be unbound by both local and module names. Unsupported expression forms remain outside these rules. An attempt to ignore a live quantum owner, including `Q<Unit>`, is handled by ordinary compiler checking before any lint runs.
 

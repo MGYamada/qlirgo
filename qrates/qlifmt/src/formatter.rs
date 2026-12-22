@@ -8,10 +8,10 @@ use std::path::Path;
 use crate::support::report::Diagnostic;
 use crate::support::snapshot::{FILE_BYTES, Files, TOTAL_BYTES, portable_relative};
 use crate::support::source::parse_diagnostic;
+use crate::support::syntax::{lex, parse_documented_module};
 use qleisli::frontend::ast::{FnBody, Module, Span};
 use qleisli::frontend::documentation::{DocComment, DocumentedModule};
-use qleisli::frontend::lexer::{TokenKind, lex};
-use qleisli::frontend::parser::parse_documented_module;
+use qleisli::frontend::lexer::TokenKind;
 
 use super::editor::{LineRange, SourceLines};
 use super::settings::Settings;

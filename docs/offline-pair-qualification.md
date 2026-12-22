@@ -281,9 +281,10 @@ All installed modes support native decisions for `doctor` and `check`,
 including graph trials. The [local lock operation](qrate-graph-contract.md)
 also verifies the pair and records the selected image and route. It
 performs no body check and records no native decision.
-They reject `build`, `lint` and `doc --test` until those operations can use
-the same verified pair. Scaffolding and syntax-only operations retain their
-existing behavior. The standalone tools have separate command interfaces.
+They reject `build`, native `lint` and `doc --test` until those operations
+can use the same verified pair. Scaffolding and syntax-only operations,
+including [root linting on graphs](specification.md#local-dependency-graphs),
+require no native decisions. The standalone tools have separate command interfaces.
 
 Run `cargo test --frozen --lib cargo_install_uses_registry_records_without_a_build_binding -- --ignored`
 to test a Cargo installation from the checkout, including provisioning,

@@ -83,11 +83,15 @@ impl CapturedQrate {
 
     pub(super) fn single(self) -> Result<Self, Diagnostic> {
         if !self.manifest.dependencies.is_empty() {
-            return Err(Diagnostic::error(
+            let mut diagnostic = Diagnostic::error(
                 "graph_operation",
                 "qlirgo",
-                "This command supports single qrates only. Use qlirgo check --trial for local dependencies. Graph-aware companion tools are tracked in qlirgo #311 and Qleisli #1369.",
-            ));
+                "Local dependency graphs do not support build, test, doc --test, run or sample yet. Track these commands in qlirgo #347 (v0.4.4).",
+            );
+            diagnostic.suggestion = Some(
+                "Use qlirgo check --trial to check the graph. Use fmt, lint or doc for syntax only on the root qrate.".into(),
+            );
+            return Err(diagnostic);
         }
         Ok(self)
     }
@@ -495,7 +499,7 @@ pub(super) fn capture_document(
     explicit: Option<&Path>,
     include_proofs: bool,
 ) -> Result<CapturedQrate, Diagnostic> {
-    capture_inputs(explicit, include_proofs, |_| {})?.single()
+    capture_inputs(explicit, include_proofs, |_| {})
 }
 
 #[cfg(test)]

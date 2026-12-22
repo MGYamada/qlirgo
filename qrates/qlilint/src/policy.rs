@@ -5,8 +5,8 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::path::Path;
 
+use crate::support::syntax::parse_module;
 use qleisli::frontend::ast::{Module, Span};
-use qleisli::frontend::parser::parse_module;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -316,7 +316,7 @@ impl Policy {
                         "snapshot_mismatch",
                         "tool",
                         format!(
-                            "Cannot inspect lint scope declarations in checked source {module:?}."
+                            "Cannot inspect lint scope declarations in captured source {module:?}."
                         ),
                     )
                 })?;
