@@ -673,7 +673,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 81
+The human rule catalog shows each rule's default level. Catalog 12 has 103
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -894,6 +894,30 @@ inner finding. A stricter inner rule still reports its own finding.
 Readout and discard observations apply only at the specified consuming call.
 A basis change or a user-defined operation in between falls outside the rule.
 For example, `measure_z(h(x(q)))` does not trigger `x_before_z_measurement`.
+
+#### X-basis readout, fresh one and Bit masks
+
+The [readout and masks policy](qlilint-readout-and-masks.json) enables
+six opt-in advisories. All six default to `allow`, honor group and scope
+settings and highlight the complete expression. The three gate rules
+require checked standard names and unshadowed primitives, including the
+Hadamard and measurement. Only directly nested calls qualify.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `x_before_x_measurement` | resource | In `measure_z(h(x(q)))`, X preserves the X readout and the conditional state on retained wires. |
+| `z_before_x_measurement` | resource | In `measure_z(h(z(q)))`, Z exchanges the X readout labels. Keep one measurement of the input and complement its classical result. |
+| `phase_on_fresh_one` | resource | In `D(x(init0()))`, D is Z, S, Sdg, T or Tdg. Report its exact scalar on the one component. Preserve the scalar under coherent control. |
+| `bit_conflicting_products` | complexity | In `(a and b) and (not a and c)`, the masks require opposite values of a. Each product uses two distinct local names, each optionally negated once. |
+| `bit_repeated_pair` | complexity | Both operands of `and` compute the same conjunction or the same xor of two distinct bare local names, in either order. |
+| `bit_xor_nested_complement` | complexity | An xor of a local Bit with a nested xor containing its complement and a different bare Bit equals the negation of that other Bit. The negation may instead occur on the outer Bit. |
+
+The Bit rules accept either operand order at each binary node in runtime
+and basis expressions. Calls, literals and computed leaves are excluded.
+Syntax-only lint can report these structural patterns. It skips the three
+gate rules because they require checked identities. A readout observation
+applies to that measurement only. Rewriting a coherent gate sequence
+requires preserving its full action, including phase.
 
 ## Formatting and documentation
 

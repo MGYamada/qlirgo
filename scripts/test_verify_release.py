@@ -19,7 +19,7 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_example_policies_cover_distinct_sets_of_added_rules(self):
         root = Path(__file__).resolve().parents[1]
         names = set()
-        for policy, expected in (("phase-and-bit", 10), ("gate-context", 6)):
+        for policy, expected in (("phase-and-bit", 10), ("gate-context", 6), ("readout-and-masks", 6)):
             sample = json.loads((root / f"docs/qlilint-{policy}.json").read_text())
             ids = sorted({entry["id"] for entry in sample["settings"]})
             self.assertEqual(len(ids), expected)
@@ -35,18 +35,20 @@ class ReleaseMetadataTests(unittest.TestCase):
         rules = self.root / "qrates/qlilint/src/rules.rs"
         rules.parent.mkdir(parents=True)
         rules.write_bytes(b"development")
-        expanded = verifier.additional_lint_rules(self.root, "0.3.3")
-        self.assertEqual(len(expanded), 16)
+        expanded = verifier.additional_lint_rules(self.root, "0.3.4")
+        self.assertEqual(len(expanded), 22)
         self.assertEqual(set(expanded.values()), {"allow"})
         for version, constant, size in [("0.3.2", "PUBLISHED_032_RULES_SHA256", 0),
-                                        ("0.3.3", "PUBLISHED_033_RULES_SHA256", 10)]:
+                                        ("0.3.3", "PUBLISHED_033_RULES_SHA256", 10),
+                                        ("0.3.4", "PUBLISHED_034_RULES_SHA256", 16)]:
             rules.write_bytes(b"frozen")
             digest = hashlib.sha256(rules.read_bytes()).hexdigest()
             with patch.object(verifier, constant, digest):
                 frozen = verifier.additional_lint_rules(self.root, version)
                 self.assertEqual(len(frozen), size)
-                self.assertNotIn("x_before_z_measurement", frozen)
-                self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.4"), expanded)
+                self.assertEqual("x_before_z_measurement" in frozen, version == "0.3.4")
+                self.assertNotIn("x_before_x_measurement", frozen)
+                self.assertEqual(verifier.additional_lint_rules(self.root, "0.3.5"), expanded)
                 rules.write_bytes(b"development")
                 self.assertEqual(verifier.additional_lint_rules(self.root, version), expanded)
 

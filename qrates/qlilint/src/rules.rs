@@ -1250,8 +1250,80 @@ pub const X_ON_FRESH_PLUS: Rule = Rule {
     suggestion: "Keep the preparation and consider omitting X. Check whether a different basis or sign was intended.",
 };
 
+pub const BIT_CONFLICTING_PRODUCTS: Rule = Rule {
+    id: "bit_conflicting_products",
+    example: "fn sample(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) and (not a and c) }",
+    corrected_example: Some("fn sample(_a: Bit, _b: Bit, _c: Bit) -> Bit { 0 }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two conjunctions joined by and require opposite values of the same local Bit.",
+    rationale: "The two masks cannot both be set. Their conjunction always returns zero.",
+    suggestion: "Check the polarity of the shared Bit and whether the masks should be combined with xor. Use zero if the constant result is intentional.",
+};
+
+pub const BIT_REPEATED_PAIR: Rule = Rule {
+    id: "bit_repeated_pair",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a xor b) and (b xor a) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { a xor b }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Both sides of and compute the same two-Bit expression.",
+    rationale: "Swapping the operands of and or xor preserves the result. Testing that result twice adds no constraint.",
+    suggestion: "Check whether the second pair should use different inputs. Otherwise keep one copy of the expression.",
+};
+
+pub const BIT_XOR_NESTED_COMPLEMENT: Rule = Rule {
+    id: "bit_xor_nested_complement",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { a xor (b xor not a) }",
+    corrected_example: Some("fn sample(_a: Bit, b: Bit) -> Bit { not b }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A three-term xor includes a local Bit and its complement.",
+    rationale: "A Bit and its complement contribute one to the parity, which flips the remaining Bit.",
+    suggestion: "Check the repeated input. Use the negation of the remaining Bit if the flip is intentional.",
+};
+
+pub const PHASE_ON_FRESH_ONE: Rule = Rule {
+    id: "phase_on_fresh_one",
+    example: "isometry fn sample() -> Q<Bit> { t(x(init0())) }",
+    corrected_example: Some("isometry fn sample() -> Q<Bit> { global_phase_eighth(x(init0())) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled phase gate acts on a freshly prepared one.",
+    rationale: "The input has only a one component. The gate multiplies the whole state by a known scalar, which can affect coherent interference.",
+    suggestion: "Check whether a superposition was intended. Preserve the reported scalar and the preparation when simplifying.",
+};
+
+pub const X_BEFORE_X_MEASUREMENT: Rule = Rule {
+    id: "x_before_x_measurement",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(h(x(q))) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { measure_z(h(q)) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled X immediately precedes an X-basis measurement.",
+    rationale: "Hadamard moves X to a diagonal Z before readout. The outcome probabilities and conditional states of retained wires are unchanged.",
+    suggestion: "Check the intended basis. Consider omitting X while keeping the Hadamard and measuring the original input once.",
+};
+
+pub const Z_BEFORE_X_MEASUREMENT: Rule = Rule {
+    id: "z_before_x_measurement",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(h(z(q))) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { not measure_z(h(q)) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled Z immediately precedes an X-basis measurement.",
+    rationale: "Hadamard moves Z to an X before readout. This exchanges the outcome labels, including their correlations with retained wires.",
+    suggestion: "If the label swap is intentional, consider negating the measured Bit. Keep the Hadamard and measure the original input once.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 100] = [
+pub const RULES: [Rule; 106] = [
     ABSOLUTE_PATHS,
     ADJOINT_OF_STANDARD_INVOLUTION,
     ADJOINT_OF_STANDARD_PHASE,
@@ -1259,6 +1331,7 @@ pub const RULES: [Rule; 100] = [
     BIT_COMPLEMENT,
     BIT_COMPLEMENTED_CONJUNCTIONS,
     BIT_CONDITIONAL_SELECT,
+    BIT_CONFLICTING_PRODUCTS,
     BIT_DUPLICATE_CONJUNCTION,
     BIT_EQUALITY_PRODUCTS,
     BIT_FACTOR_COMMON_OPERAND,
@@ -1266,7 +1339,9 @@ pub const RULES: [Rule; 100] = [
     BIT_INEQUALITY_PRODUCTS,
     BIT_MIXED_ABSORPTION,
     BIT_NESTED_COMPLEMENT,
+    BIT_REPEATED_PAIR,
     BIT_XOR_NEGATED_OPERANDS,
+    BIT_XOR_NESTED_COMPLEMENT,
     BIT_XOR_ONE,
     BIT_XOR_SHARED_OPERAND,
     COHERENT_SAME_ARMS,
@@ -1306,6 +1381,7 @@ pub const RULES: [Rule; 100] = [
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
     PHASE_BEFORE_Z_MEASUREMENT,
+    PHASE_ON_FRESH_ONE,
     PHASE_ON_FRESH_ZERO,
     PHASE_SANDWICH,
     POWER_OF_STANDARD_INVOLUTION,
@@ -1349,9 +1425,11 @@ pub const RULES: [Rule; 100] = [
     UNUSED_STATIC_FOLD_INDEX,
     UNUSED_STATIC_LOCAL,
     UNUSED_STATIC_PARAMETER,
+    X_BEFORE_X_MEASUREMENT,
     X_BEFORE_Z_MEASUREMENT,
     X_CONJUGATED_PHASE,
     X_ON_FRESH_PLUS,
+    Z_BEFORE_X_MEASUREMENT,
 ];
 
 pub fn find(id: &str) -> Option<&'static Rule> {

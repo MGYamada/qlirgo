@@ -71,6 +71,16 @@ fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
             "fn compare(a: Bit, b: Bit) -> Bit",
             "(a and not b) xor (not a and b)",
         ),
+        (
+            "bit_conflicting_products",
+            "fn masks(a: Bit, b: Bit, c: Bit) -> Bit",
+            "(a and b) and (not a and c)",
+        ),
+        (
+            "z_before_x_measurement",
+            "observe fn read(q: Q<Bit>) -> Bit",
+            "measure_z(h(z(q)))",
+        ),
     ] {
         let source = format!("{signature} {{ {expression} }}");
         fs::write(qrate.path().join("src/example.qli"), &source).unwrap();
