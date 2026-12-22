@@ -169,6 +169,14 @@ fn reject_tampering_changed_inputs_and_stale_policy_before_writing() {
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
     }
+    // A valid outer digest does not grant authority to choose new bytes.
+    let mut edited = plan.clone();
+    edited["result"]["review"]["repair_plan"]["proposals"][1]["edit"]["replacement"] = json!("0");
+    let mut envelope = serde_json::from_value(edited).unwrap();
+    qlirgo_tools::qlilint::review::baseline::Baseline::bind_report(&mut envelope).unwrap();
+    let forged = apply(path, &serde_json::to_value(envelope).unwrap(), &ids, 1);
+    assert_eq!(forged["diagnostics"][0]["id"], "stale_lint_repair");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let later = format!("// inserted\n{original}");
     fs::write(&file, &later).unwrap();
     let stale = apply(path, &plan, &ids, 1);
@@ -398,6 +406,13 @@ fn a_selected_import_can_share_a_line_with_an_unselected_warning() {
     let after = apply(path, &plan, &[id], 0);
     assert_eq!(after["result"]["repair"]["remaining_findings"], 1);
     assert_eq!(after["diagnostics"][0]["primary"]["start"], 1);
+    fs::write(path.join("app/after.json"), after.to_string()).unwrap();
+    let compared = review(
+        path,
+        &[CONFIG, "--baseline=after.json", "--deny-new-warnings"],
+        0,
+    );
+    assert_eq!(compared["result"]["review"]["comparison"]["existing"], 1);
     assert_eq!(
         fs::read_to_string(path.join("app/src/lib.qli")).unwrap(),
         &source[17..]

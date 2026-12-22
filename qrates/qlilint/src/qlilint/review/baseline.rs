@@ -417,8 +417,8 @@ pub(super) struct Comparison {
 }
 
 impl Baseline {
-    pub(super) fn anchor(&self, index: usize) -> &str {
-        &self.entries[index].0.anchor
+    pub(super) fn anchor(&self, index: usize) -> Option<&str> {
+        Some(&self.entries.get(index)?.0.anchor)
     }
 
     pub(super) fn compatibility(&self, previous: &Self) -> &'static str {

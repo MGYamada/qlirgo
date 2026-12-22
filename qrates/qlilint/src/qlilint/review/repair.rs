@@ -60,29 +60,33 @@ fn canonical(path: &str) -> bool {
         && portable_relative(Path::new(path)).as_deref().ok() == Some(path)
 }
 
+impl Edit {
+    fn valid_for(&self, path: &str, source: &str, sha256: &str) -> bool {
+        let boundary = |at: usize| {
+            source.is_char_boundary(at)
+                && !(at > 0 && source.as_bytes().get(at - 1..=at) == Some(b"\r\n"))
+        };
+        self.format == "qleisli.source-edit"
+            && self.version == 1
+            && self.applicability == "machine_applicable"
+            && self.path == path
+            && self.source_sha256 == sha256
+            && self.start < self.end
+            && boundary(self.start)
+            && boundary(self.end)
+    }
+}
+
 fn replace(path: &str, source: &str, edits: &mut [&Edit]) -> Result<String, Diagnostic> {
     if edits.is_empty() || !canonical(path) {
         return Err(rejected());
     }
     let sha256 = digest(source.as_bytes());
-    let boundary = |at: usize| {
-        source.is_char_boundary(at)
-            && !(at > 0 && source.as_bytes().get(at - 1..=at) == Some(b"\r\n"))
-    };
     edits.sort_unstable_by_key(|edit| edit.start);
     let mut result = String::new();
     let mut position = 0;
     for edit in edits {
-        if edit.format != "qleisli.source-edit"
-            || edit.version != 1
-            || edit.applicability != "machine_applicable"
-            || edit.path != path
-            || edit.source_sha256 != sha256
-            || edit.start >= edit.end
-            || edit.start < position
-            || !boundary(edit.start)
-            || !boundary(edit.end)
-        {
+        if edit.start < position || !edit.valid_for(path, source, &sha256) {
             return Err(rejected());
         }
         result.push_str(&source[position..edit.start]);
@@ -276,7 +280,9 @@ impl Plan {
                     end: primary.end,
                     replacement: value,
                 };
-                replace(&source.path, source.text, &mut [&edit])?;
+                if !edit.valid_for(&source.path, source.text, &source.sha256) {
+                    return Err(rejected());
+                }
                 Proposal::MachineApplicable {
                     finding_id,
                     original: source.text[primary.start..primary.end].into(),
@@ -421,9 +427,13 @@ impl Candidate {
                     removed = self.shifts[count - 1].removed;
                 }
             }
-            if original.baseline.anchor(prior) != next.baseline.anchor(now)
-                || location.start - removed != actual.primary.start
-                || location.end - removed != actual.primary.end
+            let anchor = original
+                .baseline
+                .anchor(prior)
+                .ok_or_else(invalid_candidate)?;
+            if Some(anchor) != next.baseline.anchor(now)
+                || location.start.checked_sub(removed) != Some(actual.primary.start)
+                || location.end.checked_sub(removed) != Some(actual.primary.end)
             {
                 return Err(invalid_candidate());
             }

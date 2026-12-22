@@ -174,6 +174,25 @@ pub(super) fn apply(
         return Ok(trial.report);
     };
     proposal.verify(original, next)?;
+    let with_repair = |mut report: Report| {
+        let result = report.envelope.result.as_mut().ok_or_else(changed)?;
+        result["repair"] = json!({
+            "status":"applied",
+            "path":proposal.path,
+            "finding_ids":findings,
+            "original_input_id":root.input_id(),
+            "candidate_input_id":candidate.nodes[&candidate.root].qrate.input_id(),
+            "original_findings":original.findings.len(),
+            "remaining_findings":next.findings.len(),
+            "candidate_check":"passed",
+            "candidate_lint":"passed",
+            "recheck":"passed",
+            "relint":"passed"
+        });
+        super::bound_review(report)
+    };
+    // Check the full record budget, including selected IDs, before replacing.
+    with_repair(trial.report)?;
     let confirm_policy = || {
         let current = lint_config.map(CapturedPolicy::capture).transpose()?;
         if current.as_ref().map(CapturedPolicy::id)
@@ -194,24 +213,10 @@ pub(super) fn apply(
     let verify_installed = || -> Result<Report, Diagnostic> {
         let installed = candidate.recapture()?;
         confirm_policy()?;
-        let mut after = inspect_review(&installed, host, &options)?;
+        let after = inspect_review(&installed, host, &options)?;
         let checked = after.review.as_ref().ok_or_else(changed)?;
         proposal.verify(original, checked)?;
-        let result = after.report.envelope.result.as_mut().ok_or_else(changed)?;
-        result["repair"] = json!({
-            "status":"applied",
-            "path":proposal.path,
-            "finding_ids":findings,
-            "original_input_id":root.input_id(),
-            "candidate_input_id":candidate.nodes[&candidate.root].qrate.input_id(),
-            "original_findings":original.findings.len(),
-            "remaining_findings":checked.findings.len(),
-            "candidate_check":"passed",
-            "candidate_lint":"passed",
-            "recheck":"passed",
-            "relint":"passed"
-        });
-        Ok(after.report)
+        with_repair(after.report)
     };
     verify_installed().map_err(|problem| {
         error(
