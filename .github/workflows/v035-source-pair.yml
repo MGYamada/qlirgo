@@ -185,6 +185,8 @@ jobs:
           work="$RUNNER_TEMP/source-pair"
           bins="target/$TARGET/release"
           cargo build --release --frozen --bins --example review_pair_trial --target="$TARGET"
+          QLIRGO_SECOND_BUILD="$PWD/$bins/qlirgo" \
+            python3 -B scripts/verify_qrate_graph.py target/debug/qlirgo GraphCLI.test_same_version_different_build
           python3 -B scripts/rehearse_qualification_trial.py --bin-dir="$bins" --target="$TARGET" --route=prebuilt
           QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$PWD/$bins" cargo test --frozen --lib --target="$TARGET" \
             qlirgo::qualification::tests::installed_cli::prebuilt_install_uses_only_its_own_records -- --exact --ignored
