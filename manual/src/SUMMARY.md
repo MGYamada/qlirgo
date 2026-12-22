@@ -10,6 +10,7 @@
 - [Verify an external qrate release](external-qrate-releases.md)
 - [Preview and apply formatting](formatting.md)
 - [Configure linting](linting.md)
+- [Review a checked graph](lint-review.md)
 - [Generate and test documentation](documentation.md)
 
 # Look up a command

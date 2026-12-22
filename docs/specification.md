@@ -152,6 +152,40 @@ Explicit --manifest-path names an existing file; the containing standard-name pa
 
 Managed qrate commands report all missing root tables together and suggest the tables to add. A schema-2 manifest that holds only the edition is standalone source configuration. Managed use also requires the qrate name, version, and all three roots.
 
+### Checked lint review (unreleased)
+
+`qlirgo lint --review [--manifest-path PATH] [--lint-config PATH]
+[--deny-warnings] [--format=json]` selects one managed qrate. It checks
+the complete captured local graph as in `check --trial`, without reading
+or updating a lock. It then calls the bundled qlilint engine in process
+on those exact bytes. A standalone source root, an external `--qlilint`
+or unmatched-scope reporting is incompatible with this operation.
+The ordinary `lint` command, its selectable child, and its syntax-only
+mode for roots with dependencies are unchanged.
+
+The parent uses command `lint-review` in `qlirgo.result` version 2.
+The diagnostic shape stays closed. A compiler failure carries the graph
+failure and no lint review. An empty graph needs no native checker.
+On successful checking, `result.review` is a separate `qlilint.review`
+version 1 record. It identifies the embedded engine, catalog, explicit
+policy (or null), and CI warning policy. The enclosing result binds the
+actual executable, checked instances, inputs, native checker and std.
+
+Review each reachable qrate once, including the root. Global settings
+apply throughout. Module and function selectors are relative to the
+selected root's source directory and never suppress namesakes in another
+qrate. Each entry in `findings` corresponds, in order, to one lint
+diagnostic. Entries identify the owning qrate, source digest, primary
+range, enclosing declaration when present, effective setting and reason,
+related import, public re-export and declaration sites when available,
+offline example, rationale and next action. The finding ID binds the
+rule, owning qrate, file, file digest and half-open byte range.
+Related locations use qrate-relative paths or `std://` for bundled
+declarations. The terminal and CI use the same record. Explicit allowances
+appear separately in `suppressed`. Disabled catalog defaults stay quiet.
+Policy denials and, when requested, warnings exit 1. Neither changes
+ordinary compiler results. See the [review guide](../manual/src/lint-review.md).
+
 ### Local dependency graphs
 
 The [local graph contract](qrate-graph-contract.md) specifies schema-2

@@ -77,6 +77,7 @@ pub(super) enum Request {
         manifest: Option<PathBuf>,
     },
     Lint {
+        review: bool,
         input: SourceSelection,
         executable: Option<PathBuf>,
         lint_config: Option<PathBuf>,
@@ -115,6 +116,7 @@ impl Request {
             Self::Scaffold { kind, .. } => kind.name(),
             Self::Metadata { .. } => "metadata",
             Self::Qrate { operation, .. } => operation.name(),
+            Self::Lint { review: true, .. } => "lint-review",
             Self::Lint { .. } => "lint",
             Self::Format { .. } => "fmt",
             Self::Document { .. } => "doc",

@@ -74,7 +74,9 @@ single-project check. In development builds after 0.3.4, `fmt`, `lint` and
 inputs without following edges or consulting a lock. Their source and
 input identities cover the same local inputs as for a single qrate.
 [Root linting](specification.md#local-dependency-graphs) reports the skipped
-check explicitly. Managed `build`, `test` and `doc --test` refuse graphs.
+check explicitly. The separate [`lint --review`](specification.md#checked-lint-review-unreleased)
+operation follows the graph under the same rules as `check --trial`.
+Managed `build`, `test` and `doc --test` refuse graphs.
 [Issue #347](https://github.com/MGYamada/qlirgo/issues/347) tracks the
 v0.4.4 workspace operations, including `run` and `sample`.
 

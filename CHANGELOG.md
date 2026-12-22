@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add [`qlirgo lint --review`](manual/src/lint-review.md) for offline
+  explanations across a checked local graph. Trace imports and public
+  reexports to declarations, inspect the winning lint setting and review
+  the same source locations in the terminal and CI (#179).
+
 - Add six opt-in [qlilint rules](docs/specification.md#x-basis-readout-fresh-one-and-bit-masks)
   for X-basis readout, scalar phase on a fresh one, conflicting and
   repeated Bit masks, and parity with complementary inputs. The catalog

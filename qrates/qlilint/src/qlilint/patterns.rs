@@ -618,14 +618,14 @@ impl<'a> Visitor<'a> {
         let StaticOpKind::Name(name) = &operand.kind else {
             return None;
         };
-        if self.standard_involution(&name.text).is_some() {
+        if self.standard_involution(self.resolved_name(name)).is_some() {
             return Some(Finding::new(
                 &rules::ADJOINT_OF_STANDARD_INVOLUTION,
                 operand.span,
                 format!("The standard gate `{}` is its own adjoint.", name.text),
             ));
         }
-        let inverse = Self::phase_name(8 - self.standard_phase(&name.text)?)?;
+        let inverse = Self::phase_name(8 - self.standard_phase(self.resolved_name(name))?)?;
         Some(Finding::new(
             &rules::ADJOINT_OF_STANDARD_PHASE,
             operand.span,
@@ -655,7 +655,10 @@ impl<'a> Visitor<'a> {
         ))
     }
 
-    fn unary_call(expression: &Expr) -> Option<(&str, &Expr)> {
+    fn unary_call<'b, 'c>(&'c self, expression: &'b Expr) -> Option<(&'c str, &'b Expr)>
+    where
+        'b: 'c,
+    {
         let ExprKind::Call {
             callee,
             static_args,
@@ -667,7 +670,7 @@ impl<'a> Visitor<'a> {
         let ([], [input]) = (static_args.as_slice(), args.as_slice()) else {
             return None;
         };
-        Some((&callee.text, input))
+        Some((self.resolved_name(callee), input))
     }
 
     // Match only unary calls resolved in the current scope. Primitive H is
@@ -694,7 +697,7 @@ impl<'a> Visitor<'a> {
             return None;
         }
         let mut count = 2;
-        while let Some((name, next)) = Self::unary_call(rest) {
+        while let Some((name, next)) = self.unary_call(rest) {
             if self.involution_call(name) != Some(gate) {
                 break;
             }
@@ -736,7 +739,7 @@ impl<'a> Visitor<'a> {
         argument: &Expr,
         span: Span,
     ) -> Option<Finding> {
-        let (third, _) = Self::unary_call(argument)?;
+        let (third, _) = self.unary_call(argument)?;
         // For D = diag(1, w), X D X = w D† and D X D = w X.
         let (rule, turns, gate) = if self.standard_function(outer, "std::gate", "x")
             && self.standard_function(third, "std::gate", "x")
@@ -765,7 +768,7 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn nested_gates(&self, expression: &Expr, parent: Option<&str>) -> Option<Finding> {
-        let (outer, input) = Self::unary_call(expression)?;
+        let (outer, input) = self.unary_call(expression)?;
         let span = expression.span;
         if self.standard_phase(outer).is_some() && self.fresh_bit(input) {
             return Some(Finding::new(
@@ -774,7 +777,7 @@ impl<'a> Visitor<'a> {
                 format!("The phase gate `{outer}` leaves this fresh zero unchanged."),
             ));
         }
-        let (inner, argument) = Self::unary_call(input)?;
+        let (inner, argument) = self.unary_call(input)?;
         if self.standard_function(inner, "std::gate", "x") && self.fresh_bit(argument) {
             if let Some(turns) = self.standard_phase(outer) {
                 let scalar = Self::phase_scalar(turns)?;
@@ -839,7 +842,7 @@ impl<'a> Visitor<'a> {
             }
             let mut count = 2;
             let mut rest = argument;
-            while let Some((name, next)) = Self::unary_call(rest) {
+            while let Some((name, next)) = self.unary_call(rest) {
                 if self.standard_phase(name) != Some(a) {
                     break;
                 }
@@ -870,7 +873,7 @@ impl<'a> Visitor<'a> {
             let mut last = b;
             let mut count = 2;
             let mut rest = argument;
-            while let Some((name, next)) = Self::unary_call(rest) {
+            while let Some((name, next)) = self.unary_call(rest) {
                 let Some(phase) = self.standard_phase(name) else {
                     break;
                 };
@@ -899,7 +902,7 @@ impl<'a> Visitor<'a> {
     fn fresh_bit(&self, expression: &Expr) -> bool {
         matches!(&expression.kind, ExprKind::Call { callee, static_args, args }
             if static_args.is_empty() && args.is_empty()
-                && self.standard_function(&callee.text, "std::state", "init0"))
+                && self.standard_function(self.resolved_name(callee), "std::state", "init0"))
     }
 
     pub(super) fn resource_pattern(&self, expression: &Expr) -> Option<Finding> {
@@ -924,7 +927,7 @@ impl<'a> Visitor<'a> {
                 )
             }
             "discard"
-                if Self::unary_call(arg).is_some_and(|(name, _)| {
+                if self.unary_call(arg).is_some_and(|(name, _)| {
                     self.involution_call(name).is_some() || self.standard_phase(name).is_some()
                 }) =>
             {
@@ -938,7 +941,7 @@ impl<'a> Visitor<'a> {
                 "This measurement immediately consumes a fresh standard Bit.",
             ),
             "measure_z" => {
-                let (gate, input) = Self::unary_call(arg)?;
+                let (gate, input) = self.unary_call(arg)?;
                 if self.standard_phase(gate).is_some() {
                     (
                         &rules::PHASE_BEFORE_Z_MEASUREMENT,
@@ -950,7 +953,7 @@ impl<'a> Visitor<'a> {
                         rules::X_BEFORE_Z_MEASUREMENT.description,
                     )
                 } else if self.involution_call(gate) == Some("h") {
-                    let (name, _) = Self::unary_call(input)?;
+                    let (name, _) = self.unary_call(input)?;
                     match self.standard_involution(name)? {
                         "x" => (
                             &rules::X_BEFORE_X_MEASUREMENT,

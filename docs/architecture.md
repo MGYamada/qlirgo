@@ -62,6 +62,12 @@ before launching the child. It accepts only the matching skipped-check
 status. Formatting and documentation always use syntax only. Empty inputs
 retain their explicit skipped-check status.
 
+The explicit [checked lint review](specification.md#checked-lint-review-unreleased)
+shares trial checking and passes the same frozen graph and checked binding
+to the bundled qlilint engine. The engine owns lint policy, matching,
+declaration tracing and explanation. Qlirgo adapts the returned locations
+to the root directory and emits the versioned result.
+
 For [local graphs](qrate-graph-contract.md), qlirgo resolves local paths
 and freezes inputs. Qlirgo calls the graph module in its linked
 `qleisli-tooling` library directly. It independently validates the declared edges and

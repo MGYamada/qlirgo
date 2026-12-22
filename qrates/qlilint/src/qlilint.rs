@@ -35,6 +35,7 @@ use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, to
 use crate::snapshot::{Files, FrozenSources};
 
 mod patterns;
+pub mod review;
 
 const FORMAT: &str = "qlilint.result";
 const HELP: &str = "qlilint <source-root> [--format=json] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--no-inherited-manifests] [--syntax-only]\nqlilint --list-rules [--format=json]\nqlilint --explain ID [--format=json]\nqlilint --version [--format=json]\nqlilint --help [--format=json]\n\nLint frozen Qleisli sources. Local dependencies or --syntax-only select syntax rules without native checking.\nNo source rewriting or mathematical evidence is produced.";
@@ -363,12 +364,53 @@ fn analyze(
     report
 }
 
+/// Only ordinary checking can supply resolved imports. An external
+/// declaration and a local declaration with the same name stay distinct.
+struct CheckedImport {
+    module: String,
+    function: bool,
+    bundled: bool,
+}
+
+struct CheckedImports<'a> {
+    items: BTreeMap<String, CheckedImport>,
+    qualified: Option<review::Qualified<'a>>,
+}
+
+fn checked_imports(module: &SourceModule) -> CheckedImports<'_> {
+    let items = module
+        .imports
+        .iter()
+        .map(|(name, import)| {
+            (
+                name.clone(),
+                CheckedImport {
+                    module: import.module.clone(),
+                    function: matches!(import.kind, ImportKind::Function(_))
+                        && import.name == *name,
+                    bundled: import.origin == ImportOrigin::Bundled,
+                },
+            )
+        })
+        .collect();
+    CheckedImports {
+        items,
+        qualified: None,
+    }
+}
+
+#[derive(Default)]
+struct Output {
+    diagnostics: Vec<Diagnostic>,
+    trace: Option<review::Trace>,
+}
+
 fn lint_project(
     project: &Project,
     sources: &FrozenSources,
     policy: &Policy,
 ) -> Result<Vec<Diagnostic>, Diagnostic> {
-    let mut diagnostics = Vec::new();
+    let mut output = Output::default();
     for module in project.modules.values() {
         if module.origin != ModuleOrigin::Local {
             continue;
@@ -393,14 +435,14 @@ fn lint_project(
             &path,
             &module.source,
             &module.ast,
-            Some(module),
+            Some(&checked_imports(module)),
             ExternalPaths::default(),
             policy,
-            &mut diagnostics,
+            &mut output,
         );
     }
-    sort_diagnostics(&mut diagnostics);
-    Ok(diagnostics)
+    sort_diagnostics(&mut output.diagnostics);
+    Ok(output.diagnostics)
 }
 
 fn lint_syntax(
@@ -413,7 +455,7 @@ fn lint_syntax(
     // project path. No module resolution or native checker is involved.
     let empty = FrozenSources::from_files(Files::new())?;
     adapter::check_qrate(&empty, configuration, manifest_paths)?;
-    let mut diagnostics = Vec::new();
+    let mut output = Output::default();
     for (path, bytes) in sources.files() {
         let source = std::str::from_utf8(bytes).map_err(|_| {
             Diagnostic::error("parse", "compiler", format!("{path} must be UTF-8."))
@@ -427,49 +469,59 @@ fn lint_syntax(
             None,
             paths,
             policy,
-            &mut diagnostics,
+            &mut output,
         );
     }
-    sort_diagnostics(&mut diagnostics);
-    Ok(diagnostics)
+    sort_diagnostics(&mut output.diagnostics);
+    Ok(output.diagnostics)
 }
 
 fn lint_module(
     path: &str,
     source: &str,
     ast: &Module,
-    checked: Option<&SourceModule>,
+    checked: Option<&CheckedImports<'_>>,
     paths: ExternalPaths,
     policy: &Policy,
-    diagnostics: &mut Vec<Diagnostic>,
+    output: &mut Output,
 ) {
     let level = |rule: &Rule, span| policy.level(rule, path, span, Some(ast));
     let mut visitor = match checked {
-        Some(module) => Visitor::for_checked_module(module),
+        Some(imports) => Visitor::for_checked_module(ast, source, imports, paths),
         None => Visitor {
             source,
             paths,
             ..Visitor::default()
         },
     };
+    visitor.references = output.trace.as_ref().map(|_| Vec::new());
     visitor.gate_policy = Some(&level);
     visitor.module(ast);
     visitor.import_layout(&ast.uses);
+    if let Some(trace) = &mut output.trace {
+        trace.references = visitor.references.take().unwrap_or_default();
+    }
     let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
         let span = visitor.paths.original_span(span);
-        let Some(severity) = level(rule, span).severity() else {
-            return false;
+        let decision = policy.decision(rule, path, span, Some(ast));
+        let severity = decision.level.severity();
+        let sink = match severity {
+            Some(_) => &mut output.diagnostics,
+            None => match &mut output.trace {
+                Some(trace) if decision.source != "catalog" => &mut trace.suppressed,
+                _ => return false,
+            },
         };
-        diagnostics.push(lint_diagnostic(
+        sink.push(lint_diagnostic(
             rule,
             path,
             source,
             span,
-            severity,
+            severity.unwrap_or("allow"),
             message,
             suggestion.unwrap_or(rule.suggestion),
         ));
-        true
+        severity.is_some()
     };
     let written_import_paths: BTreeSet<_> = ast
         .uses
@@ -485,15 +537,15 @@ fn lint_module(
         .collect();
     let mut reported_qualified_imports = BTreeSet::new();
     for call in &visitor.qualified_calls {
-        let Some((origin, short)) = call.text.rsplit_once("::") else {
+        let written = visitor.written_name(call);
+        let Some((origin, short)) = visitor.resolved_name(call).rsplit_once("::") else {
             continue;
         };
         if checked
-            .and_then(|module| module.imports.get(short))
+            .and_then(|imports| imports.items.get(short))
             .is_some_and(|import| {
-                matches!(import.kind, ImportKind::Function(_))
-                    && ((import.module == origin && import.name == short)
-                        || written_import_paths.contains(&call.text))
+                import.function
+                    && (import.module == origin || written_import_paths.contains(written.as_ref()))
             })
             && emit(
                 &ABSOLUTE_PATHS,
@@ -502,7 +554,7 @@ fn lint_module(
                 None,
             )
         {
-            reported_qualified_imports.insert(short);
+            reported_qualified_imports.insert(short.to_owned());
         }
     }
     let imports = &ast.uses;
@@ -970,6 +1022,8 @@ struct Visitor<'a> {
     unused_locals: BTreeSet<usize>,
     binding_undo: Vec<(&'a str, Option<BindingKind>)>,
     qualified_calls: Vec<&'a Ident>,
+    qualified: Option<review::Qualified<'a>>,
+    references: Option<Vec<(Span, String)>>,
     paths: ExternalPaths,
     resolved: bool,
     bare_primitives: BTreeSet<&'static str>,
@@ -985,15 +1039,17 @@ impl<'a> Visitor<'a> {
             .map_or(Level::Warn, |level| level(rule, span))
     }
 
-    fn for_checked_module(module: &'a SourceModule) -> Self {
+    fn for_checked_module(
+        ast: &'a Module,
+        source: &'a str,
+        checked: &CheckedImports<'a>,
+        paths: ExternalPaths,
+    ) -> Self {
+        let imports = &checked.items;
         // The fixed Qleisli prelude cannot export language primitive spellings.
         let has_declaration = |name: &str| {
-            module.ast.decls.iter().any(|decl| decl.name.text == name)
-                || module
-                    .ast
-                    .type_decls
-                    .iter()
-                    .any(|decl| decl.name.text == name)
+            ast.decls.iter().any(|decl| decl.name.text == name)
+                || ast.type_decls.iter().any(|decl| decl.name.text == name)
         };
         let bare_primitives = [
             "measure_z",
@@ -1005,7 +1061,7 @@ impl<'a> Visitor<'a> {
             "h",
         ]
         .into_iter()
-        .filter(|name| !module.imports.contains_key(*name) && !has_declaration(name))
+        .filter(|name| !imports.contains_key(*name) && !has_declaration(name))
         .collect();
         let bare_std_functions = [
             ("std::state", "init0"),
@@ -1019,24 +1075,18 @@ impl<'a> Visitor<'a> {
         ]
         .into_iter()
         .filter_map(|(module_name, name)| {
-            let standard = match module.imports.get(name) {
-                Some(import) => {
-                    import.origin == ImportOrigin::Bundled
-                        && import.module == module_name
-                        && import.name == name
-                        && matches!(import.kind, ImportKind::Function(_))
-                }
+            let standard = match imports.get(name) {
+                Some(import) => import.bundled && import.module == module_name && import.function,
                 None => {
                     matches!(name, "init0" | "id" | "x" | "z" | "t")
-                        && !module.ast.no_implicit_prelude
+                        && !ast.no_implicit_prelude
                         && !has_declaration(name)
                 }
             };
             standard.then_some(name)
         })
         .collect();
-        let classical_unit_calls = module
-            .ast
+        let classical_unit_calls = ast
             .decls
             .iter()
             .filter(|decl| {
@@ -1048,8 +1098,10 @@ impl<'a> Visitor<'a> {
             .map(|decl| decl.name.text.as_str())
             .collect();
         Self {
-            source: &module.source,
+            source,
+            paths,
             resolved: true,
+            qualified: checked.qualified,
             bare_primitives,
             classical_unit_calls,
             bare_std_functions,
@@ -1199,8 +1251,46 @@ impl<'a> Visitor<'a> {
         self.restore_binders(checkpoint);
     }
 
+    fn written_name<'b>(&self, name: &'b Ident) -> Cow<'b, str> {
+        if self.paths.key(name).1 {
+            Cow::Owned(format!("@{}", name.text))
+        } else {
+            Cow::Borrowed(&name.text)
+        }
+    }
+
+    fn resolved_name<'b>(&self, name: &'b Ident) -> &'b str
+    where
+        'a: 'b,
+    {
+        if let Some(qualified) = self.qualified {
+            if name.text.contains("::") {
+                let written = self.written_name(name);
+                if !written.starts_with("std::") {
+                    // Unresolved paths must never acquire a bundled identity
+                    // by dropping the marker or comparing a module suffix.
+                    return qualified.origin(&written).unwrap_or("");
+                }
+            }
+        }
+        &name.text
+    }
+
+    fn reference(&mut self, name: &Ident) {
+        self.name(name);
+        if self.references.is_some() && !self.active_binders.contains_key(name.text.as_str()) {
+            let reference = (
+                self.paths.original_span(name.span),
+                self.written_name(name).into_owned(),
+            );
+            if let Some(references) = &mut self.references {
+                references.push(reference);
+            }
+        }
+    }
+
     fn call(&mut self, callee: &'a Ident) {
-        self.name(callee);
+        self.reference(callee);
         if callee
             .text
             .rsplit_once("::")
@@ -2026,11 +2116,11 @@ impl<'a> Visitor<'a> {
 
     fn static_op(&mut self, operation: &'a StaticOp) {
         match &operation.kind {
-            StaticOpKind::Name(name) => self.name(name),
+            StaticOpKind::Name(name) => self.reference(name),
             StaticOpKind::Type(ty) => self.ty(ty),
             StaticOpKind::Natural(natural) => self.natural(natural),
             StaticOpKind::Specialize { name, arguments } => {
-                self.name(name);
+                self.reference(name);
                 for argument in arguments {
                     self.static_op(argument);
                 }
@@ -2066,7 +2156,7 @@ impl<'a> Visitor<'a> {
                         )),
                         NatKind::Number(count) => match &inner.kind {
                             StaticOpKind::Name(name) => {
-                                self.standard_power(&name.text, count, operation.span)
+                                self.standard_power(self.resolved_name(name), count, operation.span)
                             }
                             _ => None,
                         },
@@ -2214,8 +2304,11 @@ impl<'a> Visitor<'a> {
                         "Repeating an operation once is redundant.",
                     ));
                 }
-                let finding =
-                    self.standard_power(&function.text, i128::from(*count), function.span);
+                let finding = self.standard_power(
+                    self.resolved_name(function),
+                    i128::from(*count),
+                    function.span,
+                );
                 self.findings.extend(finding);
                 self.name(function);
                 self.expr(input);
@@ -2397,7 +2490,9 @@ impl<'a> Visitor<'a> {
                         self.findings.push(finding);
                     }
                 }
-                if args.len() == 1 && self.standard_function(&callee.text, "std::gate", "id") {
+                if args.len() == 1
+                    && self.standard_function(self.resolved_name(callee), "std::gate", "id")
+                {
                     self.findings.push(Finding::new(
                         &rules::REDUNDANT_STANDARD_IDENTITY,
                         expression.span,
@@ -2412,7 +2507,7 @@ impl<'a> Visitor<'a> {
                 for arg in args {
                     let unit_argument = self.unit_argument(arg);
                     self.findings.extend(unit_argument);
-                    self.expr_in_call(arg, unary.then_some(&callee.text), remaining);
+                    self.expr_in_call(arg, unary.then(|| self.resolved_name(callee)), remaining);
                 }
             }
             ExprKind::If {

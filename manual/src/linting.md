@@ -8,6 +8,8 @@ In development builds after 0.3.4, a root with local dependencies gets
 [syntax-only linting](commands.md#local-dependencies). The same policy and
 warning controls apply. Rules that need resolved imports or checked gate
 identities are skipped. Use `qlirgo check --trial` separately for the graph.
+For a checked review that follows imports across qrates, see
+[Review a checked graph](lint-review.md).
 
 ## Enable one advisory
 
