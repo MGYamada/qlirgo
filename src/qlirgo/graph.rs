@@ -1,5 +1,6 @@
 //! Offline qrate selection, lock effects and the bound ordinary graph report.
 mod lock;
+mod repair;
 mod resolve;
 
 use std::path::{Path, PathBuf};
@@ -192,7 +193,23 @@ pub(super) fn execute(
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
     let graph = Graph::capture(root)?;
-    inspect(&graph, operation, selected, orchestrator, verify, None)
+    Ok(inspect(&graph, operation, selected, orchestrator, verify, None)?.report)
+}
+
+struct Inspection {
+    report: Report,
+    review: Option<Review>,
+    checker: Option<Checker>,
+}
+
+impl From<Report> for Inspection {
+    fn from(report: Report) -> Self {
+        Self {
+            report,
+            review: None,
+            checker: None,
+        }
+    }
 }
 
 struct ReviewOptions {
@@ -200,6 +217,7 @@ struct ReviewOptions {
     deny_warnings: bool,
     baseline: Option<Baseline>,
     deny_new_warnings: bool,
+    preview: bool,
 }
 
 pub(super) fn review(
@@ -208,6 +226,7 @@ pub(super) fn review(
     lint_config: Option<&Path>,
     deny_warnings: bool,
 ) -> Result<Report, Diagnostic> {
+    use super::request::ReviewAction;
     let host = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let graph = Graph::capture(root)?;
     let options = ReviewOptions {
@@ -219,14 +238,26 @@ pub(super) fn review(
             .map(Baseline::capture)
             .transpose()?,
         deny_new_warnings: selection.deny_new_warnings,
+        preview: !matches!(selection.action, ReviewAction::Inspect),
     };
+    if let ReviewAction::Apply { path, findings } = &selection.action {
+        return repair::apply(graph, &host, options, lint_config, path, findings);
+    }
+    Ok(inspect_review(&graph, &host, &options)?.report)
+}
+
+fn inspect_review(
+    graph: &Graph,
+    host: &ToolIdentity,
+    options: &ReviewOptions,
+) -> Result<Inspection, Diagnostic> {
     inspect(
-        &graph,
+        graph,
         QrateOperation::Trial,
         None,
-        &host,
+        host,
         ToolIdentity::verify,
-        Some(&options),
+        Some(options),
     )
 }
 
@@ -237,7 +268,7 @@ fn inspect(
     orchestrator: &ToolIdentity,
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
     review: Option<&ReviewOptions>,
-) -> Result<Report, Diagnostic> {
+) -> Result<Inspection, Diagnostic> {
     let command = if review.is_some() {
         "lint-review"
     } else {
@@ -330,7 +361,7 @@ fn inspect(
             }
             result["qleisli_check"]["reason"] = json!("lock_only");
             result["graph"]["lock_changed"] = json!(changed);
-            return Ok(Report::ok(FORMAT, command, result));
+            return Ok(Report::ok(FORMAT, command, result).into());
         }
         if changed {
             return Err(lock::drift(graph, previous.as_deref(), &bytes));
@@ -345,7 +376,7 @@ fn inspect(
             result["qleisli_check"] = json!({"status":"failed","reason":"compiler_error"});
             let mut failed = Report::fail(FORMAT, command, diagnostic, 1);
             failed.envelope.result = Some(result);
-            return Ok(failed);
+            return Ok(failed.into());
         }
     };
     if report.binding() != &expected || report.ordinary().is_some() != (total > 0) {
@@ -394,14 +425,20 @@ fn inspect(
             options.deny_warnings,
             options.baseline.as_ref(),
             options.deny_new_warnings,
+            options.preview,
         )?;
         orchestrator.verify()?;
-        return review_report(graph, result, review);
+        let report = review_report(graph, result, &review)?;
+        return Ok(Inspection {
+            report,
+            review: Some(review),
+            checker,
+        });
     }
-    Ok(Report::ok(FORMAT, command, result))
+    Ok(Report::ok(FORMAT, command, result).into())
 }
 
-fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Report, Diagnostic> {
+fn review_report(graph: &Graph, mut result: Value, review: &Review) -> Result<Report, Diagnostic> {
     let root = graph.nodes[&graph.root].qrate.directory();
     let mut diagnostics = Vec::new();
     let mut paths = std::collections::BTreeMap::<_, std::collections::BTreeMap<_, _>>::new();

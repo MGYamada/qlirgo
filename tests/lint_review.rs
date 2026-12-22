@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 #[path = "lint_review/baseline.rs"]
 mod baseline;
+#[path = "lint_review/repairs.rs"]
+mod repairs;
 
 fn qrate(home: &Path, name: &str, code: &str, dependencies: &str) {
     let root = home.join(name);

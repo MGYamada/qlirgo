@@ -222,6 +222,40 @@ occurrences left unmatched and gives a lower bound on new occurrences.
 `--deny-new-warnings` requires a baseline and fails for new or ambiguous
 warnings. All explicit denials still fail.
 
+#### Previewing and applying a repair
+
+Use `qlirgo lint --review --preview [--format=json]` to propose edits.
+To apply a saved JSON preview, use `qlirgo lint --review --apply PATH
+--finding ID [--finding ID ...]` with the same manifest, policy and
+warning setting. Both modes exclude baseline comparison. Preview never
+changes the tree. These operations consume the linked checker and the
+bundled lint engine under the checked review contract.
+
+The version-1 `qlilint.repairs` plan in `result.review.repair_plan`
+binds the root, raw graph inputs and baseline identity. Each selected
+finding must have a machine-applicable
+[Qleisli source edit](https://github.com/MGYamada/Qleisli/blob/24bfbbb4a85708516cdada91368d2fc191f4bc41/docs/src/reference/diagnostics.md#source-bound-edits).
+Use the original UTF-8 bytes and half-open ranges. Reject changed digests,
+noncanonical paths, split characters or CRLF, empty ranges, overlap,
+duplicates, multiple files and any change to the generated plan.
+
+Only two root repairs are eligible. Remove the exact statement of an
+unused standalone private import without comments or conflicting advice.
+Replace the entire body expression `not not b` by `b` when `b` is the
+single classical Bit parameter and the result is Bit. Static parameters,
+requirements, statements, operations with quantum effects, grouped
+imports, public reexports and dependency files require manual review.
+
+Application checks the original graph again and regenerates its plan.
+It checks the proposed bytes with Qleisli and qlilint before installation.
+Reject failed checks and newly introduced advisories. Under a source
+directory lock, verify the actual tool, policy, graph, file identity and
+contents immediately before replacing one file atomically. Require an
+editable root, regular writable file, effective ownership and one hard
+link. Preserve ordinary permission bits. Recheck the resulting graph and
+report the application and verification outcome. Reporting a failure
+after replacement must distinguish it from refusing a write.
+
 ### Local dependency graphs
 
 The [local graph contract](qrate-graph-contract.md) specifies schema-2

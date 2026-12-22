@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preview a repair for an unused private import or simple Bit double
+  negation. Apply selected finding IDs in one root file after checking
+  the regenerated edits, then check and lint the saved result (#179).
+
 - Compare individual lint occurrences against a saved review. Use
   `--deny-new-warnings` in CI to flag new or ambiguous warnings. Changed
   policy, scope and tool identities are visible failures (#179).

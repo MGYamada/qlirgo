@@ -158,6 +158,35 @@ pub fn install_file_at<E>(
     }
 }
 
+/// Stage outside the declared inputs so the caller can recapture every input
+/// just before the atomic rename. A cross-filesystem rename fails closed.
+pub fn replace_file_from<E>(
+    staging: &InputDirectory,
+    destination: &InputDirectory,
+    name: &str,
+    bytes: &[u8],
+    mode: u32,
+    before_install: impl FnOnce() -> Result<(), E>,
+) -> Result<(), FileInstallError<E>> {
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        unix::install_file_with_probe(
+            staging,
+            destination,
+            name,
+            bytes,
+            Some(mode),
+            before_install,
+            |_, _| unreachable!("Replacement never uses the no-replace probe"),
+        )
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    {
+        let _ = (staging, destination, name, bytes, mode, before_install);
+        Err(output_error("Atomic file installation is unavailable on this platform.").into())
+    }
+}
+
 /// Compare complete artifact bytes and directory inventory using held directory descriptors.
 pub fn artifacts_match(
     output: &Path,
@@ -583,6 +612,7 @@ mod unix {
     ) -> Result<(), FileInstallError<E>> {
         install_file_with_probe(
             root,
+            root,
             name,
             bytes,
             replace_mode,
@@ -591,7 +621,8 @@ mod unix {
         )
     }
 
-    fn install_file_with_probe<E>(
+    pub(super) fn install_file_with_probe<E>(
+        staging: &InputDirectory,
         root: &InputDirectory,
         name: &str,
         bytes: &[u8],
@@ -609,7 +640,12 @@ mod unix {
             .held_file()
             .map_err(|error| write_error(&error.message))?
             .into();
-        let stage = Stage::create(&parent, Path::new(".")).map_err(|error| write_error(&error))?;
+        let stage_parent: OwnedFd = staging
+            .held_file()
+            .map_err(|error| write_error(&error.message))?
+            .into();
+        let stage =
+            Stage::create(&stage_parent, Path::new(".")).map_err(|error| write_error(&error))?;
         let mut staged_name = "candidate";
         let mut candidate = File::from(
             fs::openat(
@@ -655,6 +691,9 @@ mod unix {
             }
         }
         before_install().map_err(FileInstallError::BeforeInstall)?;
+        staging
+            .verify()
+            .map_err(|error| write_error(&error.message))?;
         root.verify().map_err(|error| write_error(&error.message))?;
         if !stage.still_named().map_err(|error| write_error(&error))?
             || !still_named(&stage.directory, OsStr::new(staged_name), &candidate)
@@ -839,6 +878,7 @@ mod unix {
             let no_rename = |_: &OwnedFd, _: &str| Err(rustix::io::Errno::NOTSUP);
             let result = install_file_with_probe(
                 &root,
+                &root,
                 "new.toml",
                 b"candidate",
                 None,
@@ -852,6 +892,7 @@ mod unix {
             assert_eq!(host_fs::read(&path).unwrap(), b"racing writer");
             host_fs::remove_file(&path).unwrap();
             install_file_with_probe(
+                &root,
                 &root,
                 "new.toml",
                 b"candidate",

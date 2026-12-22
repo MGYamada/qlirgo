@@ -18,7 +18,7 @@ pub const POLICY_FILE: &str = "lint-policy.json";
 
 // Serde-derived structs also accept positional sequences. Require a map before
 // delegating so named fields and duplicate-field validation are preserved.
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub(super) struct JsonObject<T>(pub(super) T);
 

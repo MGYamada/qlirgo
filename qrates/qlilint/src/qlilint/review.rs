@@ -1,6 +1,7 @@
 //! Review a checked, immutable local graph. Analysis consumes captured records.
 
 pub mod baseline;
+pub mod repair;
 
 use std::collections::BTreeMap;
 
@@ -66,6 +67,8 @@ pub struct Review {
     baseline: baseline::Baseline,
     baseline_id: String,
     comparison: Option<baseline::Comparison>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repair_plan: Option<repair::Plan>,
     pub findings: Vec<Finding>,
     pub suppressed: Vec<Finding>,
 }
@@ -495,6 +498,7 @@ pub fn analyze(
     deny_warnings: bool,
     previous: Option<&baseline::Baseline>,
     deny_new_warnings: bool,
+    preview: bool,
 ) -> Result<Review, Diagnostic> {
     let index = Index::read(graph, checked)?;
     let defaults = Policy::default();
@@ -517,6 +521,7 @@ pub fn analyze(
         )?,
         baseline_id: String::new(),
         comparison: None,
+        repair_plan: None,
         findings: Vec::new(),
         suppressed: Vec::new(),
     };
@@ -578,6 +583,9 @@ pub fn analyze(
     review.baseline_id = review.baseline.id()?;
     if let Some(previous) = previous {
         review.comparison = Some(review.baseline.compare(previous, &mut review.findings)?);
+    }
+    if preview {
+        review.repair_plan = Some(repair::Plan::generate(&review, &index, graph, checked)?);
     }
     Ok(review)
 }

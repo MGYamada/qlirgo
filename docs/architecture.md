@@ -68,6 +68,12 @@ to the bundled qlilint engine. The engine owns lint policy, matching,
 declaration tracing and explanation. Qlirgo adapts the returned locations
 to the root directory and emits the versioned result.
 
+Qlilint owns occurrence comparison and repair eligibility. It verifies
+saved records, regenerates the proposals and checks the requested
+selection. Qlirgo checks the proposed bytes in a fresh graph, stages the
+file outside declared inputs and verifies the captured graph again before
+one atomic replacement. The resulting file receives a fresh check.
+
 For [local graphs](qrate-graph-contract.md), qlirgo resolves local paths
 and freezes inputs. Qlirgo calls the graph module in its linked
 `qleisli-tooling` library directly. It independently validates the declared edges and

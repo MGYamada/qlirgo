@@ -165,7 +165,7 @@ impl Baseline {
         Self::parse(&bytes)
     }
 
-    fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
+    pub(super) fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
         let JsonObject(mut envelope): JsonObject<Envelope> =
             serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let record = envelope.result.as_ref().ok_or_else(invalid)?["review"]["record_id"].clone();
@@ -417,12 +417,12 @@ pub(super) struct Comparison {
 }
 
 impl Baseline {
-    pub(super) fn compare(
-        &self,
-        previous: &Self,
-        findings: &mut [Finding],
-    ) -> Result<Comparison, Diagnostic> {
-        let status = if self.scope_id != previous.scope_id {
+    pub(super) fn anchor(&self, index: usize) -> &str {
+        &self.entries[index].0.anchor
+    }
+
+    pub(super) fn compatibility(&self, previous: &Self) -> &'static str {
+        if self.scope_id != previous.scope_id {
             "incompatible_scope"
         } else if self.tool_id != previous.tool_id {
             "incompatible_toolchain"
@@ -430,7 +430,15 @@ impl Baseline {
             "policy_changed"
         } else {
             "compared"
-        };
+        }
+    }
+
+    pub(super) fn compare(
+        &self,
+        previous: &Self,
+        findings: &mut [Finding],
+    ) -> Result<Comparison, Diagnostic> {
+        let status = self.compatibility(previous);
         let mut result = Comparison {
             status,
             baseline_id: previous.id()?,

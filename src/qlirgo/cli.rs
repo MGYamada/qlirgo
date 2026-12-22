@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check [--locked|--trial] [--manifest-path=PATH] [--format=json]\nqlirgo lock [--update] [--manifest-path=PATH] [--format=json]\nqlirgo build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo lint --review [--manifest-path=PATH] [--lint-config=PATH] [--baseline=PATH] [--deny-warnings|--deny-new-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check [--locked|--trial] [--manifest-path=PATH] [--format=json]\nqlirgo lock [--update] [--manifest-path=PATH] [--format=json]\nqlirgo build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo lint --review [--manifest-path=PATH] [--lint-config=PATH] [--baseline=PATH|--preview|--apply=PATH --finding=ID ...] [--deny-warnings|--deny-new-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -22,6 +22,9 @@ struct Options {
     dry_run: bool,
     graph_mode: Option<String>,
     review: bool,
+    preview: bool,
+    apply: Option<PathBuf>,
+    findings: Vec<String>,
     baseline: Option<PathBuf>,
     deny_new_warnings: bool,
     qlilint: Option<PathBuf>,
@@ -216,6 +219,32 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             if std::mem::replace(&mut options.review, true) {
                 return Err(usage("--review may only be supplied once."));
             }
+        } else if arg == "--preview" {
+            if std::mem::replace(&mut options.preview, true) {
+                return Err(usage("--preview may only be supplied once."));
+            }
+        } else if arg == "--apply" || arg.starts_with("--apply=") {
+            if options.apply.is_some() {
+                return Err(usage("--apply requires one saved review path."));
+            }
+            options.apply = Some(path_argument("--apply", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--finding" || arg.starts_with("--finding=") {
+            let id = arg
+                .strip_prefix("--finding=")
+                .or_else(|| remaining.next()?.to_str())
+                .unwrap_or_default();
+            if !id.strip_prefix("sha256:").is_some_and(|digest| {
+                digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }) || options.findings.iter().any(|seen| seen == id)
+            {
+                return Err(usage(
+                    "--finding requires a distinct finding ID from the preview.",
+                ));
+            }
+            options.findings.push(id.into());
         } else if arg == "--baseline" || arg.starts_with("--baseline=") {
             if options.baseline.is_some() {
                 return Err(usage("--baseline requires one nonempty path."));
@@ -321,6 +350,20 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
     }
     if options.baseline.is_some() && !options.review {
         return Err(usage("--baseline requires lint --review."));
+    }
+    if (options.preview || options.apply.is_some())
+        && (!options.review || options.baseline.is_some())
+    {
+        return Err(usage(
+            "Use --preview or --apply with lint --review and without --baseline.",
+        ));
+    }
+    if (options.preview && options.apply.is_some())
+        || options.apply.is_some() == options.findings.is_empty()
+    {
+        return Err(usage(
+            "Choose --preview, or use --apply PATH with one or more --finding IDs.",
+        ));
     }
     if options.deny_new_warnings && (options.baseline.is_none() || options.deny_warnings) {
         return Err(usage(
@@ -467,6 +510,16 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             review: options.review.then_some(super::request::ReviewSelection {
                 baseline: options.baseline,
                 deny_new_warnings: options.deny_new_warnings,
+                action: if let Some(path) = options.apply {
+                    super::request::ReviewAction::Apply {
+                        path,
+                        findings: options.findings,
+                    }
+                } else if options.preview {
+                    super::request::ReviewAction::Preview
+                } else {
+                    super::request::ReviewAction::Inspect
+                },
             }),
             input,
             executable: options.qlilint,

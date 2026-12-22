@@ -108,6 +108,30 @@ impl CapturedQrate {
         &self.files
     }
 
+    /// Derive an in-memory trial for a strictly shrinking, existing source.
+    pub(super) fn with_repair(&mut self, path: &str, bytes: &[u8]) -> Result<(), Diagnostic> {
+        let unavailable = || {
+            Diagnostic::error(
+                "invalid_lint_repair",
+                "input",
+                "Expected one shorter replacement in the captured source root.",
+            )
+        };
+        let local = path
+            .strip_prefix(&format!("{}/", self.manifest.source.root))
+            .ok_or_else(unavailable)?;
+        let original = self.sources.files().get(local).ok_or_else(unavailable)?;
+        if bytes.len() >= original.len() || self.files.get(path) != Some(original) {
+            return Err(unavailable());
+        }
+        let mut files = self.sources.files().clone();
+        files.insert(local.to_owned(), bytes.to_vec());
+        self.sources = FrozenSources::from_files(files)?;
+        self.files.insert(path.to_owned(), bytes.to_vec());
+        self.input_id = snapshot::digest_files("qlirgo.qrate.v1", &self.files);
+        Ok(())
+    }
+
     /// Classify an explicit auxiliary input without opening its leaf again.
     /// An absent file in a declared root cannot become a new live input.
     pub(super) fn declared_input(&self, path: &Path) -> Result<Option<&[u8]>, Diagnostic> {
