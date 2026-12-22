@@ -12,7 +12,7 @@ use crate::tools;
 
 use super::environment::EffectiveStd;
 use super::manifest;
-use super::request::{QrateOperation, Request};
+use super::request::{QrateOperation, Request, SourceSelection};
 use super::subject::CapturedSubject;
 use super::{FORMAT, build, cli, doctor, error, project, version};
 
@@ -156,6 +156,21 @@ pub(super) fn execute_with_lint_guard(
             manifest,
         } => qrate_operation(*operation, manifest.as_deref()),
         Request::Lint {
+            review: true,
+            input: SourceSelection::Qrate { manifest },
+            lint_config,
+            deny_warnings,
+            ..
+        } => {
+            allow_native_lint()?;
+            super::graph::review(
+                manifest::capture_graph(manifest.as_deref())?,
+                lint_config.as_deref(),
+                *deny_warnings,
+            )
+        }
+        Request::Lint {
+            review: _,
             input,
             executable,
             lint_config,

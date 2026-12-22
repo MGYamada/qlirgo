@@ -41,7 +41,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
 }
 
 // Increasing policy priority for overlapping findings.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Allow,
@@ -93,8 +93,9 @@ struct PolicyFile {
     scopes: Vec<JsonObject<Scope>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Settings {
+    reason: Option<String>,
     rules: BTreeMap<String, Level>,
     groups: BTreeMap<Group, Level>,
 }
@@ -195,6 +196,18 @@ pub(crate) struct UnmatchedScope<'a> {
     reason: &'static str,
 }
 
+/// The same resolution drives diagnostics, explanations and CI.
+#[derive(Serialize)]
+pub(super) struct Decision<'a> {
+    pub level: Level,
+    pub source: &'static str,
+    rule: Option<&'static str>,
+    group: Option<Group>,
+    module: Option<&'a str>,
+    function: Option<&'a str>,
+    reason: Option<&'a str>,
+}
+
 impl Policy {
     fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
         let JsonObject(file): JsonObject<PolicyFile> = serde_json::from_slice(bytes)
@@ -220,7 +233,8 @@ impl Policy {
                     "Every lint scope requires a reason and at least one setting.",
                 ));
             }
-            let parsed = Settings::parse(scope.settings)?;
+            let mut parsed = Settings::parse(scope.settings)?;
+            parsed.reason = Some(scope.reason);
             let module = policy.modules.entry(scope.module).or_default();
             let duplicate = match scope.function {
                 Some(name) => {
@@ -341,34 +355,79 @@ impl Policy {
     }
 
     pub fn level(&self, rule: &Rule, path: &str, span: Span, ast: Option<&Module>) -> Level {
-        let module = self.modules.get(path);
-        let function_level = module
-            .filter(|settings| !settings.functions.is_empty())
-            .and_then(|settings| {
-                let function = ast?
-                    .decls
-                    .iter()
-                    .find(|decl| decl.span.start <= span.start && span.end <= decl.span.end)?;
-                settings.functions.get(&function.name.text)?.level(rule)
-            });
-        let levels = [
-            function_level,
-            module.and_then(|settings| settings.module.as_ref()?.level(rule)),
-            self.global.level(rule),
-        ];
-        if levels.contains(&Some(Level::Forbid)) {
-            Level::Forbid
-        } else {
-            levels
-                .into_iter()
-                .flatten()
-                .next()
-                .unwrap_or(if rule.default_severity == "warning" {
-                    Level::Warn
-                } else {
-                    Level::Allow
-                })
+        self.decision(rule, path, span, ast).level
+    }
+
+    pub(super) fn global_only(&self) -> Self {
+        Self {
+            global: self.global.clone(),
+            modules: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn decision<'a>(
+        &'a self,
+        rule: &Rule,
+        path: &'a str,
+        span: Span,
+        ast: Option<&'a Module>,
+    ) -> Decision<'a> {
+        let module = self.modules.get(path);
+        let function = module.filter(|m| !m.functions.is_empty()).and_then(|m| {
+            let decl = ast?
+                .decls
+                .iter()
+                .find(|decl| decl.span.start <= span.start && span.end <= decl.span.end)?;
+            let name = decl.name.text.as_str();
+            Some((name, m.functions.get(name)?))
+        });
+        let mut selected = Decision {
+            level: if rule.default_severity == "warning" {
+                Level::Warn
+            } else {
+                Level::Allow
+            },
+            source: "catalog",
+            rule: Some(rule.id),
+            group: None,
+            module: None,
+            function: None,
+            reason: None,
+        };
+        for (source, settings, module_name, name) in [
+            ("global", Some(&self.global), None, None),
+            (
+                "module",
+                module.and_then(|m| m.module.as_ref()),
+                Some(path),
+                None,
+            ),
+            (
+                "function",
+                function.map(|(_, s)| s),
+                Some(path),
+                function.map(|(n, _)| n),
+            ),
+        ] {
+            let Some(settings) = settings else { continue };
+            let Some(level) = settings.level(rule) else {
+                continue;
+            };
+            let exact = settings.rules.contains_key(rule.id);
+            selected = Decision {
+                level,
+                source,
+                rule: exact.then_some(rule.id),
+                group: (!exact).then_some(rule.group),
+                module: module_name,
+                function: name,
+                reason: settings.reason.as_deref(),
+            };
+            if level == Level::Forbid {
+                break;
+            }
+        }
+        selected
     }
 }
 

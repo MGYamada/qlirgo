@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use super::{
     FORMAT, environment::EffectiveStd, error, manifest::CapturedQrate, request::QrateOperation,
 };
+use crate::qlilint::review::Review;
+use crate::qlilint_engine::policy::CapturedPolicy;
 use crate::report::{Diagnostic, Location, Report, ToolIdentity};
 use qleisli::qrate_graph::{self, Binding, FrozenGraph};
 use resolve::Graph;
@@ -189,8 +191,49 @@ pub(super) fn execute(
     orchestrator: &ToolIdentity,
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Result<Report, Diagnostic> {
-    let command = operation.name();
     let graph = Graph::capture(root)?;
+    inspect(&graph, operation, selected, orchestrator, verify, None)
+}
+
+struct ReviewOptions {
+    policy: Option<CapturedPolicy>,
+    deny_warnings: bool,
+}
+
+pub(super) fn review(
+    root: CapturedQrate,
+    lint_config: Option<&Path>,
+    deny_warnings: bool,
+) -> Result<Report, Diagnostic> {
+    let host = ToolIdentity::capture("qlirgo", crate::VERSION)?;
+    let graph = Graph::capture(root)?;
+    let options = ReviewOptions {
+        policy: lint_config.map(CapturedPolicy::capture).transpose()?,
+        deny_warnings,
+    };
+    inspect(
+        &graph,
+        QrateOperation::Trial,
+        None,
+        &host,
+        ToolIdentity::verify,
+        Some(&options),
+    )
+}
+
+fn inspect(
+    graph: &Graph,
+    operation: QrateOperation,
+    selected: Option<&Selection<'_>>,
+    orchestrator: &ToolIdentity,
+    verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
+    review: Option<&ReviewOptions>,
+) -> Result<Report, Diagnostic> {
+    let command = if review.is_some() {
+        "lint-review"
+    } else {
+        operation.name()
+    };
     let root = &graph.nodes[&graph.root].qrate;
     let total = graph
         .nodes
@@ -223,8 +266,8 @@ pub(super) fn execute(
     let expected = request
         .bind()
         .map_err(|e| error(e.class, "qlirgo", e.message))?;
-    let instances = coverage(&graph, &expected)?;
-    let bytes = lock::encode(&graph, &expected)?;
+    let instances = coverage(graph, &expected)?;
+    let bytes = lock::encode(graph, &expected)?;
     let mode = match operation {
         QrateOperation::Trial => "trial",
         QrateOperation::Lock { .. } => "lock",
@@ -269,10 +312,10 @@ pub(super) fn execute(
         let changed = previous.as_deref() != Some(bytes.as_slice());
         if let QrateOperation::Lock { update } = operation {
             if changed && previous.is_some() && !update {
-                return Err(lock::drift(&graph, previous.as_deref(), &bytes));
+                return Err(lock::drift(graph, previous.as_deref(), &bytes));
             }
             if changed {
-                lock::install(&graph, previous.as_deref(), &bytes, confirm)?;
+                lock::install(graph, previous.as_deref(), &bytes, confirm)?;
             } else {
                 confirm()?;
             }
@@ -281,7 +324,7 @@ pub(super) fn execute(
             return Ok(Report::ok(FORMAT, command, result));
         }
         if changed {
-            return Err(lock::drift(&graph, previous.as_deref(), &bytes));
+            return Err(lock::drift(graph, previous.as_deref(), &bytes));
         }
     }
     let report = qrate_graph::check_graph(&request, checker.as_ref().map(|c| c.path.as_path()));
@@ -289,7 +332,7 @@ pub(super) fn execute(
     let report = match report {
         Ok(report) => report,
         Err(failure) => {
-            let diagnostic = diagnostic(failure, &graph, &mut result);
+            let diagnostic = diagnostic(failure, graph, &mut result);
             result["qleisli_check"] = json!({"status":"failed","reason":"compiler_error"});
             let mut failed = Report::fail(FORMAT, command, diagnostic, 1);
             failed.envelope.result = Some(result);
@@ -334,7 +377,48 @@ pub(super) fn execute(
     } else {
         result["qleisli_check"] = json!({"status":"not_run","reason":"no_sources"});
     }
+    if let Some(options) = review {
+        let review = crate::qlilint::review::analyze(
+            &request,
+            &report,
+            options.policy.as_ref(),
+            options.deny_warnings,
+        )?;
+        orchestrator.verify()?;
+        return review_report(graph, result, review);
+    }
     Ok(Report::ok(FORMAT, command, result))
+}
+
+fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Report, Diagnostic> {
+    let root = graph.nodes[&graph.root].qrate.directory();
+    let mut diagnostics = Vec::new();
+    for finding in &review.findings {
+        let owner = &graph.nodes[&finding.owner].qrate;
+        let mut primary = finding.primary.clone();
+        let file = owner.directory().join(&primary.path);
+        primary.path = relative_source(root, &file)
+            .to_str()
+            .ok_or_else(|| error("input", "qlirgo", "Review paths must be UTF-8."))?
+            .to_owned();
+        diagnostics.push(Diagnostic {
+            id: finding.rule.into(),
+            category: "lint".into(),
+            severity: finding.severity.clone(),
+            primary: Some(Box::new(primary)),
+            message: finding.message.clone(),
+            suggestion: Some(finding.next_action.clone().into()),
+        });
+    }
+    let denied = review.denied();
+    result["review"] = json!(review);
+    let mut report = Report::ok(FORMAT, "lint-review", result);
+    report.envelope.diagnostics = diagnostics;
+    if denied {
+        report.envelope.outcome = "error".into();
+        report.exit_code = 1;
+    }
+    Ok(report)
 }
 
 #[cfg(test)]

@@ -320,6 +320,80 @@ pub(crate) fn changed_file_list(report: &Report) -> Option<String> {
     Some(text)
 }
 
+fn review_location(output: &mut impl Write, location: &Value) -> io::Result<()> {
+    write!(
+        output,
+        "{}:{}:{} [{}..{})",
+        TerminalText::field(location["path"].as_str().unwrap_or("")),
+        location["line"],
+        location["column"],
+        location["start"],
+        location["end"]
+    )
+}
+
+fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
+    let text = |value: &Value| diagnostic_text(value.as_str().unwrap_or(""));
+    for key in ["findings", "suppressed"] {
+        for finding in review[key].as_array().into_iter().flatten() {
+            let setting = &finding["setting"];
+            write!(
+                output,
+                "\n{}[{}] in {} at ",
+                text(&finding["severity"]),
+                text(&finding["rule"]),
+                text(&finding["owner"])
+            )?;
+            review_location(output, &finding["primary"])?;
+            writeln!(output, "\n  ID  {}", text(&finding["finding_id"]))?;
+            let (selector, id) = if setting["group"].is_string() {
+                ("group", &setting["group"])
+            } else {
+                ("rule", &setting["rule"])
+            };
+            write!(
+                output,
+                "  Level  {} from {} {} {}",
+                text(&setting["level"]),
+                text(&setting["source"]),
+                selector,
+                text(id)
+            )?;
+            for scope in ["module", "function"] {
+                if let Some(name) = setting[scope].as_str() {
+                    write!(output, " in {}", TerminalText::field(name))?;
+                }
+            }
+            writeln!(output)?;
+            if let Some(reason) = setting["reason"].as_str() {
+                writeln!(output, "  Reason  {}", diagnostic_text(reason))?;
+            }
+            for site in finding["related"].as_array().into_iter().flatten() {
+                write!(
+                    output,
+                    "  {} {} in {} at ",
+                    text(&site["role"]),
+                    text(&site["name"]),
+                    text(&site["owner"])
+                )?;
+                review_location(output, &site["location"])?;
+                writeln!(output)?;
+            }
+            writeln!(
+                output,
+                "  Why  {}\n  Review  {}\n  Example  {}",
+                text(&finding["rationale"]),
+                text(&finding["next_action"]),
+                text(&finding["example"])
+            )?;
+            if let Some(corrected) = finding["corrected_example"].as_str() {
+                writeln!(output, "  Correction  {}", diagnostic_text(corrected))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn emit_human(report: &Report, color: bool) -> io::Result<()> {
     emit_diagnostics(&report.envelope.diagnostics)?;
     if let Some(result) = &report.envelope.result {
@@ -513,6 +587,11 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                     writeln!(output, "  Qleisli check: not run ({reason})")?;
                 } else if step.get("status").and_then(Value::as_str) == Some("passed") {
                     writeln!(output, "  Qleisli source/IR check: passed")?;
+                }
+            }
+            if report.envelope.command == "lint-review" {
+                if let Some(review) = result.get("review") {
+                    emit_review(&mut output, review)?;
                 }
             }
             if report.envelope.command == "lint" {

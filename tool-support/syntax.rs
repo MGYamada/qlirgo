@@ -66,7 +66,7 @@ pub fn parse_documented_module(source: &str) -> Result<DocumentedModule, ParseEr
 
 /// The pinned AST omits the marker on references. Preserve its presence
 /// when comparing written names, including paths with intervening trivia.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ExternalPaths(BTreeMap<usize, usize>);
 
 impl ExternalPaths {
