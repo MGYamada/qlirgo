@@ -12,8 +12,8 @@ qlirgo lint --review --lint-config=lint.json --deny-warnings --format=json
 ```
 
 Review checks the root and all local dependencies, including each shared
-dependency once. It ignores existing locks and writes neither locks nor
-sources. A compiler error stops the review. Check `result.qleisli_check`
+dependency once. It ignores existing locks. Only an explicit `--apply`
+request can replace a source. A compiler error stops the review. Check `result.qleisli_check`
 before interpreting the findings. A successful check can still have
 denied lints. The third invocation also exits with status 1 for warnings.
 
@@ -86,3 +86,51 @@ files alone remain comparable. A configuration change can yield `incompatible_sc
 the current findings as `uncompared`. Inspect the change before recording
 a new baseline. A missing, malformed or unsupported record reports
 `invalid_lint_baseline`. The file limit is 16 MiB.
+
+## Preview a repair
+
+For example, enable `double_negation` at `warn` in `lint.json`. The
+expression `not not b` in `fn sample(b: Bit) -> Bit { not not b }` can be
+replaced by `b`. The preview shows each proposed replacement alongside
+its finding. Store it outside the qrate's declared input directories.
+
+```sh
+qlirgo lint --review --preview --lint-config=lint.json
+qlirgo lint --review --preview --lint-config=lint.json --format=json > ../repairs.json
+```
+
+Inspect `result.review.repair_plan.proposals` in the saved file. A
+`machine_applicable` entry contains the original spelling and an edit
+with a path, digest of the entire file, byte range and replacement. A
+`review_only` entry explains why a human decision is needed.
+
+The other supported case removes a single unused private import. The
+edit leaves any surrounding whitespace intact. Grouped imports, comments
+inside a proposed replacement, public reexports, conflicting advice,
+quantum operations and dependency files stay under manual review.
+
+## Apply a selected finding
+
+Copy the full `sha256:` finding ID from the preview. Read it into the
+shell variable `finding_id` and request that one edit.
+
+```sh
+read -r finding_id
+qlirgo lint --review --lint-config=lint.json --apply=../repairs.json --finding="$finding_id"
+```
+
+For several edits, repeat `--finding` with distinct IDs in one file.
+All ranges use the original offsets. If the input, policy, tools or
+preview changed, generate a fresh preview. A stale or overlapping batch
+cannot be partially applied. A failed check or a new lint in the trial
+also stops installation.
+
+Review the file in version control. The JSON result includes
+`result.repair` and the fresh checker and lint results. On Unix,
+replacement requires a writable ordinary file owned by the effective
+user, one hard link, an exclusive source directory lock and atomic
+rename from the qrate root. Ordinary permission bits are preserved.
+Replacement creates a new file with the directory's ACL inheritance.
+File-specific extended attributes and ACLs are discarded. An explicit
+`lint_postcheck` error means the file was already replaced when final
+verification failed.

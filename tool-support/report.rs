@@ -360,7 +360,7 @@ fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
         writeln!(output, "  New or ambiguous warnings fail this review.")?;
     }
     for key in ["findings", "suppressed"] {
-        for finding in review[key].as_array().into_iter().flatten() {
+        for (position, finding) in review[key].as_array().into_iter().flatten().enumerate() {
             let setting = &finding["setting"];
             write!(
                 output,
@@ -416,6 +416,20 @@ fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
             )?;
             if let Some(corrected) = finding["corrected_example"].as_str() {
                 writeln!(output, "  Correction  {}", diagnostic_text(corrected))?;
+            }
+            if key == "findings" {
+                if let Some(proposal) = review["repair_plan"]["proposals"].get(position) {
+                    if let Some(reason) = proposal["reason"].as_str() {
+                        writeln!(output, "  Review only  {}", diagnostic_text(reason))?;
+                    } else {
+                        writeln!(
+                            output,
+                            "  Preview  {} -> {}",
+                            TerminalText::field(&proposal["original"].to_string()),
+                            TerminalText::field(&proposal["edit"]["replacement"].to_string())
+                        )?;
+                    }
+                }
             }
         }
     }
@@ -620,6 +634,13 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
             if report.envelope.command == "lint-review" {
                 if let Some(review) = result.get("review") {
                     emit_review(&mut output, review)?;
+                }
+                if let Some(path) = result["repair"]["path"].as_str() {
+                    writeln!(
+                        output,
+                        "  Applied repairs to {}. Ordinary checking and linting passed again.",
+                        TerminalText::field(path)
+                    )?;
                 }
             }
             if report.envelope.command == "lint" {

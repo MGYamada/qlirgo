@@ -53,6 +53,16 @@ impl Scaffold {
 pub(super) struct ReviewSelection {
     pub baseline: Option<PathBuf>,
     pub deny_new_warnings: bool,
+    pub action: ReviewAction,
+}
+
+pub(super) enum ReviewAction {
+    Inspect,
+    Preview,
+    Apply {
+        path: PathBuf,
+        findings: Vec<String>,
+    },
 }
 
 pub(super) enum Request {

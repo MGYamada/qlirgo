@@ -24,6 +24,8 @@ pub(super) struct Graph {
     directories: BTreeMap<(u64, u64), String>,
     root_path: PathBuf,
     pub(super) lock_overlap: Option<String>,
+    source_path: PathBuf,
+    pub(super) nested_dependency: bool,
     total: usize,
 }
 
@@ -89,6 +91,8 @@ impl Graph {
             nodes: BTreeMap::new(),
             directories: BTreeMap::new(),
             root_path: root.directory().to_owned(),
+            source_path: root.directory().join(&root.manifest().source.root),
+            nested_dependency: false,
             lock_overlap: None,
             total: 0,
         };
@@ -131,6 +135,9 @@ impl Graph {
             }
         }
         // Check every physical copy, even if equal logical nodes are coalesced.
+        if !stack.is_empty() && qrate.directory().starts_with(&self.source_path) {
+            self.nested_dependency = true;
+        }
         if !stack.is_empty() && self.root_path.starts_with(qrate.directory()) {
             let m = qrate.manifest();
             for root in [&m.source, &m.tests, &m.docs] {
@@ -207,6 +214,37 @@ impl Graph {
         });
         stack.pop();
         Ok(())
+    }
+
+    /// Capture the same selected graph again before and after an effect.
+    pub(super) fn recapture(&self) -> Result<Self, Diagnostic> {
+        let root = &self.nodes[&self.root].qrate;
+        let path = root.directory().join(root.manifest_label());
+        let current = Self::capture(manifest::capture_graph(Some(&path))?)?;
+        let changed = || invalid("The captured qrate graph changed during repair.");
+        if self.root != current.root
+            || self.directories != current.directories
+            || self.nodes.len() != current.nodes.len()
+        {
+            return Err(changed());
+        }
+        for (owner, node) in &self.nodes {
+            let other = current.nodes.get(owner).ok_or_else(changed)?;
+            let expected = &node.qrate;
+            let actual = &other.qrate;
+            expected.held_directory().verify()?;
+            expected.held_source().verify()?;
+            if expected.directory() != actual.directory()
+                || expected.manifest_label() != actual.manifest_label()
+                || expected.files() != actual.files()
+                || node.edges != other.edges
+                || expected.held_directory().identity()? != actual.held_directory().identity()?
+                || expected.held_source().identity()? != actual.held_source().identity()?
+            {
+                return Err(changed());
+            }
+        }
+        Ok(current)
     }
 
     pub(super) fn inputs(&self) -> BTreeMap<&str, Instance<'_>> {

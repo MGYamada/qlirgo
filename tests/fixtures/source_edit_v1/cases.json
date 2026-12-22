@@ -1,0 +1,311 @@
+[
+  {
+    "name": "unused-import",
+    "path": "src/lib.qli",
+    "source": "use std::gate::z; use std::gate::x; unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:84ee6e24024d52d74d8cf4002e8840af2fee614dd58936dc2db153b4d21ed0b9",
+        "start": 0,
+        "end": 17,
+        "replacement": "",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": " use std::gate::x; unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}"
+  },
+  {
+    "name": "classical-double-negation",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": "fn sample(b: Bit) -> Bit { b }"
+  },
+  {
+    "name": "original-utf8-and-crlf",
+    "path": "src/lib.qli",
+    "source": "// π\r\nfn sample(b: Bit) -> Bit { not not b }\r\n",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:508a65e000a2cf5155ec6b7477ff5834eb89381ccd65b96ec0474af82d9ce6d6",
+        "start": 34,
+        "end": 43,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": "// π\r\nfn sample(b: Bit) -> Bit { b }\r\n"
+  },
+  {
+    "name": "stale-whole-file",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }\n",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "normalized-newlines",
+    "path": "src/lib.qli",
+    "source": "// π\r\nfn sample(b: Bit) -> Bit { not not b }\r\n",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:63afbae3dfed059e4807a6f406ff567c3d6ac048b22f614c4ce8c6cd979f7b0e",
+        "start": 33,
+        "end": 42,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "duplicate",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      },
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "overlap",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      },
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 31,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "split-codepoint",
+    "path": "src/lib.qli",
+    "source": "// π\r\nfn sample(b: Bit) -> Bit { not not b }\r\n",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:508a65e000a2cf5155ec6b7477ff5834eb89381ccd65b96ec0474af82d9ce6d6",
+        "start": 4,
+        "end": 43,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "split-crlf",
+    "path": "src/lib.qli",
+    "source": "// π\r\nfn sample(b: Bit) -> Bit { not not b }\r\n",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:508a65e000a2cf5155ec6b7477ff5834eb89381ccd65b96ec0474af82d9ce6d6",
+        "start": 6,
+        "end": 43,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "outside",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 39,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "empty",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 27,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "untrusted-path",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "../lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "path-mismatch",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/other.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "review-only",
+    "path": "src/lib.qli",
+    "source": "use std::gate::z; use std::gate::x; unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:84ee6e24024d52d74d8cf4002e8840af2fee614dd58936dc2db153b4d21ed0b9",
+        "start": 0,
+        "end": 17,
+        "replacement": "",
+        "applicability": "review_only"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "unknown-field",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 1,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable",
+        "reason": "change"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "unsupported-version",
+    "path": "src/lib.qli",
+    "source": "fn sample(b: Bit) -> Bit { not not b }",
+    "edits": [
+      {
+        "format": "qleisli.source-edit",
+        "version": 2,
+        "path": "src/lib.qli",
+        "source_sha256": "sha256:b940142cc66746b6376d22705e8d8203031bc88af450246167c8cd191c709870",
+        "start": 27,
+        "end": 36,
+        "replacement": "b",
+        "applicability": "machine_applicable"
+      }
+    ],
+    "expected": null
+  }
+]
