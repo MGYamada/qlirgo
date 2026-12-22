@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::super::policy::JsonObject;
 use super::{Diagnostic, Finding, Source, digest, mismatch, rules};
+use crate::report::Envelope;
 use crate::snapshot::read_record;
 
 fn hash(value: impl Serialize) -> Result<String, Diagnostic> {
@@ -55,6 +56,11 @@ struct SavedReport {
 
 #[derive(Deserialize)]
 struct SavedResult {
+    source_count: usize,
+    input_id: String,
+    source_id: String,
+    source_configuration_id: String,
+    qleisli_check: serde_json::Value,
     graph: JsonObject<Subject>,
     tool: JsonObject<Tool>,
     review: JsonObject<SavedReview>,
@@ -70,6 +76,8 @@ struct Tool {
 
 #[derive(Deserialize)]
 struct Subject {
+    root: String,
+    instances: BTreeMap<String, JsonObject<Instance>>,
     subject_id: String,
     route: String,
     frontend: String,
@@ -77,6 +85,15 @@ struct Subject {
     checker_sha256: Option<String>,
     profile: String,
     protocol: String,
+}
+
+#[derive(Deserialize)]
+struct Instance {
+    instance_id: String,
+    input_id: String,
+    source_id: String,
+    configuration_id: String,
+    modules: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -97,18 +114,68 @@ struct SavedReview {
 struct SavedFinding {
     finding_id: String,
     owner: String,
+    module: String,
+    message: String,
+    severity: String,
+    next_action: String,
     source_sha256: String,
     rule: String,
     primary: JsonObject<super::Location>,
 }
 
+impl SavedFinding {
+    fn matches(&self, diagnostic: &Diagnostic, graph: &Subject) -> bool {
+        let Some(primary) = diagnostic.primary.as_ref() else {
+            return false;
+        };
+        let location = &self.primary.0;
+        let Some(owner) = graph.instances.get(&self.owner) else {
+            return false;
+        };
+        diagnostic.category == "lint"
+            && diagnostic.id == self.rule
+            && diagnostic.severity == self.severity
+            && diagnostic.message == self.message
+            && diagnostic.suggestion.as_deref() == Some(&self.next_action)
+            && owner.0.modules.get(&self.module) == Some(&location.path)
+            && (primary.start, primary.end, primary.line, primary.column)
+                == (location.start, location.end, location.line, location.column)
+            && if self.owner == graph.root {
+                primary.path == location.path
+            } else {
+                Path::new(&primary.path).ends_with(&location.path)
+            }
+    }
+}
+
 impl Baseline {
+    /// Bind the complete parent payload independently of the occurrence
+    /// snapshot. The parent assigns its own format version at dispatch.
+    pub fn bind_report(envelope: &mut Envelope) -> Result<(), Diagnostic> {
+        let result = envelope.result.as_mut().ok_or_else(invalid)?;
+        result
+            .get_mut("review")
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(invalid)?
+            .remove("record_id");
+        let record = hash((&envelope.outcome, &envelope.diagnostics, &*result))?;
+        result["review"]["record_id"] = record.into();
+        Ok(())
+    }
+
     pub fn capture(path: &Path) -> Result<Self, Diagnostic> {
         let bytes = read_record(path).map_err(|_| invalid())?;
         Self::parse(&bytes)
     }
 
     fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
+        let JsonObject(mut envelope): JsonObject<Envelope> =
+            serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        let record = envelope.result.as_ref().ok_or_else(invalid)?["review"]["record_id"].clone();
+        Self::bind_report(&mut envelope)?;
+        if envelope.result.take().ok_or_else(invalid)?["review"]["record_id"] != record {
+            return Err(invalid());
+        }
         let JsonObject(report): JsonObject<SavedReport> =
             serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let result = report.result.0;
@@ -116,6 +183,29 @@ impl Baseline {
         let tool = result.tool.0;
         let review = result.review.0;
         let baseline = review.baseline.0;
+        let root = &graph.instances.get(&graph.root).ok_or_else(invalid)?.0;
+        let count = graph
+            .instances
+            .values()
+            .map(|instance| instance.0.modules.len())
+            .sum::<usize>();
+        let expected_check = if count == 0 {
+            serde_json::json!({"status":"not_run","reason":"no_sources"})
+        } else {
+            serde_json::json!({"status":"passed","reason":null})
+        };
+        if !matches!(envelope.outcome.as_str(), "ok" | "error")
+            || envelope.diagnostics.len() != review.findings.len()
+            || result.qleisli_check != expected_check
+            || result.source_count != count
+            || (count == 0) != graph.checker_sha256.is_none()
+            || graph.subject_id != root.instance_id
+            || result.source_id != root.source_id
+            || result.input_id != root.input_id
+            || result.source_configuration_id != root.configuration_id
+        {
+            return Err(invalid());
+        }
         let checker = graph
             .checker_sha256
             .as_deref()
@@ -152,8 +242,11 @@ impl Baseline {
         {
             return Err(invalid());
         }
-        for (JsonObject(entry), JsonObject(finding)) in
-            baseline.entries.iter().zip(&review.findings)
+        for ((JsonObject(entry), JsonObject(finding)), diagnostic) in baseline
+            .entries
+            .iter()
+            .zip(&review.findings)
+            .zip(&envelope.diagnostics)
         {
             let id = super::finding_id(
                 &finding.owner,
@@ -161,7 +254,11 @@ impl Baseline {
                 &finding.rule,
                 &finding.primary.0,
             )?;
-            if entry.id != finding.finding_id || entry.id != id || !seen.insert(&entry.id) {
+            if entry.id != finding.finding_id
+                || entry.id != id
+                || !seen.insert(&entry.id)
+                || !finding.matches(diagnostic, &graph)
+            {
                 return Err(invalid());
             }
         }
@@ -226,6 +323,8 @@ impl Baseline {
             &finding.primary.path,
             &finding.enclosing,
             finding.rule,
+            &finding.message,
+            &finding.next_action,
             &text[start..end],
             chain,
         ))?;

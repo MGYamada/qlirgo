@@ -193,8 +193,9 @@ Save the complete JSON result of a checked review and pass its path
 explicitly with `--baseline`. Qlilint reads one captured regular file
 up to 16 MiB, matching the maximum serialized review size.
 Each successful review contains a version-1 `qlilint.baseline` and its
-digest. The comparison consumes that record and verifies the ordered
-finding IDs and checked subject against the enclosing report. A malformed
+digest. A separate `record_id` binds the outcome, diagnostics and result.
+Verify the ordinary check status, root and module inventory, ordered
+finding IDs, diagnostic ranges and checked subject against the report. A malformed
 record or unsupported version fails with `invalid_lint_baseline`.
 These records are review metadata. Their digests confer no approval.
 
@@ -205,8 +206,8 @@ or toolchain, or changed policy, exits 1 with an explicit comparison
 status and leaves every finding `uncompared`.
 
 For compatible inputs, retain every finding. Match only within an owner,
-module, file, enclosing declaration, rule, matched spelling and related
-declaration chain. Prefer exact IDs, then positions within an unchanged
+module, file, enclosing declaration, rule, matched spelling, diagnostic
+message, next action and related declaration chain. Prefer exact IDs, then positions within an unchanged
 declaration, then unique line context. Each match consumes one previous
 occurrence. Unmatched findings with no remaining candidate are `new`.
 Uncertain matches remain `ambiguous`. The summary counts previous

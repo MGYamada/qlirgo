@@ -145,6 +145,23 @@ fn policy_and_scope_changes_are_visible_and_malformed_reports_cannot_suppress_fi
     wrong_checker["result"]["graph"]["checker_sha256"] = json!("sha256:other");
     let mut edited_range = saved.clone();
     edited_range["result"]["review"]["findings"][0]["primary"]["start"] = json!(0);
+    let mut missing = saved.clone();
+    missing.as_object_mut().unwrap().remove("diagnostics");
+    let mut bad_result = saved.clone();
+    bad_result["result"] = json!("no review");
+    let mut failed = saved.clone();
+    failed["result"]["qleisli_check"] = json!({"status":"failed","reason":"compiler_error"});
+    let mut wrong_root = saved.clone();
+    wrong_root["result"]["graph"]["root"] = json!("elsewhere");
+    let mut inconsistent = saved.clone();
+    inconsistent["diagnostics"][0]["primary"]["start"] = json!(0);
+    let mut wrong_instance = saved.clone();
+    wrong_instance["result"]["graph"]["instances"]["app"]["instance_id"] = json!("unrelated");
+    let rebound = |value: Value| {
+        let mut envelope = serde_json::from_value(value).unwrap();
+        qlirgo_tools::qlilint::review::baseline::Baseline::bind_report(&mut envelope).unwrap();
+        serde_json::to_string(&envelope).unwrap()
+    };
     for invalid in [
         "{}".to_owned(),
         unsupported.to_string(),
@@ -152,6 +169,13 @@ fn policy_and_scope_changes_are_visible_and_malformed_reports_cannot_suppress_fi
         lost.to_string(),
         wrong_checker.to_string(),
         edited_range.to_string(),
+        missing.to_string(),
+        bad_result.to_string(),
+        failed.to_string(),
+        rebound(failed),
+        rebound(wrong_root),
+        rebound(inconsistent),
+        rebound(wrong_instance),
         saved
             .to_string()
             .replace("\"entries\":", "\"entries\":[],\"entries\":"),
@@ -202,4 +226,39 @@ fn an_existing_explicit_denial_keeps_its_failure() {
     let denied = review(path, &[CONFIG, BASELINE, GATE], 1);
     assert_eq!(denied["result"]["review"]["comparison"]["existing"], 1);
     assert_eq!(denied["diagnostics"][0]["severity"], "error");
+}
+#[test]
+fn the_same_spelling_in_a_branch_with_different_semantics_is_new() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let source = |then: &str, otherwise: &str| {
+        format!(
+            "fn sample(a: Bit, b: Bit) -> Bit {{ if a {{\n {then}\n }} else {{\n {otherwise}\n }} }}"
+        )
+    };
+    qrate(path, "app", &source("a", "b"), "");
+    policy(path, &["if_known_bit_branch"]);
+    let original = save(path, 0);
+    fs::write(path.join("app/src/lib.qli"), source("b", "a")).unwrap();
+    let changed = review(path, &[CONFIG, BASELINE, GATE], 1);
+    assert_ne!(
+        original["diagnostics"][0]["message"],
+        changed["diagnostics"][0]["message"]
+    );
+    let comparison = &changed["result"]["review"]["comparison"];
+    assert_eq!(comparison["existing"], 0);
+    assert_eq!(comparison["new"], 1);
+    assert_eq!(comparison["unmatched_previous"], 1);
+}
+
+#[test]
+fn an_empty_graph_can_compare_its_explicit_no_sources_record() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", "", "");
+    policy(path, &["double_negation"]);
+    save(path, 0);
+    let same = review(path, &[CONFIG, BASELINE, GATE], 0);
+    assert_eq!(same["result"]["review"]["comparison"]["status"], "compared");
+    assert_eq!(same["result"]["qleisli_check"]["reason"], "no_sources");
 }

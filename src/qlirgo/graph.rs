@@ -429,6 +429,7 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
         report.envelope.outcome = "error".into();
         report.exit_code = 1;
     }
+    Baseline::bind_report(&mut report.envelope)?;
     if serde_json::to_vec(&report.envelope)
         .map_or(true, |bytes| bytes.len() >= crate::snapshot::TOTAL_BYTES)
     {
