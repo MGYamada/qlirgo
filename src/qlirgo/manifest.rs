@@ -166,20 +166,10 @@ impl CapturedQrate {
             "Qlirgo.toml".to_owned(),
             self.files[&self.manifest_name].clone(),
         )]);
-        let prefix = format!("{}/", self.manifest.source.root);
-        let nested = self
-            .files
-            .iter()
-            .filter_map(|(path, bytes)| {
-                let relative = path.strip_prefix(&prefix)?;
-                crate::support::manifest::is_manifest(Path::new(relative))
-                    .then(|| (relative.to_owned(), bytes.clone()))
-            })
-            .collect();
-        configuration.extend(
-            crate::support::manifest::normalize(&nested)
-                .expect("captured manifest pairs validated"),
-        );
+        let (nested, _) =
+            crate::support::manifest::source_manifests(&self.files, &self.manifest.source.root)
+                .expect("captured manifest pairs validated");
+        configuration.extend(nested);
         configuration
     }
 

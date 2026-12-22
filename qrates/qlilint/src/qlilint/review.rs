@@ -1,4 +1,6 @@
-//! Review a checked, immutable local graph. No paths are opened by this engine.
+//! Review a checked, immutable local graph. Analysis consumes captured records.
+
+pub mod baseline;
 
 use std::collections::BTreeMap;
 
@@ -60,21 +62,35 @@ pub struct Review {
     catalog_version: u32,
     pub lint_config_id: Option<String>,
     pub deny_warnings: bool,
+    deny_new_warnings: bool,
+    baseline: baseline::Baseline,
+    baseline_id: String,
+    comparison: Option<baseline::Comparison>,
     pub findings: Vec<Finding>,
     pub suppressed: Vec<Finding>,
 }
 
 impl Review {
     pub fn denied(&self) -> bool {
-        self.findings
-            .iter()
-            .any(|finding| self.deny_warnings || finding.severity == "error")
+        self.comparison
+            .as_ref()
+            .is_some_and(|result| result.status != "compared")
+            || self.findings.iter().any(|finding| {
+                self.deny_warnings
+                    || finding.severity == "error"
+                    || (self.deny_new_warnings
+                        && finding
+                            .comparison
+                            .as_ref()
+                            .is_none_or(baseline::Disposition::fails_gate))
+            })
     }
 }
 
 #[derive(Serialize)]
 pub struct Finding {
     pub finding_id: String,
+    comparison: Option<baseline::Disposition>,
     pub owner: String,
     pub module: String,
     pub source_sha256: String,
@@ -118,6 +134,26 @@ fn limit() -> Diagnostic {
 
 fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+fn finding_id(
+    owner: &str,
+    file_digest: &str,
+    rule: &str,
+    primary: &Location,
+) -> Result<String, Diagnostic> {
+    let identity = (
+        "qlilint.finding.v1",
+        owner,
+        &primary.path,
+        file_digest,
+        rule,
+        primary.start,
+        primary.end,
+    );
+    Ok(digest(
+        &serde_json::to_vec(&identity).map_err(|_| mismatch())?,
+    ))
 }
 
 struct Source<'a> {
@@ -428,18 +464,10 @@ impl<'a> Index<'a> {
                 return Err(limit());
             }
         }
-        let identity = (
-            "qlilint.finding.v1",
-            &source.owner,
-            &source.path,
-            &source.sha256,
-            rule.id,
-            primary.start,
-            primary.end,
-        );
-        let finding_id = digest(&serde_json::to_vec(&identity).map_err(|_| mismatch())?);
+        let finding_id = finding_id(&source.owner, &source.sha256, rule.id, &primary)?;
         Ok(Finding {
             finding_id,
+            comparison: None,
             owner: source.owner.clone(),
             module: source.module.clone(),
             source_sha256: source.sha256.clone(),
@@ -465,6 +493,8 @@ pub fn analyze(
     checked: &GraphReport,
     config: Option<&CapturedPolicy>,
     deny_warnings: bool,
+    previous: Option<&baseline::Baseline>,
+    deny_new_warnings: bool,
 ) -> Result<Review, Diagnostic> {
     let index = Index::read(graph, checked)?;
     let defaults = Policy::default();
@@ -478,6 +508,15 @@ pub fn analyze(
         catalog_version: rules::CATALOG_VERSION,
         lint_config_id: config.map(|p| p.id().to_owned()),
         deny_warnings,
+        deny_new_warnings,
+        baseline: baseline::Baseline::new(
+            graph,
+            checked,
+            config.map(CapturedPolicy::id),
+            deny_warnings,
+        )?,
+        baseline_id: String::new(),
+        comparison: None,
         findings: Vec::new(),
         suppressed: Vec::new(),
     };
@@ -515,9 +554,10 @@ pub fn analyze(
         trace
             .references
             .sort_unstable_by_key(|(span, _)| span.start);
-        for (mut diagnostics, findings) in [
-            (output.diagnostics, &mut review.findings),
-            (trace.suppressed, &mut review.suppressed),
+        let mut declarations = BTreeMap::new();
+        for (mut diagnostics, findings, active) in [
+            (output.diagnostics, &mut review.findings, true),
+            (trace.suppressed, &mut review.suppressed, false),
         ] {
             sort_diagnostics(&mut diagnostics);
             for diagnostic in diagnostics {
@@ -526,9 +566,18 @@ pub fn analyze(
                 remaining = remaining
                     .checked_sub(serde_json::to_vec(&finding).map_err(|_| mismatch())?.len())
                     .ok_or_else(limit)?;
+                if active {
+                    review
+                        .baseline
+                        .observe(source, &finding, &mut declarations)?;
+                }
                 findings.push(finding);
             }
         }
+    }
+    review.baseline_id = review.baseline.id()?;
+    if let Some(previous) = previous {
+        review.comparison = Some(review.baseline.compare(previous, &mut review.findings)?);
     }
     Ok(review)
 }

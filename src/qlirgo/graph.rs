@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{
     FORMAT, environment::EffectiveStd, error, manifest::CapturedQrate, request::QrateOperation,
 };
-use crate::qlilint::review::Review;
+use crate::qlilint::review::{Review, baseline::Baseline};
 use crate::qlilint_engine::policy::CapturedPolicy;
 use crate::report::{Diagnostic, Location, Report, ToolIdentity};
 use qleisli::qrate_graph::{self, Binding, FrozenGraph};
@@ -198,10 +198,13 @@ pub(super) fn execute(
 struct ReviewOptions {
     policy: Option<CapturedPolicy>,
     deny_warnings: bool,
+    baseline: Option<Baseline>,
+    deny_new_warnings: bool,
 }
 
 pub(super) fn review(
     root: CapturedQrate,
+    selection: &super::request::ReviewSelection,
     lint_config: Option<&Path>,
     deny_warnings: bool,
 ) -> Result<Report, Diagnostic> {
@@ -210,6 +213,12 @@ pub(super) fn review(
     let options = ReviewOptions {
         policy: lint_config.map(CapturedPolicy::capture).transpose()?,
         deny_warnings,
+        baseline: selection
+            .baseline
+            .as_deref()
+            .map(Baseline::capture)
+            .transpose()?,
+        deny_new_warnings: selection.deny_new_warnings,
     };
     inspect(
         &graph,
@@ -383,6 +392,8 @@ fn inspect(
             &report,
             options.policy.as_ref(),
             options.deny_warnings,
+            options.baseline.as_ref(),
+            options.deny_new_warnings,
         )?;
         orchestrator.verify()?;
         return review_report(graph, result, review);
@@ -393,6 +404,7 @@ fn inspect(
 fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Report, Diagnostic> {
     let root = graph.nodes[&graph.root].qrate.directory();
     let mut diagnostics = Vec::new();
+    let mut paths = std::collections::BTreeMap::<_, std::collections::BTreeMap<_, _>>::new();
     for finding in &review.findings {
         let owner = &graph.nodes[&finding.owner].qrate;
         let mut primary = finding.primary.clone();
@@ -401,6 +413,10 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
             .to_str()
             .ok_or_else(|| error("input", "qlirgo", "Review paths must be UTF-8."))?
             .to_owned();
+        paths
+            .entry(&finding.owner)
+            .or_default()
+            .insert(&finding.module, primary.path.clone());
         diagnostics.push(Diagnostic {
             id: finding.rule.into(),
             category: "lint".into(),
@@ -412,11 +428,22 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
     }
     let denied = review.denied();
     result["review"] = json!(review);
+    result["review"]["diagnostic_paths"] = json!(paths);
     let mut report = Report::ok(FORMAT, "lint-review", result);
     report.envelope.diagnostics = diagnostics;
     if denied {
         report.envelope.outcome = "error".into();
         report.exit_code = 1;
+    }
+    Baseline::bind_report(&mut report.envelope)?;
+    if serde_json::to_vec(&report.envelope)
+        .map_or(true, |bytes| bytes.len() >= crate::snapshot::TOTAL_BYTES)
+    {
+        return Err(error(
+            "review_limit",
+            "tool",
+            "The lint review exceeds the 16 MiB record limit.",
+        ));
     }
     Ok(report)
 }

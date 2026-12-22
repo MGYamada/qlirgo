@@ -156,7 +156,7 @@ pub(super) fn execute_with_lint_guard(
             manifest,
         } => qrate_operation(*operation, manifest.as_deref()),
         Request::Lint {
-            review: true,
+            review: Some(selection),
             input: SourceSelection::Qrate { manifest },
             lint_config,
             deny_warnings,
@@ -165,6 +165,7 @@ pub(super) fn execute_with_lint_guard(
             allow_native_lint()?;
             super::graph::review(
                 manifest::capture_graph(manifest.as_deref())?,
+                selection,
                 lint_config.as_deref(),
                 *deny_warnings,
             )

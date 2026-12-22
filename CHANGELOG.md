@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compare individual lint occurrences against a saved review. Use
+  `--deny-new-warnings` in CI to flag new or ambiguous warnings. Changed
+  policy, scope and tool identities are visible failures (#179).
+
 - Add [`qlirgo lint --review`](manual/src/lint-review.md) for offline
   explanations across a checked local graph. Trace imports and public
   reexports to declarations, inspect the winning lint setting and review
