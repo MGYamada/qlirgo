@@ -1,0 +1,120 @@
+{
+  "rust": "1.100.1",
+  "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+  "clippy": "clippy 0.1.100 (20ddd01716 2026-11-25)",
+  "rule": "let_and_return",
+  "tasks": [
+    {
+      "task": "explanation",
+      "tool": "Clippy",
+      "steps": [
+        {
+          "command": "cargo-clippy clippy --explain clippy::let_and_return",
+          "exit": 0
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "Offline rationale, example and correction."
+    },
+    {
+      "task": "explanation",
+      "tool": "qlilint",
+      "steps": [
+        {
+          "command": "qlilint --explain let_and_return --format=json",
+          "exit": 0
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "Offline rationale, example and correction."
+    },
+    {
+      "task": "suppression",
+      "tool": "Clippy",
+      "steps": [
+        {
+          "command": "clippy-driver --edition=2024 --crate-type=lib --emit=metadata --error-format=json -W clippy::let_and_return lib.rs",
+          "exit": 0
+        },
+        {
+          "command": "clippy-driver --edition=2024 --crate-type=lib --emit=metadata --error-format=json --force-warn clippy::let_and_return lib.rs",
+          "exit": 0
+        }
+      ],
+      "manual_lookups": [
+        "Read lib.rs line 1 above the forced warning for the attribute reason."
+      ],
+      "outcome": "Keep this teaching example."
+    },
+    {
+      "task": "suppression",
+      "tool": "qlirgo",
+      "steps": [
+        {
+          "command": "qlirgo lint --review --lint-config=policy.json --format=json",
+          "exit": 0
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "Keep this teaching example."
+    },
+    {
+      "task": "forbidden allowance",
+      "tool": "Clippy",
+      "steps": [
+        {
+          "command": "clippy-driver --edition=2024 --crate-type=lib --emit=metadata --error-format=json -F clippy::let_and_return lib.rs",
+          "exit": 1
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "E0453"
+    },
+    {
+      "task": "forbidden allowance",
+      "tool": "qlirgo",
+      "steps": [
+        {
+          "command": "qlirgo lint --review --lint-config=policy.json --format=json",
+          "exit": 1
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "invalid_lint_config"
+    },
+    {
+      "task": "review",
+      "tool": "Clippy",
+      "steps": [
+        {
+          "command": "clippy-driver --edition=2024 --crate-type=lib --emit=metadata --error-format=json -W clippy::let_and_return lib.rs",
+          "exit": 0
+        },
+        {
+          "command": "clippy-driver --edition=2024 --crate-type=lib --emit=metadata --error-format=json -W clippy::let_and_return lib.rs",
+          "exit": 0
+        }
+      ],
+      "manual_lookups": [
+        "Compare the two primary line lists [1] and [1, 2] for this append-only change."
+      ],
+      "outcome": "The first warning remains. The second is new."
+    },
+    {
+      "task": "review",
+      "tool": "qlirgo",
+      "steps": [
+        {
+          "command": "qlirgo lint --review --lint-config=policy.json --format=json > before.json",
+          "exit": 0
+        },
+        {
+          "command": "qlirgo lint --review --lint-config=policy.json --baseline=before.json --deny-new-warnings --format=json",
+          "exit": 1
+        }
+      ],
+      "manual_lookups": [],
+      "outcome": "The first warning remains. The second is new and fails the gate."
+    }
+  ]
+}

@@ -87,6 +87,8 @@ jobs:
           lake env lean -DwarningAsError=true "$RUNNER_TEMP/MathlibSmoke.lean"
 
   rust:
+    # This one unpublished source branch is validated by the source pair workflow.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/v035-source-pair'
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -117,7 +119,11 @@ jobs:
           version: "0.3.4"
       - name: Check formatting
         if: matrix.toolchain == '1.99.1'
-        run: cargo +${{ matrix.toolchain }} fmt --all --check
+        run: |
+          cargo +${{ matrix.toolchain }} fmt --all --check
+          for tool in qlilint qlifmt qlidoc; do
+            cargo +${{ matrix.toolchain }} fmt --manifest-path="rust/$tool/Cargo.toml" --all --check
+          done
       - name: Exercise the Linux build audit with real file and launch traces
         if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
         run: |
@@ -182,6 +188,8 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path="$release_source_dir/Cargo.toml" > "$RUNNER_TEMP/archive-dependencies.json"
           python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/archive-dependencies.json" --manifest-path="$release_source_dir/Cargo.toml" --require-source-root="$QLEISLI_SOURCE_ROOT"
           python3 "$release_source_dir/scripts/verify_release.py" --source-root="$release_source_dir" --bin-dir="$release_source_dir/target/release" --qleisli-source-root="$QLEISLI_SOURCE_ROOT"
+          QLIRGO_SECOND_BUILD="$release_source_dir/target/release/qlirgo" \
+            python3 -B scripts/verify_qrate_graph.py target/debug/qlirgo GraphCLI.test_same_version_different_build
       - name: Verify the pinned example qrate version and tag signature
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1'
         run: |
@@ -259,6 +267,8 @@ jobs:
           python3 -B scripts/verify_clippy_compatibility.py --clippy-bin-dir "$clippy_bin_dir" \
             --source-dir "$clippy_source_dir" --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" \
             --output "$comparison_dir/clippy-compatibility.json"
+          python3 -B scripts/compare_lint_review.py --clippy-bin-dir "$clippy_bin_dir" \
+            --candidate-bin-dir "$RUNNER_TEMP/qlirgo-install/bin" --output "$comparison_dir/review.json"
           git fetch --no-tags origin refs/tags/v0.2.2
           baseline_commit=6650c00a2e65b5dca88b44e7e27ffb8b665b81ae
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$baseline_commit"

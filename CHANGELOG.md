@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Record [eight review observations](docs/qlilint-clippy-compatibility.md#review-workflows-unreleased)
+  with pinned Clippy and qlirgo. Reproduce explanations, suppression
+  reasons, forbidden policy overrides and review of a second warning (#179).
+
 - Preview a repair for an unused private import or simple Bit double
   negation. Apply selected finding IDs in one root file after checking
   the regenerated edits, then check and lint the saved result (#179).

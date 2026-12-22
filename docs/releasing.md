@@ -1,5 +1,59 @@
 # Release checklist
 
+## Rehearse the v0.3.5 source pair
+
+Keep normal builds on the published `qleisli-tooling =0.3.4`, its registry
+checksums and the matching checker. For unpublished input, use the
+[candidate generator](../scripts/stage_v035.py) from the reviewed main
+commit. It writes Git objects with a temporary index. It leaves references,
+the checkout and the normal index untouched.
+
+```sh
+source_commit=$(git rev-parse HEAD)
+candidate=$(python3 -B scripts/stage_v035.py "$source_commit")
+git diff "$source_commit" "$candidate"
+python3 -B scripts/stage_v035.py "$source_commit" --verify "$candidate" --json
+```
+
+Review the entire diff before pushing the generated commit to the dedicated
+`codex/v035-source-pair` branch. Keep this branch out of main and release
+tags. The transition covers four Cargo manifests and locks, six qrate
+manifests, the shared version, contributor guidance, the compatibility
+profile and its tests, the two trial utilities and the fixture installer.
+All four Rust packages must have `publish = false`. The only local package
+in each dependency graph besides the workspace itself must be the verified
+support crate. Changed control files require a new transition review.
+
+Pass the exact emitted commit and four SHA-256 values to the Qleisli
+`support-pair."0.3.5"` entry in `.github/ci/qleisli-companion.toml`.
+After upstream staging, obtain its full source commit and the SHA-256 of
+the packaged `qleisli-tooling-0.3.5.crate`. Run the
+[source pair workflow](../.github/workflows/v035-source-pair.yml) from
+that same qlirgo main revision.
+
+```sh
+gh workflow run v035-source-pair.yml --ref main \
+  -f companion="$candidate" -f upstream="$qleisli_commit" \
+  -f archive_sha256="$support_crate_sha256"
+```
+
+Verify the regenerated companion, the upstream source and std, the staged
+package digest and all four frozen resolutions. Only a fresh Cargo home
+outside the checkout receives the local patch. Build the native checker
+from that same upstream commit. Retain the run ID, workspace digests,
+tool and checker identities, archive inventory and local installation
+results for Linux x86_64, macOS Apple Silicon and macOS Intel.
+These unsigned trials use temporary prefixes and local installer responses.
+They cannot establish publisher identity or qualify a registry download.
+
+After the approved upstream publication, compare the archive with the
+registry index and reviewed package. In a separate change on main, update
+the four registry pins and checksums, supported release profiles, checker
+digests, documentation and release notes. Refresh stdlib evidence from the
+qualified release. Repeat package, native installation and upgrade checks
+on each supported host. Follow the publication checklist only under
+separate authorization.
+
 ## Preparing the v0.3.4 official pair
 
 ### Registry support crate for 0.3.4

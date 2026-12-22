@@ -79,10 +79,7 @@ fn standard_style_lays_out_members_arms_and_grouped_imports() {
     );
     let legacy = format_files_with_style(&original, FormatStyle::Legacy).unwrap();
     assert_ne!(legacy, formatted);
-    assert_eq!(
-        format_files(&original).unwrap(),
-        formatted
-    );
+    assert_eq!(format_files(&original).unwrap(), formatted);
 }
 
 #[test]
@@ -95,8 +92,15 @@ fn legacy_style_keeps_the_line_break_before_record_projection() {
         legacy["library.qli"],
         b"struct R {\n    field: Bit\n}\nfn f(b: Bit) -> Bit {\n    R {\n        field: b\n    }\n    . field\n}\n",
     );
-    assert!(std::str::from_utf8(&standard["library.qli"]).unwrap().contains("    }.field\n"));
-    assert_eq!(format_files_with_style(&legacy, FormatStyle::Legacy).unwrap(), legacy);
+    assert!(
+        std::str::from_utf8(&standard["library.qli"])
+            .unwrap()
+            .contains("    }.field\n")
+    );
+    assert_eq!(
+        format_files_with_style(&legacy, FormatStyle::Legacy).unwrap(),
+        legacy
+    );
 }
 
 #[test]
@@ -111,10 +115,19 @@ fn static_comparisons_do_not_change_type_delimiter_indentation() {
     for style in [FormatStyle::Legacy, FormatStyle::Standard] {
         let formatted = format_files_with_style(&original, style).unwrap();
         let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-        assert!(text.contains("requires n > 0 {\n    if static n /* bound */ < 2 {\n        b\n"), "{text}");
-        assert!(text.contains("}\nfn g(q: Q<Bits<2>>) -> Q<Bits<2>> {\n    q\n}"), "{text}");
+        assert!(
+            text.contains("requires n > 0 {\n    if static n /* bound */ < 2 {\n        b\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("}\nfn g(q: Q<Bits<2>>) -> Q<Bits<2>> {\n    q\n}"),
+            "{text}"
+        );
         validate_formatted(&original, &formatted).unwrap();
-        assert_eq!(format_files_with_style(&formatted, style).unwrap(), formatted);
+        assert_eq!(
+            format_files_with_style(&formatted, style).unwrap(),
+            formatted
+        );
     }
 }
 
@@ -150,7 +163,10 @@ fn standard_style_keeps_commented_and_overlong_imports_multiline() {
     let original = files(&source);
     let formatted = format_files_with_style(&original, FormatStyle::Standard).unwrap();
     let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-    assert!(text.contains("use std::gate::{\n    z, /* retained λ */ x\n};"), "{text}");
+    assert!(
+        text.contains("use std::gate::{\n    z, /* retained λ */ x\n};"),
+        "{text}"
+    );
     assert!(text.contains("use library::{\n"));
     assert!(text.contains(",\n    second\n};"));
     assert!(text.lines().all(|line| line.chars().count() <= 100));
@@ -210,7 +226,12 @@ fn buffer_formatting_uses_stdin_even_when_the_synthetic_path_exists() {
     assert_eq!(envelope.diagnostics[0].id, "formatting_required");
     let result = envelope.result.unwrap();
     assert_eq!(result["style"], "standard");
-    assert!(result["diff"].as_str().unwrap().starts_with("--- a/stdin.qli\n"));
+    assert!(
+        result["diff"]
+            .as_str()
+            .unwrap()
+            .starts_with("--- a/stdin.qli\n")
+    );
     assert_eq!(
         fs::read(root.path().join("stdin.qli")).unwrap(),
         b"unrelated disk bytes"
@@ -228,7 +249,10 @@ fn buffer_failures_emit_no_candidate_and_empty_buffers_succeed() {
     let invalid = buffer(root.path(), b"\xff", &["--format=json"]);
     assert_eq!(invalid.status.code(), Some(1));
     let envelope: Envelope = serde_json::from_slice(&invalid.stdout).unwrap();
-    assert_eq!(envelope.result.unwrap()["formatted"], serde_json::Value::Null);
+    assert_eq!(
+        envelope.result.unwrap()["formatted"],
+        serde_json::Value::Null
+    );
     let oversized = buffer(root.path(), &vec![b' '; FILE_BYTES as usize + 1], &[]);
     assert_eq!(oversized.status.code(), Some(1));
     assert!(oversized.stdout.is_empty());
@@ -246,17 +270,27 @@ fn editor_range_expands_to_documented_item_and_replays_against_utf8_crlf() {
     let prefix = "fn before(x:Bit)->Bit{x}\r\n";
     let suffix = "fn after(x:Bit)->Bit{x}\n";
     let source = format!("{prefix}/// 雪😀\r\nfn selected(x:Bit)->Bit{{\r\nx\r\n}}\r\n{suffix}");
-    let expected = format!(
-        "{prefix}/// 雪😀\r\nfn selected(x: Bit) -> Bit {{\r\n    x\r\n}}\r\n{suffix}"
-    );
+    let expected =
+        format!("{prefix}/// 雪😀\r\nfn selected(x: Bit) -> Bit {{\r\n    x\r\n}}\r\n{suffix}");
     let source_id = |source: &str| {
-        digest_files("qleisli.source.v1", &Files::from([("stdin.qli".into(), source.as_bytes().to_vec())]))
+        digest_files(
+            "qleisli.source.v1",
+            &Files::from([("stdin.qli".into(), source.as_bytes().to_vec())]),
+        )
     };
     let captured_id = source_id(&source);
     let output = buffer(
         root.path(),
         source.as_bytes(),
-        &["--style=standard", "--line-range", "4:4", "--edits", "--expect-source-id", &captured_id, "--format=json"],
+        &[
+            "--style=standard",
+            "--line-range",
+            "4:4",
+            "--edits",
+            "--expect-source-id",
+            &captured_id,
+            "--format=json",
+        ],
     );
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty());
@@ -266,7 +300,10 @@ fn editor_range_expands_to_documented_item_and_replays_against_utf8_crlf() {
     assert_eq!(result["source_id"], captured_id);
     assert_eq!(result["formatted_source_id"], source_id(&expected));
     assert_eq!(result["formatted"], expected);
-    assert_eq!(result["line_range"], serde_json::json!({"requested":{"start":4,"end":4},"expanded":{"start":2,"end":5}}));
+    assert_eq!(
+        result["line_range"],
+        serde_json::json!({"requested":{"start":4,"end":4},"expanded":{"start":2,"end":5}})
+    );
     let [edit] = result["edits"].as_array().unwrap().as_slice() else {
         panic!("expected one replacement: {:?}", result["edits"]);
     };
@@ -275,15 +312,27 @@ fn editor_range_expands_to_documented_item_and_replays_against_utf8_crlf() {
     assert!(start >= prefix.len() && end <= source.len() - suffix.len());
     for boundary in [start, end] {
         assert!(source.is_char_boundary(boundary));
-        assert_ne!(source.as_bytes().get(boundary.saturating_sub(1)..boundary + 1), Some(b"\r\n".as_slice()));
+        assert_ne!(
+            source
+                .as_bytes()
+                .get(boundary.saturating_sub(1)..boundary + 1),
+            Some(b"\r\n".as_slice())
+        );
     }
     let mut replayed = source.clone();
     replayed.replace_range(start..end, edit["replacement"].as_str().unwrap());
     assert_eq!(replayed, expected);
 
     let stale = buffer(
-        root.path(), expected.as_bytes(),
-        &["--line-range=4:4", "--edits", "--expect-source-id", &captured_id, "--format=json"],
+        root.path(),
+        expected.as_bytes(),
+        &[
+            "--line-range=4:4",
+            "--edits",
+            "--expect-source-id",
+            &captured_id,
+            "--format=json",
+        ],
     );
     assert_eq!(stale.status.code(), Some(1));
     let envelope: Envelope = serde_json::from_slice(&stale.stdout).unwrap();
@@ -470,22 +519,41 @@ fn editor_recovery_refuses_ambiguous_boundaries_and_non_editor_modes() {
 fn editor_range_merges_items_sharing_lines_and_check_keeps_the_candidate() {
     let root = root(&[]);
     let source = "use std::gate::{x,\nz};fn f(b:Bit)->Bit{\nb}\nfn untouched(b:Bit)->Bit{b}";
-    let expected = "use std::gate::{x, z};\nfn f(b: Bit) -> Bit {\n    b\n}\nfn untouched(b:Bit)->Bit{b}";
+    let expected =
+        "use std::gate::{x, z};\nfn f(b: Bit) -> Bit {\n    b\n}\nfn untouched(b:Bit)->Bit{b}";
     let output = buffer(
-        root.path(), source.as_bytes(),
-        &["--line-range=3:3", "--style=standard", "--edits", "--check", "--format=json"],
+        root.path(),
+        source.as_bytes(),
+        &[
+            "--line-range=3:3",
+            "--style=standard",
+            "--edits",
+            "--check",
+            "--format=json",
+        ],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(envelope.diagnostics[0].id, "formatting_required");
     let result = envelope.result.unwrap();
     assert_eq!(result["formatted"], expected);
-    assert_eq!(result["line_range"]["expanded"], serde_json::json!({"start":1,"end":3}));
+    assert_eq!(
+        result["line_range"]["expanded"],
+        serde_json::json!({"start":1,"end":3})
+    );
     assert!(!result["edits"].as_array().unwrap().is_empty());
     assert_eq!(result["updated_files"], serde_json::json!([]));
 
     let stable = buffer(
-        root.path(), expected.as_bytes(), &["--line-range=3:3", "--style=standard", "--edits", "--check", "--format=json"],
+        root.path(),
+        expected.as_bytes(),
+        &[
+            "--line-range=3:3",
+            "--style=standard",
+            "--edits",
+            "--check",
+            "--format=json",
+        ],
     );
     assert!(stable.status.success(), "{stable:?}");
     let envelope: Envelope = serde_json::from_slice(&stable.stdout).unwrap();
@@ -499,7 +567,9 @@ fn editor_replacement_covers_an_entire_crlf_pair() {
     let root = root(&[]);
     let source = "// outside\n// inside\r\n";
     let output = buffer(
-        root.path(), source.as_bytes(), &["--line-range=2:2", "--edits", "--format=json"],
+        root.path(),
+        source.as_bytes(),
+        &["--line-range=2:2", "--edits", "--format=json"],
     );
     assert!(output.status.success(), "{output:?}");
     let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
@@ -513,7 +583,8 @@ fn editor_replacement_covers_an_entire_crlf_pair() {
 
 #[test]
 fn file_editor_preview_and_stale_identity_keep_sources_unchanged() {
-    let source = "fn preserve(b:Bit)->Bit{b}\r\nfn selected(b:Bit)->Bit{b}\r\nfn outside(b:Bit)->Bit{b}\n";
+    let source =
+        "fn preserve(b:Bit)->Bit{b}\r\nfn selected(b:Bit)->Bit{b}\r\nfn outside(b:Bit)->Bit{b}\n";
     let expected = "fn preserve(b:Bit)->Bit{b}\r\nfn selected(b: Bit) -> Bit {\r\n    b\r\n}\r\nfn outside(b:Bit)->Bit{b}\n";
     let root = root(&[("module.qli", source)]);
     let file = root.path().join("module.qli");
@@ -546,7 +617,10 @@ fn file_editor_preview_and_stale_identity_keep_sources_unchanged() {
     let applied = run(&["--line-range=2:2", "--expect-source-id", source_id]);
     assert!(applied.status.success(), "{applied:?}");
     let applied: Envelope = serde_json::from_slice(&applied.stdout).unwrap();
-    assert_eq!(applied.result.unwrap()["formatted_source_id"], report["formatted_source_id"]);
+    assert_eq!(
+        applied.result.unwrap()["formatted_source_id"],
+        report["formatted_source_id"]
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), expected);
 }
 
@@ -562,20 +636,36 @@ fn editor_range_usage_and_empty_source_are_explicit() {
         vec!["--expect-source-id=invalid"],
         vec!["--edits"],
     ] {
-        assert_eq!(buffer(root.path(), b"", &arguments).status.code(), Some(2), "{arguments:?}");
+        assert_eq!(
+            buffer(root.path(), b"", &arguments).status.code(),
+            Some(2),
+            "{arguments:?}"
+        );
     }
     let directory = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
         .arg(root.path())
         .args(["--line-range=1:1", "--format=json"])
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert_eq!(directory.status.code(), Some(2), "{directory:?}");
 
-    let empty = buffer(root.path(), b"", &["--line-range=1:1", "--edits", "--format=json"]);
+    let empty = buffer(
+        root.path(),
+        b"",
+        &["--line-range=1:1", "--edits", "--format=json"],
+    );
     assert!(empty.status.success(), "{empty:?}");
-    let result = serde_json::from_slice::<Envelope>(&empty.stdout).unwrap().result.unwrap();
+    let result = serde_json::from_slice::<Envelope>(&empty.stdout)
+        .unwrap()
+        .result
+        .unwrap();
     assert_eq!(result["edits"], serde_json::json!([]));
     assert_eq!(result["formatted"], "");
-    let off_end = buffer(root.path(), b"\r\n", &["--line-range=3:3", "--edits", "--format=json"]);
+    let off_end = buffer(
+        root.path(),
+        b"\r\n",
+        &["--line-range=3:3", "--edits", "--format=json"],
+    );
     assert_eq!(off_end.status.code(), Some(1));
     let envelope: Envelope = serde_json::from_slice(&off_end.stdout).unwrap();
     assert_eq!(envelope.diagnostics[0].id, "invalid_line_range");
@@ -652,14 +742,33 @@ fn input_and_candidate_byte_limits_are_distinct_without_writes() {
             assert_eq!(result["updated_files"], serde_json::json!([]));
         }
     };
-    assert_limit(format_files(&path), "large.qli", "format_candidate_limit", true);
-    assert_limit(format_files(dir.path()), "large.qli", "format_candidate_limit", true);
+    assert_limit(
+        format_files(&path),
+        "large.qli",
+        "format_candidate_limit",
+        true,
+    );
+    assert_limit(
+        format_files(dir.path()),
+        "large.qli",
+        "format_candidate_limit",
+        true,
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
-    assert_eq!(fs::read_to_string(dir.path().join("a.qli")).unwrap(), SOURCE);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.qli")).unwrap(),
+        SOURCE
+    );
 
     assert_limit(
-        buffer(dir.path(), source.as_bytes(), &["--style=standard", "--format=json"]),
-        "stdin.qli", "format_candidate_limit", true,
+        buffer(
+            dir.path(),
+            source.as_bytes(),
+            &["--style=standard", "--format=json"],
+        ),
+        "stdin.qli",
+        "format_candidate_limit",
+        true,
     );
     let raw = buffer(dir.path(), source.as_bytes(), &[]);
     assert_eq!(raw.status.code(), Some(1));
@@ -671,13 +780,17 @@ fn input_and_candidate_byte_limits_are_distinct_without_writes() {
     assert_eq!(fs::read_to_string(&path).unwrap(), oversized);
     assert_limit(
         buffer(dir.path(), oversized.as_bytes(), &["--format=json"]),
-        "stdin.qli", "limit", false,
+        "stdin.qli",
+        "limit",
+        false,
     );
 }
 
 #[test]
 fn aggregate_candidate_limit_is_distinct_from_the_file_limit() {
-    let original = (0..17).map(|i| (format!("{i:02}.qli"), Vec::new())).collect();
+    let original = (0..17)
+        .map(|i| (format!("{i:02}.qli"), Vec::new()))
+        .collect();
     let oversized = (0..17)
         .map(|i| (format!("{i:02}.qli"), vec![b' '; FILE_BYTES as usize]))
         .collect();
@@ -911,10 +1024,19 @@ unitary fn f(q: Q<Bit>) -> Q<Bit> {
     let original = files(source);
     let formatted = format_files(&original).unwrap();
     let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-    assert!(text.contains("// Copyright notice.\n\n// Section.\n\nunitary"), "{text}");
-    assert!(text.contains("-> Q<Bit> {\n    let q = qfor static k in 0..3"), "{text}");
+    assert!(
+        text.contains("// Copyright notice.\n\n// Section.\n\nunitary"),
+        "{text}"
+    );
+    assert!(
+        text.contains("-> Q<Bit> {\n    let q = qfor static k in 0..3"),
+        "{text}"
+    );
     assert!(text.contains("};\n\n    // Stage two."), "{text}");
-    assert!(text.contains("|data, auxiliary| (data, auxiliary)"), "{text}");
+    assert!(
+        text.contains("|data, auxiliary| (data, auxiliary)"),
+        "{text}"
+    );
     assert!(text.ends_with("    }\n}\n"), "{text}");
     validate_formatted(&original, &formatted).unwrap();
     assert_eq!(format_files(&formatted).unwrap(), formatted);
@@ -933,10 +1055,21 @@ fn default_width_prioritizes_outer_parameter_and_call_boundaries() {
     let formatted = format_files(&original).unwrap();
     let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
     assert!(text.contains("combine(\n        first_register: Q<((Bit, Bit), (Bit, Bit))>,\n        second_register: Q<((Bit, Bit), (Bit, Bit))>,"), "{text}");
-    assert!(text.contains("demonstration()\n        -> Q<(((Bit, Bit), (Bit, Bit)), ((Bit, Bit), (Bit, Bit)))>"), "{text}");
+    assert!(
+        text.contains(
+            "demonstration()\n        -> Q<(((Bit, Bit), (Bit, Bit)), ((Bit, Bit), (Bit, Bit)))>"
+        ),
+        "{text}"
+    );
     assert!(text.contains("combine_everything_together(\n"), "{text}");
-    assert!(text.contains("join(join(init0(), init0()), join(init0(), init0())),\n"), "{text}");
-    assert!(text.lines().all(|line| line.chars().count() <= 100), "{text}");
+    assert!(
+        text.contains("join(join(init0(), init0()), join(init0(), init0())),\n"),
+        "{text}"
+    );
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 100),
+        "{text}"
+    );
     validate_formatted(&original, &formatted).unwrap();
     assert_eq!(format_files(&formatted).unwrap(), formatted);
 }
@@ -1072,7 +1205,9 @@ fn diff_is_utf8_line_oriented_and_bounded() {
 fn diff_realigns_repeated_unchanged_lines_after_an_insertion() {
     let repeated = "// first\n// second\n".repeat(10_000);
     let original = files(&format!("// old top\n{repeated}// old bottom\n"));
-    let formatted = files(&format!("// new top\n// inserted\n{repeated}// new bottom\n"));
+    let formatted = files(&format!(
+        "// new top\n// inserted\n{repeated}// new bottom\n"
+    ));
     let changes = diff(&original, &formatted);
     assert!(changes.contains("+// new top\n+// inserted\n"), "{changes}");
     assert!(changes.contains("+// new bottom\n"), "{changes}");
@@ -1110,7 +1245,10 @@ fn mixed_line_endings_show_the_affected_line() {
     let original = files("// first\r\n// second\n");
     let formatted = format_files(&original).unwrap();
     let changes = diff(&original, &formatted);
-    assert!(changes.contains("@@ -2,1 +2,1 @@\n-// second\n+// second\n\\ CRLF line ending\n"), "{changes}");
+    assert!(
+        changes.contains("@@ -2,1 +2,1 @@\n-// second\n+// second\n\\ CRLF line ending\n"),
+        "{changes}"
+    );
 }
 
 #[test]
@@ -1118,7 +1256,10 @@ fn patch_and_file_list_modes_conflict_in_human_and_json_output() {
     let root = root(&[("main.qli", SOURCE)]);
     for (args, json) in [
         (vec!["--emit=diff", "-l"], false),
-        (vec!["--files-with-diff", "--emit", "diff", "--format=json"], true),
+        (
+            vec!["--files-with-diff", "--emit", "diff", "--format=json"],
+            true,
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
             .current_dir(root.path())
@@ -1138,7 +1279,10 @@ fn patch_and_file_list_modes_conflict_in_human_and_json_output() {
             assert!(String::from_utf8_lossy(&output.stderr).contains(message));
         }
     }
-    assert_eq!(fs::read_to_string(root.path().join("main.qli")).unwrap(), SOURCE);
+    assert_eq!(
+        fs::read_to_string(root.path().join("main.qli")).unwrap(),
+        SOURCE
+    );
 }
 
 #[test]
@@ -1155,9 +1299,17 @@ fn emitted_patches_replay_exactly_with_git_apply() {
         ("lf.qli", "fn f(b:Bit)->Bit{b}\n", false),
         ("whitespace.qli", "  \n", false),
         ("crlf.qli", "fn f(b:Bit)->Bit{b}\r\n", false),
-        ("mixed.qli", "// first\r\n// second\nfn f(b:Bit)->Bit{b}\r\n", false),
+        (
+            "mixed.qli",
+            "// first\r\n// second\nfn f(b:Bit)->Bit{b}\r\n",
+            false,
+        ),
         ("雪 with space.qli", "fn f(b:Bit)->Bit{b}", false),
-        ("mixed\tpath.qli", "// first\n// second\r\nfn f(b:Bit)->Bit{b}", false),
+        (
+            "mixed\tpath.qli",
+            "// first\n// second\r\nfn f(b:Bit)->Bit{b}",
+            false,
+        ),
         ("distant.qli", distant.as_str(), false),
         ("large.qli", large.as_str(), true),
     ] {
@@ -1174,7 +1326,10 @@ fn emitted_patches_replay_exactly_with_git_apply() {
         assert!(candidate.status.success(), "{label} {candidate:?}");
         let patch = run(&["--emit=diff", "--color=always"]);
         assert!(patch.status.success(), "{label} {patch:?}");
-        assert_eq!(fs::read(root.path().join(label)).unwrap(), source.as_bytes());
+        assert_eq!(
+            fs::read(root.path().join(label)).unwrap(),
+            source.as_bytes()
+        );
         if configure_lf {
             assert!(patch.stdout.len() > 64 * 1024);
             let check = run(&["--check", "--color=never"]);
@@ -1191,7 +1346,13 @@ fn emitted_patches_replay_exactly_with_git_apply() {
 
         let mut git = Command::new("git")
             .current_dir(root.path())
-            .args(["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", "-"])
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "apply",
+                "--whitespace=nowarn",
+                "-",
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1200,9 +1361,16 @@ fn emitted_patches_replay_exactly_with_git_apply() {
         git.stdin.take().unwrap().write_all(&patch.stdout).unwrap();
         let applied = git.wait_with_output().unwrap();
         assert!(applied.status.success(), "{label} {applied:?}");
-        assert_eq!(fs::read(root.path().join(label)).unwrap(), candidate.stdout, "{label}");
+        assert_eq!(
+            fs::read(root.path().join(label)).unwrap(),
+            candidate.stdout,
+            "{label}"
+        );
         let clean = run(&["--emit=diff"]);
-        assert!(clean.status.success() && clean.stdout.is_empty(), "{label} {clean:?}");
+        assert!(
+            clean.status.success() && clean.stdout.is_empty(),
+            "{label} {clean:?}"
+        );
     }
 }
 
@@ -1218,7 +1386,8 @@ fn parent_directory_input_matches_its_absolute_spelling() {
             .current_dir(&child)
             .arg(path)
             .args(["--check", "--format=json"])
-            .output().unwrap();
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{output:?}");
         output.stdout
     };
@@ -1296,7 +1465,11 @@ fn configuration_precedence_reports_effective_settings_and_exact_file_identity()
     let root = root(&[("nested/main.qli", "fn f(c:Bit,b:Bit)->Bit{if c {b}else{0}}")]);
     let config = b"style = 'legacy'\ntab_spaces = 2\nnewline_style = 'crlf'\nhard_tabs = true\nsingle_line_if_else_max_width = 30\n";
     fs::write(root.path().join("nested/.qlifmt.toml"), config).unwrap();
-    fs::write(root.path().join("qlifmt.toml"), "this is deliberately invalid").unwrap();
+    fs::write(
+        root.path().join("qlifmt.toml"),
+        "this is deliberately invalid",
+    )
+    .unwrap();
     let cli = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_qlifmt"))
             .current_dir(root.path())
@@ -1306,10 +1479,17 @@ fn configuration_precedence_reports_effective_settings_and_exact_file_identity()
     };
     let defaults = cli(&["--print-config=default"]);
     assert!(defaults.status.success(), "{defaults:?}");
-    assert!(String::from_utf8(defaults.stdout).unwrap().contains("style = \"standard\""));
+    assert!(
+        String::from_utf8(defaults.stdout)
+            .unwrap()
+            .contains("style = \"standard\"")
+    );
     let current = cli(&[
-        "nested/main.qli", "--print-config=current", "--style=standard",
-        "--config-option=tab_spaces=3", "--format=json",
+        "nested/main.qli",
+        "--print-config=current",
+        "--style=standard",
+        "--config-option=tab_spaces=3",
+        "--format=json",
     ]);
     assert!(current.status.success(), "{current:?}");
     let envelope: Envelope = serde_json::from_slice(&current.stdout).unwrap();
@@ -1321,17 +1501,29 @@ fn configuration_precedence_reports_effective_settings_and_exact_file_identity()
     assert_eq!(resolved["origins"]["style"], "command_line");
     assert_eq!(resolved["origins"]["hard_tabs"], "file");
     assert_eq!(resolved["origins"]["max_width"], "default");
-    assert_eq!(resolved["config_id"], digest_files(
-        "qlifmt.configuration.v1",
-        &Files::from([("qlifmt.toml".into(), config.to_vec())]),
-    ));
+    assert_eq!(
+        resolved["config_id"],
+        digest_files(
+            "qlifmt.configuration.v1",
+            &Files::from([("qlifmt.toml".into(), config.to_vec())]),
+        )
+    );
     let formatted = cli(&[
-        "nested/main.qli", "--style=standard", "--config-option=tab_spaces=3",
+        "nested/main.qli",
+        "--style=standard",
+        "--config-option=tab_spaces=3",
         "--emit=stdout",
     ]);
     assert!(formatted.status.success(), "{formatted:?}");
-    assert_eq!(formatted.stdout, b"fn f(c: Bit, b: Bit) -> Bit {\r\n\tif c { b } else { 0 }\r\n}\r\n");
-    let minimal = cli(&["nested/main.qli", "--print-config=minimal", "--style=standard"]);
+    assert_eq!(
+        formatted.stdout,
+        b"fn f(c: Bit, b: Bit) -> Bit {\r\n\tif c { b } else { 0 }\r\n}\r\n"
+    );
+    let minimal = cli(&[
+        "nested/main.qli",
+        "--print-config=minimal",
+        "--style=standard",
+    ]);
     assert!(minimal.status.success(), "{minimal:?}");
     let minimal = String::from_utf8(minimal.stdout).unwrap();
     assert!(minimal.contains("hard_tabs = true"));
@@ -1342,8 +1534,17 @@ fn configuration_precedence_reports_effective_settings_and_exact_file_identity()
     for args in [
         vec!["nested/main.qli"],
         vec!["nested/main.qli", "--config=qlifmt.toml"],
-        vec!["nested/main.qli", "--config=nested/qlifmt.toml", "--config-option=max_width=15"],
-        vec!["nested/main.qli", "--config=nested/qlifmt.toml", "--config-option=tab_spaces=4", "--config-option=tab_spaces=6"],
+        vec![
+            "nested/main.qli",
+            "--config=nested/qlifmt.toml",
+            "--config-option=max_width=15",
+        ],
+        vec![
+            "nested/main.qli",
+            "--config=nested/qlifmt.toml",
+            "--config-option=tab_spaces=4",
+            "--config-option=tab_spaces=6",
+        ],
     ] {
         let mut args = args;
         args.push("--format=json");
@@ -1400,7 +1601,10 @@ fn explicit_files_are_captured_together_and_backups_keep_original_bytes() {
     assert!(applied.stdout.is_empty());
     assert_eq!(fs::read(&first).unwrap(), FORMATTED.as_bytes());
     assert_eq!(fs::read(&second).unwrap(), FORMATTED.as_bytes());
-    assert_eq!(fs::read(root.path().join("a/one.qli.bk")).unwrap(), SOURCE.as_bytes());
+    assert_eq!(
+        fs::read(root.path().join("a/one.qli.bk")).unwrap(),
+        SOURCE.as_bytes()
+    );
     assert_eq!(fs::read(&backup).unwrap(), SOURCE.as_bytes());
     assert!(run(&["--backup"]).status.success());
 }
@@ -1418,23 +1622,44 @@ fn transforms_are_independent_opt_ins_and_keep_ineligible_tokens() {
         ("reorder_imports=true", "{x, z}", "((b))"),
         ("remove_nested_parens=true", "{z, x}", "(b)"),
     ] {
-        let output = buffer(root.path(), source.as_bytes(), &["--config-option", setting]);
+        let output = buffer(
+            root.path(),
+            source.as_bytes(),
+            &["--config-option", setting],
+        );
         assert!(output.status.success(), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
         let formatted = String::from_utf8(output.stdout).unwrap();
         assert!(formatted.contains(imports), "{formatted}");
-        assert!(formatted.contains(&format!("    {result}\n")), "{formatted}");
-        let again = buffer(root.path(), formatted.as_bytes(), &["--config-option", setting]);
+        assert!(
+            formatted.contains(&format!("    {result}\n")),
+            "{formatted}"
+        );
+        let again = buffer(
+            root.path(),
+            formatted.as_bytes(),
+            &["--config-option", setting],
+        );
         assert_eq!(again.stdout, formatted.as_bytes());
         assert!(again.stderr.is_empty(), "{again:?}");
     }
     let ineligible = b"#![no_implicit_prelude]\n/// Public gates\npub use std::gate::{z,x};\nfn id(b:Bit)->Bit{((/* retain */b))}\n";
-    let output = buffer(root.path(), ineligible, &[
-        "--config-option=reorder_imports=true", "--config-option=remove_nested_parens=true",
-    ]);
+    let output = buffer(
+        root.path(),
+        ineligible,
+        &[
+            "--config-option=reorder_imports=true",
+            "--config-option=remove_nested_parens=true",
+        ],
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, buffer(root.path(), ineligible, &[]).stdout);
-    assert_eq!(String::from_utf8_lossy(&output.stderr).matches("format_transform_skipped").count(), 2);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr)
+            .matches("format_transform_skipped")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -1460,7 +1685,10 @@ fn token_transforms_are_quiet_when_no_rewrite_is_needed() {
         assert!(checked.status.success(), "{source:?} {checked:?}");
         let envelope: Envelope = serde_json::from_slice(&checked.stdout).unwrap();
         assert!(envelope.diagnostics.is_empty(), "{source:?} {envelope:?}");
-        assert_eq!(envelope.result.unwrap()["changed_files"], serde_json::json!([]));
+        assert_eq!(
+            envelope.result.unwrap()["changed_files"],
+            serde_json::json!([])
+        );
     }
 
     let rewritten = buffer(root.path(), b"fn f(b:Bit)->Bit{(((b)))}", &options[..3]);
@@ -1477,13 +1705,18 @@ fn editor_can_format_one_complete_statement_without_touching_its_function() {
     let root = root(&[]);
     let source = "fn f(b:Bit)->Bit{\r\nlet first=b;\r\nlet other=first;\nother\n}\n";
     let expected = "fn f(b:Bit)->Bit{\r\n    let first = b;\r\nlet other=first;\nother\n}\n";
-    let output = buffer(root.path(), source.as_bytes(), &[
-        "--line-range=2:2", "--edits", "--format=json",
-    ]);
+    let output = buffer(
+        root.path(),
+        source.as_bytes(),
+        &["--line-range=2:2", "--edits", "--format=json"],
+    );
     assert!(output.status.success(), "{output:?}");
     let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
     let result = envelope.result.unwrap();
-    assert_eq!(result["line_range"]["expanded"], serde_json::json!({"start":2,"end":2}));
+    assert_eq!(
+        result["line_range"]["expanded"],
+        serde_json::json!({"start":2,"end":2})
+    );
     assert_eq!(result["formatted"], expected);
     let edit = &result["edits"][0];
     let mut candidate = source.to_owned();
@@ -1511,8 +1744,14 @@ fn standard_layout_supports_call_record_chain_and_parameter_settings() {
     let output = buffer(root.path(), source.as_bytes(), &options);
     assert!(output.status.success(), "{output:?}");
     let text = std::str::from_utf8(&output.stdout).unwrap();
-    assert!(text.contains("fn take(\n    first: Bit,\n    second: Bit\n) -> R"), "{text}");
-    assert!(text.contains("    R { first: first, second: second }"), "{text}");
+    assert!(
+        text.contains("fn take(\n    first: Bit,\n    second: Bit\n) -> R"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    R { first: first, second: second }"),
+        "{text}"
+    );
     assert!(text.contains("    take(\n"), "{text}");
     assert!(text.contains("        .first,\n"), "{text}");
     assert!(text.contains("        .second\n"), "{text}");
@@ -1533,8 +1772,14 @@ fn record_literal_width_leaves_named_field_types_indented() {
     );
     assert!(output.status.success(), "{output:?}");
     let text = std::str::from_utf8(&output.stdout).unwrap();
-    assert!(text.contains("struct Record {\n    first: E,\n    second: E\n}\n"), "{text}");
-    assert!(text.contains("    Record { first: e, second: e }\n"), "{text}");
+    assert!(
+        text.contains("struct Record {\n    first: E,\n    second: E\n}\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    Record { first: e, second: e }\n"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1543,7 +1788,10 @@ fn standard_places_ordinary_match_arms_and_preserves_typed_syntax() {
     let original = files(source);
     let formatted = format_files(&original).unwrap();
     let text = std::str::from_utf8(&formatted["library.qli"]).unwrap();
-    assert!(text.contains("        Sign::Up => 1,\n        Sign::Down => 0\n"), "{text}");
+    assert!(
+        text.contains("        Sign::Up => 1,\n        Sign::Down => 0\n"),
+        "{text}"
+    );
     validate_formatted(&original, &formatted).unwrap();
     assert_eq!(format_files(&formatted).unwrap(), formatted);
 }
@@ -1553,7 +1801,10 @@ fn token_rewrites_respect_the_original_and_explicit_newline_conventions() {
     let root = root(&[]);
     let source = b"fn f(b:Bit)->Bit{(\r\n(b))}\n";
     let expected = "fn f(b: Bit) -> Bit {\n    (b)\n}\n";
-    for (setting, newline) in [(None, "\r\n"), (Some("--config-option=newline_style='lf'"), "\n")] {
+    for (setting, newline) in [
+        (None, "\r\n"),
+        (Some("--config-option=newline_style='lf'"), "\n"),
+    ] {
         let mut args = vec!["--config-option=remove_nested_parens=true"];
         args.extend(setting);
         let output = buffer(root.path(), source, &args);
@@ -1566,7 +1817,10 @@ fn token_rewrites_respect_the_original_and_explicit_newline_conventions() {
 fn token_rewrites_apply_size_limits_to_the_input_and_final_candidate() {
     let root = root(&[]);
     let source = b"enum E{A,B}\nfn f(e:E,b:Bit)->Bit{match e{E::A=>0,E::B=>{b}}}";
-    let args = ["--config-option=match_block_trailing_comma=true", "--format=json"];
+    let args = [
+        "--config-option=match_block_trailing_comma=true",
+        "--format=json",
+    ];
 
     let mut padded = source.to_vec();
     padded.resize(FILE_BYTES as usize, b' ');
@@ -1616,7 +1870,11 @@ fn block_arm_commas_are_opt_in_and_keep_qif_and_comments_untouched() {
 #[test]
 fn a_configuration_can_list_misformatted_files_during_apply() {
     let root = root(&[("one.qli", SOURCE), ("two.qli", FORMATTED)]);
-    fs::write(root.path().join("qlifmt.toml"), "print_misformatted_file_names=true\n").unwrap();
+    fs::write(
+        root.path().join("qlifmt.toml"),
+        "print_misformatted_file_names=true\n",
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
         .current_dir(root.path())
         .arg(".")
@@ -1624,7 +1882,10 @@ fn a_configuration_can_list_misformatted_files_during_apply() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"one.qli\n");
-    assert_eq!(fs::read(root.path().join("one.qli")).unwrap(), FORMATTED.as_bytes());
+    assert_eq!(
+        fs::read(root.path().join("one.qli")).unwrap(),
+        FORMATTED.as_bytes()
+    );
 }
 
 #[cfg(unix)]
@@ -1640,7 +1901,10 @@ fn explicit_file_lists_reject_aliases_before_any_updates() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let envelope: Envelope = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(envelope.diagnostics[0].id, "input");
-    assert_eq!(fs::read(root.path().join("one.qli")).unwrap(), SOURCE.as_bytes());
+    assert_eq!(
+        fs::read(root.path().join("one.qli")).unwrap(),
+        SOURCE.as_bytes()
+    );
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
 }
 
@@ -1762,14 +2026,20 @@ fn signature_uses_the_printed_width_at_a_comparison_boundary() {
         let narrow = format!("--config-option=max_width={}", width - 1);
         let output = buffer(root.path(), source.as_bytes(), &[&exact]);
         assert!(output.status.success(), "{output:?}");
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("{header}\n    b\n}}\n"));
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("{header}\n    b\n}}\n")
+        );
 
         let output = buffer(root.path(), source.as_bytes(), &[&narrow]);
         assert!(output.status.success(), "{output:?}");
         let formatted = std::str::from_utf8(&output.stdout).unwrap();
         assert!(formatted.contains(&format!("\n        requires n {operator} 0 {{\n")));
         assert!(formatted.lines().all(|line| line.chars().count() < width));
-        assert_eq!(buffer(root.path(), &output.stdout, &[&narrow]).stdout, output.stdout);
+        assert_eq!(
+            buffer(root.path(), &output.stdout, &[&narrow]).stdout,
+            output.stdout
+        );
     }
 }
 
@@ -1971,25 +2241,52 @@ fn write_preflight_refuses_linked_and_read_only_inputs_before_any_effects() {
 
 #[test]
 fn inline_comments_before_clauses_and_list_elements_stabilize_after_one_write() {
-    let first = format!("fn f[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> /* {} */ requires Applicable(U) {{\n    U(q)\n}}\n", "c".repeat(40));
-    let second = format!("observe fn main(message: Bit, left: Q<Bit>, right: Q<Bit>) -> (Bit, (Bit, Bit)) {{\n    (message, measure(left, /* {} */ right))\n}}\n", "c".repeat(59));
+    let first = format!(
+        "fn f[const U: Op<Bit>](q: Q<Bit>) -> Q<Bit> /* {} */ requires Applicable(U) {{\n    U(q)\n}}\n",
+        "c".repeat(40)
+    );
+    let second = format!(
+        "observe fn main(message: Bit, left: Q<Bit>, right: Q<Bit>) -> (Bit, (Bit, Bit)) {{\n    (message, measure(left, /* {} */ right))\n}}\n",
+        "c".repeat(59)
+    );
     let dir = root(&[("a.qli", &first), ("b.qli", &second)]);
     for args in [vec!["."], vec![".", "--check"]] {
-        let result = Command::new(env!("CARGO_BIN_EXE_qlifmt")).current_dir(dir.path()).args(args).output().unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
         assert!(result.status.success(), "{result:?}");
     }
-    assert!(fs::read_to_string(dir.path().join("a.qli")).unwrap().contains("\n        requires Applicable(U)"));
+    assert!(
+        fs::read_to_string(dir.path().join("a.qli"))
+            .unwrap()
+            .contains("\n        requires Applicable(U)")
+    );
 }
 
 #[cfg(unix)]
 #[test]
 fn explicit_config_resolves_parent_alias_but_refuses_leaf_alias() {
-    let dir = root(&[("src/a.qli", SOURCE), ("real/style.toml", "tab_spaces = 2\n")]);
+    let dir = root(&[
+        ("src/a.qli", SOURCE),
+        ("real/style.toml", "tab_spaces = 2\n"),
+    ]);
     std::os::unix::fs::symlink("real", dir.path().join("alias")).unwrap();
     std::os::unix::fs::symlink("style.toml", dir.path().join("real/leaf")).unwrap();
-    let format = |path: &str| Command::new(env!("CARGO_BIN_EXE_qlifmt")).current_dir(dir.path()).args(["src", "--config", path]).output().unwrap();
+    let format = |path: &str| {
+        Command::new(env!("CARGO_BIN_EXE_qlifmt"))
+            .current_dir(dir.path())
+            .args(["src", "--config", path])
+            .output()
+            .unwrap()
+    };
     assert!(format("alias/style.toml").status.success());
-    assert!(fs::read_to_string(dir.path().join("src/a.qli")).unwrap().contains("\n  q\n"));
+    assert!(
+        fs::read_to_string(dir.path().join("src/a.qli"))
+            .unwrap()
+            .contains("\n  q\n")
+    );
     assert!(!format("alias/leaf").status.success());
 }
 

@@ -157,7 +157,7 @@ class GraphCLI(unittest.TestCase):
         other = Path(os.environ["QLIRGO_SECOND_BUILD"]).resolve(strict=True)
         app = self.empty_qrate("app", "app", '[dependencies]\nlib = { path = "../lib" }\n')
         lib = self.empty_qrate("lib", "lib")
-        (lib / "src/lib.qli").write_text("pub fn f() -> Bit { 0 }")
+        (lib / "src/lib.qli").write_text("use std::gate::z; pub fn f() -> Bit { 0 }")
         self.cli(app, "lock")
         lock = app / "Qlirgo.lock"
         original = lock.read_bytes()
@@ -170,6 +170,31 @@ class GraphCLI(unittest.TestCase):
                 self.assertEqual(diagnostic["id"], "lock_toolchain")
                 self.assertIn("--trial", diagnostic["suggestion"])
             self.assertEqual(lock.read_bytes(), original)
+
+        def review(binary, *args, expected):
+            proc = subprocess.run([binary, "lint", "--review", "--format=json", *args], cwd=app,
+                                  capture_output=True, timeout=180)
+            self.assertEqual(proc.returncode, expected, (proc.stdout[:1200], proc.stderr))
+            report = json.loads(proc.stdout)
+            self.assertEqual(report["command"], "lint-review")
+            self.assertEqual(report["result"]["qleisli_check"]["status"], "passed")
+            self.assertEqual([d["id"] for d in report["diagnostics"]], ["unused_import"])
+            return proc.stdout, report["result"]
+
+        saved, before = review(BINARY, expected=0)
+        (self.home / "review.json").write_bytes(saved)
+        gate = ("--baseline=../review.json", "--deny-new-warnings")
+        _, repeated = review(BINARY, *gate, expected=0)
+        self.assertEqual(repeated["review"]["comparison"]["existing"], 1)
+        _, after = review(other, *gate, expected=1)
+        self.assertEqual(before["tool"]["version"], after["tool"]["version"])
+        self.assertNotEqual(before["tool"]["executable_sha256"], after["tool"]["executable_sha256"])
+        self.assertEqual(after["review"]["comparison"]["status"], "incompatible_toolchain")
+        finding, = after["review"]["findings"]
+        self.assertEqual(finding["owner"], "lib")
+        self.assertEqual(finding["comparison"]["status"], "uncompared")
+        self.assertEqual(finding["finding_id"], before["review"]["findings"][0]["finding_id"])
+        self.assertEqual(lock.read_bytes(), original)
 
     def test_checker_digest_and_tool_drift(self):
         app = self.empty_qrate("app", "app")

@@ -134,3 +134,12 @@ Replacement creates a new file with the directory's ACL inheritance.
 File-specific extended attributes and ACLs are discarded. An explicit
 `lint_postcheck` error means the file was already replaced when final
 verification failed.
+
+## Compare the review workflow
+
+The [pinned Clippy comparison](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-clippy-compatibility.md#review-workflows-unreleased)
+records the commands, exit codes and manual lookups for the same classical
+return pattern. Try the explanation, diagnose an allowance and review a
+second occurrence. An attempted allowance under `forbid` fails on both
+sides. The comparison uses test inputs and can run offline once the two
+toolchains and checker are available.

@@ -676,6 +676,28 @@ def verify_project_workflow(binary, environment):
 
 
 def verify(source_root, bin_dir, qleisli_source_root=None, versions=DEFAULT_VERSIONS):
+    _verify(source_root, bin_dir, qleisli_source_root, versions, rehearsal=False)
+
+
+def verify_source_pair(source_root, bin_dir, qleisli_source_root):
+    """Exercise the same runtime checks on the unpublished 0.3.5 companion."""
+    from stage_v035 import LOCKS, VERSION
+    for workspace, digest in LOCKS.items():
+        lock = source_root / workspace / "Cargo.lock"
+        require(hashlib.sha256(lock.read_bytes()).hexdigest() == digest, "Source pair lock drift: " + workspace)
+    _verify(source_root, bin_dir, qleisli_source_root, RegistryVersions(VERSION, VERSION), rehearsal=True)
+
+
+def check_publication_mode(manifest, *, rehearsal):
+    value = tomllib.loads(manifest)["package"]["publish"]
+    if rehearsal:
+        require(value is False, "Source pair must remain unpublished")
+    else:
+        require(value == ["crates-io"] and re.search(r'^publish\s*=\s*\["crates-io"\]\s*$', manifest, re.MULTILINE),
+                "Qlirgo package must target crates.io")
+
+
+def _verify(source_root, bin_dir, qleisli_source_root, versions, *, rehearsal):
     require(qleisli_source_root is not None, "Developer verification requires explicit --qleisli-source-root")
     std, source_pins = expected_std(qleisli_source_root, expected_product=versions.support, expected_package="qleisli-tooling")
     checker, native_env = native_environment()
@@ -697,7 +719,7 @@ def verify(source_root, bin_dir, qleisli_source_root=None, versions=DEFAULT_VERS
         require(re.search(r'^rust-version\s*=\s*"1\.85"\s*$', manifest, re.MULTILINE), "Incorrect MSRV: " + label)
         if label == "Cargo.toml":
             require(re.search(r'^name\s*=\s*"qlirgo"\s*$', manifest, re.MULTILINE), "Incorrect crates.io package name")
-            require(re.search(r'^publish\s*=\s*\["crates-io"\]\s*$', manifest, re.MULTILINE), "Qlirgo package must target crates.io")
+            check_publication_mode(manifest, rehearsal=rehearsal)
         else:
             require(re.search(r'^publish\s*=\s*false\s*$', manifest, re.MULTILINE), "Internal developer package must remain unpublished: " + label)
         require(re.search(r'^unsafe_code\s*=\s*"forbid"\s*$', manifest, re.MULTILINE), "Unsafe code must remain forbidden: " + label)
