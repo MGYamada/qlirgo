@@ -50,6 +50,11 @@ impl Scaffold {
     }
 }
 
+pub(super) struct ReviewSelection {
+    pub baseline: Option<PathBuf>,
+    pub deny_new_warnings: bool,
+}
+
 pub(super) enum Request {
     Help,
     Version,
@@ -77,7 +82,7 @@ pub(super) enum Request {
         manifest: Option<PathBuf>,
     },
     Lint {
-        review: bool,
+        review: Option<ReviewSelection>,
         input: SourceSelection,
         executable: Option<PathBuf>,
         lint_config: Option<PathBuf>,
@@ -116,7 +121,9 @@ impl Request {
             Self::Scaffold { kind, .. } => kind.name(),
             Self::Metadata { .. } => "metadata",
             Self::Qrate { operation, .. } => operation.name(),
-            Self::Lint { review: true, .. } => "lint-review",
+            Self::Lint {
+                review: Some(_), ..
+            } => "lint-review",
             Self::Lint { .. } => "lint",
             Self::Format { .. } => "fmt",
             Self::Document { .. } => "doc",

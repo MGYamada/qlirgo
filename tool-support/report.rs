@@ -334,6 +334,31 @@ fn review_location(output: &mut impl Write, location: &Value) -> io::Result<()> 
 
 fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
     let text = |value: &Value| diagnostic_text(value.as_str().unwrap_or(""));
+    let comparison = &review["comparison"];
+    if comparison.is_object() {
+        writeln!(
+            output,
+            "  Baseline  {}  {}",
+            text(&comparison["baseline_id"]),
+            text(&comparison["status"])
+        )?;
+        if comparison["status"] == "compared" {
+            writeln!(
+                output,
+                "  {} new, {} existing, {} ambiguous, at least {} new overall, {} unmatched previous",
+                comparison["new"],
+                comparison["existing"],
+                comparison["ambiguous"],
+                comparison["minimum_new"],
+                comparison["unmatched_previous"]
+            )?;
+        }
+    }
+    if review["deny_warnings"] == true {
+        writeln!(output, "  All warnings fail this review.")?;
+    } else if review["deny_new_warnings"] == true {
+        writeln!(output, "  New or ambiguous warnings fail this review.")?;
+    }
     for key in ["findings", "suppressed"] {
         for finding in review[key].as_array().into_iter().flatten() {
             let setting = &finding["setting"];
@@ -346,6 +371,9 @@ fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
             )?;
             review_location(output, &finding["primary"])?;
             writeln!(output, "\n  ID  {}", text(&finding["finding_id"]))?;
+            if let Some(status) = finding["comparison"]["status"].as_str() {
+                writeln!(output, "  Baseline  {}", diagnostic_text(status))?;
+            }
             let (selector, id) = if setting["group"].is_string() {
                 ("group", &setting["group"])
             } else {

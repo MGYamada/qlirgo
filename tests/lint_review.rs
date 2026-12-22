@@ -5,6 +5,9 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
+#[path = "lint_review/baseline.rs"]
+mod baseline;
+
 fn qrate(home: &Path, name: &str, code: &str, dependencies: &str) {
     let root = home.join(name);
     for directory in ["src", "tests", "docs"] {

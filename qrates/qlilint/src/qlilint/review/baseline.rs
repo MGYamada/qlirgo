@@ -1,0 +1,446 @@
+//! Compare occurrences within the captured graph. A baseline never changes lint policy.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use qleisli::qrate_graph::{FrozenGraph, GraphReport, PROFILE, PROTOCOL};
+use serde::{Deserialize, Serialize};
+
+use super::super::super::policy::JsonObject;
+use super::{Diagnostic, Finding, Source, digest, mismatch, rules};
+use crate::snapshot::read_record;
+
+fn hash(value: impl Serialize) -> Result<String, Diagnostic> {
+    Ok(digest(&serde_json::to_vec(&value).map_err(|_| mismatch())?))
+}
+
+fn invalid() -> Diagnostic {
+    Diagnostic::error(
+        "invalid_lint_baseline",
+        "lint_config",
+        "Supply the complete JSON output of a checked lint review with its original baseline.",
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Baseline {
+    format: String,
+    version: u32,
+    subject_id: String,
+    scope_id: String,
+    tool_id: String,
+    policy_id: String,
+    entries: Vec<JsonObject<Occurrence>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Occurrence {
+    id: String,
+    anchor: String,
+    declaration: String,
+    context: String,
+}
+
+// Project only the independent comparison record and its enclosing identities.
+// A different parent or review version cannot silently select the same fields.
+#[derive(Deserialize)]
+struct SavedReport {
+    format: String,
+    version: u32,
+    command: String,
+    result: JsonObject<SavedResult>,
+}
+
+#[derive(Deserialize)]
+struct SavedResult {
+    graph: JsonObject<Subject>,
+    tool: JsonObject<Tool>,
+    review: JsonObject<SavedReview>,
+}
+
+#[derive(Deserialize)]
+struct Tool {
+    name: String,
+    version: String,
+    executable_sha256: String,
+    qleisli_version: String,
+}
+
+#[derive(Deserialize)]
+struct Subject {
+    subject_id: String,
+    route: String,
+    frontend: String,
+    std_id: String,
+    checker_sha256: Option<String>,
+    profile: String,
+    protocol: String,
+}
+
+#[derive(Deserialize)]
+struct SavedReview {
+    format: String,
+    version: u32,
+    engine: String,
+    engine_version: String,
+    catalog_version: u32,
+    lint_config_id: Option<String>,
+    deny_warnings: bool,
+    baseline: JsonObject<Baseline>,
+    baseline_id: String,
+    findings: Vec<JsonObject<SavedFinding>>,
+}
+
+#[derive(Deserialize)]
+struct SavedFinding {
+    finding_id: String,
+    owner: String,
+    source_sha256: String,
+    rule: String,
+    primary: JsonObject<super::Location>,
+}
+
+impl Baseline {
+    pub fn capture(path: &Path) -> Result<Self, Diagnostic> {
+        let bytes = read_record(path).map_err(|_| invalid())?;
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Self, Diagnostic> {
+        let JsonObject(report): JsonObject<SavedReport> =
+            serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        let result = report.result.0;
+        let graph = result.graph.0;
+        let tool = result.tool.0;
+        let review = result.review.0;
+        let baseline = review.baseline.0;
+        let checker = graph
+            .checker_sha256
+            .as_deref()
+            .map(|digest| digest.strip_prefix("sha256:").ok_or_else(invalid))
+            .transpose()?;
+        let tool_id = hash((
+            &review.engine_version,
+            review.catalog_version,
+            &tool.executable_sha256,
+            &graph.route,
+            &graph.frontend,
+            &graph.std_id,
+            checker,
+            &graph.profile,
+            &graph.protocol,
+        ))?;
+        let mut seen = BTreeSet::new();
+        if report.format != "qlirgo.result"
+            || report.version != 2
+            || report.command != "lint-review"
+            || review.format != "qlilint.review"
+            || review.version != 1
+            || review.engine != "qlilint"
+            || tool.name != "qlirgo"
+            || tool.version != review.engine_version
+            || tool.qleisli_version != graph.frontend
+            || baseline.format != "qlilint.baseline"
+            || baseline.version != 1
+            || baseline.subject_id != graph.subject_id
+            || baseline.tool_id != tool_id
+            || baseline.policy_id != hash((&review.lint_config_id, review.deny_warnings))?
+            || hash(&baseline)? != review.baseline_id
+            || baseline.entries.len() != review.findings.len()
+        {
+            return Err(invalid());
+        }
+        for (JsonObject(entry), JsonObject(finding)) in
+            baseline.entries.iter().zip(&review.findings)
+        {
+            let id = super::finding_id(
+                &finding.owner,
+                &finding.source_sha256,
+                &finding.rule,
+                &finding.primary.0,
+            )?;
+            if entry.id != finding.finding_id || entry.id != id || !seen.insert(&entry.id) {
+                return Err(invalid());
+            }
+        }
+        Ok(baseline)
+    }
+
+    pub(super) fn new(
+        graph: &FrozenGraph<'_>,
+        checked: &GraphReport,
+        config_id: Option<&str>,
+        deny_warnings: bool,
+    ) -> Result<Self, Diagnostic> {
+        let mut scope = Vec::new();
+        for (owner, node) in &graph.instances {
+            // Source digests and transitive instance IDs can change across reviews.
+            let manifest = node.files.get(node.manifest_label).ok_or_else(mismatch)?;
+            scope.push((owner, node.manifest_label, digest(manifest)));
+        }
+        let tool = (
+            super::super::super::VERSION,
+            rules::CATALOG_VERSION,
+            graph.host_image,
+            graph.route,
+            graph.frontend,
+            graph.std_id,
+            graph.checker,
+            PROFILE,
+            PROTOCOL,
+        );
+        Ok(Self {
+            format: "qlilint.baseline".into(),
+            version: 1,
+            subject_id: checked.binding().subject_id.clone(),
+            scope_id: hash((graph.root, scope))?,
+            tool_id: hash(tool)?,
+            policy_id: hash((config_id, deny_warnings))?,
+            entries: Vec::new(),
+        })
+    }
+
+    pub(super) fn id(&self) -> Result<String, Diagnostic> {
+        hash(self)
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        source: &Source<'_>,
+        finding: &Finding,
+        declarations: &mut BTreeMap<usize, String>,
+    ) -> Result<(), Diagnostic> {
+        let start = finding.primary.start;
+        let end = finding.primary.end;
+        let text = source.text;
+        let chain = finding
+            .related
+            .iter()
+            .map(|site| (site.role, &site.owner, &site.module, &site.name))
+            .collect::<Vec<_>>();
+        let anchor = hash((
+            &finding.owner,
+            &finding.module,
+            &finding.primary.path,
+            &finding.enclosing,
+            finding.rule,
+            &text[start..end],
+            chain,
+        ))?;
+        let declaration = if let Some(decl) = source
+            .ast
+            .decls
+            .iter()
+            .find(|d| d.span.start <= start && end <= d.span.end)
+        {
+            let content = declarations
+                .entry(decl.span.start)
+                .or_insert_with(|| digest(&text.as_bytes()[decl.span.start..decl.span.end]));
+            hash((&anchor, content, start - decl.span.start))?
+        } else {
+            finding.finding_id.clone()
+        };
+        let before: String = text[..start]
+            .chars()
+            .rev()
+            .take(257)
+            .take_while(|c| !matches!(c, '\r' | '\n'))
+            .collect();
+        let after: String = text[end..]
+            .chars()
+            .take(257)
+            .take_while(|c| !matches!(c, '\r' | '\n'))
+            .collect();
+        // Never turn a common prefix of two long lines into a unique match.
+        let context = if before.chars().count() > 256 || after.chars().count() > 256 {
+            finding.finding_id.clone()
+        } else {
+            hash((&anchor, before.trim(), after.trim()))?
+        };
+        self.entries.push(JsonObject(Occurrence {
+            id: finding.finding_id.clone(),
+            anchor,
+            declaration,
+            context,
+        }));
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Disposition {
+    status: &'static str,
+    previous_finding_id: Option<String>,
+}
+
+impl Disposition {
+    pub(super) fn fails_gate(&self) -> bool {
+        self.status != "existing"
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Comparison {
+    pub status: &'static str,
+    baseline_id: String,
+    previous_subject_id: String,
+    existing: usize,
+    new: usize,
+    ambiguous: usize,
+    minimum_new: usize,
+    unmatched_previous: usize,
+}
+
+impl Baseline {
+    pub(super) fn compare(
+        &self,
+        previous: &Self,
+        findings: &mut [Finding],
+    ) -> Result<Comparison, Diagnostic> {
+        let status = if self.scope_id != previous.scope_id {
+            "incompatible_scope"
+        } else if self.tool_id != previous.tool_id {
+            "incompatible_toolchain"
+        } else if self.policy_id != previous.policy_id {
+            "policy_changed"
+        } else {
+            "compared"
+        };
+        let mut result = Comparison {
+            status,
+            baseline_id: previous.id()?,
+            previous_subject_id: previous.subject_id.clone(),
+            existing: 0,
+            new: 0,
+            ambiguous: 0,
+            minimum_new: 0,
+            unmatched_previous: previous.entries.len(),
+        };
+        if status != "compared" {
+            for finding in findings {
+                finding.comparison = Some(Disposition {
+                    status: "uncompared",
+                    previous_finding_id: None,
+                });
+            }
+            return Ok(result);
+        }
+        let mut consumed = BTreeSet::new();
+        for method in [Key::Exact, Key::Declaration, Key::Context] {
+            let old = method.groups(
+                previous
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !consumed.contains(i)),
+            );
+            let current = method.groups(
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| findings[*i].comparison.is_none()),
+            );
+            for (key, indexes) in current {
+                let (Some([prior]), [now]) = (old.get(key).map(Vec::as_slice), indexes.as_slice())
+                else {
+                    continue;
+                };
+                let entry = &previous.entries[*prior].0;
+                if entry.anchor != self.entries[*now].0.anchor {
+                    continue;
+                }
+                consumed.insert(*prior);
+                findings[*now].comparison = Some(Disposition {
+                    status: "existing",
+                    previous_finding_id: Some(entry.id.clone()),
+                });
+                result.existing += 1;
+                result.unmatched_previous -= 1;
+            }
+        }
+
+        // Two identical candidates cannot be distinguished by iteration order.
+        // Keep all of them visible, while recording the minimum possible growth.
+        let mut remaining = BTreeMap::<&str, usize>::new();
+        for (index, entry) in previous.entries.iter().enumerate() {
+            if !consumed.contains(&index) {
+                *remaining.entry(&entry.0.anchor).or_default() += 1;
+            }
+        }
+        for (finding, entry) in findings.iter_mut().zip(&self.entries) {
+            if finding.comparison.is_some() {
+                continue;
+            }
+            let status = if let Some(count) = remaining.get_mut(entry.0.anchor.as_str()) {
+                result.ambiguous += 1;
+                if *count == 0 {
+                    result.minimum_new += 1;
+                } else {
+                    *count -= 1;
+                }
+                "ambiguous"
+            } else {
+                result.new += 1;
+                result.minimum_new += 1;
+                "new"
+            };
+            finding.comparison = Some(Disposition {
+                status,
+                previous_finding_id: None,
+            });
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Key {
+    Exact,
+    Declaration,
+    Context,
+}
+
+impl Key {
+    fn groups<'a>(
+        self,
+        entries: impl Iterator<Item = (usize, &'a JsonObject<Occurrence>)>,
+    ) -> BTreeMap<&'a str, Vec<usize>> {
+        let mut groups = BTreeMap::<&str, Vec<usize>>::new();
+        for (index, entry) in entries {
+            let entry = &entry.0;
+            let key = match self {
+                Self::Exact => &entry.id,
+                Self::Declaration => &entry.declaration,
+                Self::Context => &entry.context,
+            };
+            groups.entry(key).or_default().push(index);
+        }
+        groups
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_executable_or_checker_cannot_supply_matching_occurrences() {
+        let make = |tool: &str| Baseline {
+            format: "qlilint.baseline".into(),
+            version: 1,
+            subject_id: "subject".into(),
+            scope_id: "scope".into(),
+            tool_id: tool.into(),
+            policy_id: "policy".into(),
+            entries: Vec::new(),
+        };
+        let new = make("new");
+        let old = make("old");
+        assert_eq!(
+            new.compare(&old, &mut []).unwrap().status,
+            "incompatible_toolchain"
+        );
+    }
+}

@@ -1,0 +1,205 @@
+use super::{Value, cli, fs, json, policy, qrate, review};
+use std::path::Path;
+
+const OLD: &str = "fn sample(b: Bit) -> Bit { not not b }";
+const CONFIG: &str = "--lint-config=rules.json";
+const BASELINE: &str = "--baseline=baseline.json";
+const GATE: &str = "--deny-new-warnings";
+
+fn save(path: &Path, expected: i32) -> Value {
+    let report = review(path, &[CONFIG], expected);
+    fs::write(path.join("app/baseline.json"), report.to_string()).unwrap();
+    report
+}
+
+#[test]
+fn line_moves_are_existing_but_a_new_instance_and_another_qrate_are_new() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(
+        path,
+        "app",
+        OLD,
+        "[dependencies]\nkit = { path = \"../kit\" }",
+    );
+    qrate(path, "kit", "fn sample(b: Bit) -> Bit { b }", "");
+    policy(path, &["double_negation"]);
+    let saved = save(path, 0);
+    let record = &saved["result"]["review"];
+    assert_eq!(record["baseline"]["format"], "qlilint.baseline");
+    assert_eq!(record["baseline"]["version"], 1);
+    let id = &record["findings"][0]["finding_id"];
+    let flags = [CONFIG, BASELINE, GATE];
+    let same = review(path, &flags, 0);
+    assert_eq!(same["result"]["review"]["comparison"]["existing"], 1);
+    let changed = format!("// 新しい行\r\n{OLD}\r\nfn extra(b: Bit) -> Bit {{ not not b }}");
+    fs::write(path.join("app/src/lib.qli"), &changed).unwrap();
+    let output = review(path, &flags, 1);
+    let current = &output["result"]["review"];
+    assert_eq!(current["comparison"]["status"], "compared");
+    assert_eq!(current["comparison"]["baseline_id"], record["baseline_id"]);
+    assert_eq!(current["comparison"]["existing"], 1);
+    assert_eq!(current["comparison"]["new"], 1);
+    assert_eq!(current["comparison"]["minimum_new"], 1);
+    assert_eq!(current["comparison"]["ambiguous"], 0);
+    assert_eq!(
+        current["findings"][0]["comparison"]["previous_finding_id"],
+        *id
+    );
+    assert_ne!(current["findings"][0]["finding_id"], *id);
+    assert_eq!(current["findings"][0]["primary"]["line"], 2);
+    assert_eq!(current["findings"][1]["comparison"]["status"], "new");
+    assert_eq!(current["findings"][1]["enclosing"], "extra");
+    assert_eq!(output["diagnostics"].as_array().unwrap().len(), 2);
+    fs::write(
+        path.join("app/src/lib.qli"),
+        "fn sample(b: Bit) -> Bit { b }",
+    )
+    .unwrap();
+    fs::write(path.join("kit/src/lib.qli"), OLD).unwrap();
+    let moved = review(path, &[CONFIG, "--baseline", "baseline.json"], 0);
+    let record = &moved["result"]["review"];
+    assert_eq!(record["comparison"]["new"], 1);
+    assert_eq!(record["comparison"]["unmatched_previous"], 1);
+    assert_eq!(record["findings"][0]["owner"], "kit");
+    assert_eq!(record["findings"][0]["comparison"]["status"], "new");
+    let human = cli(path, &["--review", CONFIG, BASELINE, GATE]);
+    assert_eq!(human.status.code(), Some(1));
+    let stdout = String::from_utf8(human.stdout).unwrap();
+    for fragment in [
+        "1 new, 0 existing",
+        "Baseline  new",
+        record["findings"][0]["finding_id"].as_str().unwrap(),
+    ] {
+        assert!(stdout.contains(fragment), "{stdout}");
+    }
+    assert_eq!(
+        fs::read_to_string(path.join("app/baseline.json")).unwrap(),
+        saved.to_string()
+    );
+}
+
+#[test]
+fn matching_never_spends_an_occurrence_twice_or_hides_ambiguous_duplicates() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let single = "fn sample(b: Bit) -> Bit {\n    not not b\n}";
+    qrate(path, "app", single, "");
+    policy(path, &["double_negation"]);
+    save(path, 0);
+    let changed = "fn sample(b: Bit) -> Bit {\n    if b {\n        not not b\n    } else {\n        not not b\n    }\n}";
+    fs::write(path.join("app/src/lib.qli"), changed).unwrap();
+    let report = review(path, &[CONFIG, BASELINE, GATE], 1);
+    let record = &report["result"]["review"];
+    assert_eq!(record["comparison"]["ambiguous"], 2, "{report}");
+    assert_eq!(record["comparison"]["minimum_new"], 1);
+    assert_eq!(record["comparison"]["existing"], 0);
+    assert!(
+        record["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["comparison"]["status"] == "ambiguous")
+    );
+    save(path, 0);
+    fs::write(path.join("app/src/lib.qli"), format!("\n\n{changed}")).unwrap();
+    let shifted = review(path, &[CONFIG, BASELINE, GATE], 0);
+    assert_eq!(shifted["result"]["review"]["comparison"]["existing"], 2);
+}
+
+#[test]
+fn policy_and_scope_changes_are_visible_and_malformed_reports_cannot_suppress_findings() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", OLD, "");
+    policy(path, &["double_negation"]);
+    let saved = save(path, 0);
+    let flags = [CONFIG, BASELINE];
+    policy(path, &["double_negation", "absolute_paths"]);
+    let changed = review(path, &flags, 1);
+    assert_eq!(
+        changed["result"]["review"]["comparison"]["status"],
+        "policy_changed"
+    );
+    assert_eq!(
+        changed["result"]["review"]["findings"][0]["comparison"]["status"],
+        "uncompared"
+    );
+    policy(path, &["double_negation"]);
+    let manifest = path.join("app/Qlirgo.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, original.replace("0.1.0", "0.1.1")).unwrap();
+    let changed = review(path, &flags, 1);
+    assert_eq!(
+        changed["result"]["review"]["comparison"]["status"],
+        "incompatible_scope"
+    );
+    fs::write(&manifest, original).unwrap();
+    let mut unsupported = saved.clone();
+    unsupported["result"]["review"]["baseline"]["version"] = json!(2);
+    let mut tampered = saved.clone();
+    tampered["result"]["review"]["baseline"]["entries"][0]["anchor"] = json!("tampered");
+    let mut lost = saved.clone();
+    lost["result"]["review"]["findings"] = json!([]);
+    let mut wrong_checker = saved.clone();
+    wrong_checker["result"]["graph"]["checker_sha256"] = json!("sha256:other");
+    let mut edited_range = saved.clone();
+    edited_range["result"]["review"]["findings"][0]["primary"]["start"] = json!(0);
+    for invalid in [
+        "{}".to_owned(),
+        unsupported.to_string(),
+        tampered.to_string(),
+        lost.to_string(),
+        wrong_checker.to_string(),
+        edited_range.to_string(),
+        saved
+            .to_string()
+            .replace("\"entries\":", "\"entries\":[],\"entries\":"),
+    ] {
+        fs::write(path.join("app/baseline.json"), invalid).unwrap();
+        let rejected = review(path, &flags, 1);
+        assert_eq!(rejected["diagnostics"][0]["id"], "invalid_lint_baseline");
+        assert!(rejected["result"].is_null());
+    }
+    for args in [
+        vec![BASELINE],
+        vec!["--review", BASELINE, BASELINE],
+        vec!["--review", GATE],
+        vec!["--review", BASELINE, GATE, "--deny-warnings"],
+    ] {
+        assert_eq!(cli(path, &args).status.code(), Some(2));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tool_records_use_their_own_bound_and_refuse_a_leaf_symlink() {
+    use qlirgo_tools::snapshot::{FILE_BYTES, TOTAL_BYTES, read_record, read_regular};
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("record.json");
+    let file = fs::File::create(&path).unwrap();
+    file.set_len(FILE_BYTES + 1).unwrap();
+    assert!(read_regular(&path).is_err());
+    assert_eq!(read_record(&path).unwrap().len(), FILE_BYTES as usize + 1);
+    let link = home.path().join("link");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert!(read_record(&link).is_err());
+    file.set_len(TOTAL_BYTES as u64 + 1).unwrap();
+    assert!(read_record(&path).is_err());
+}
+
+#[test]
+fn an_existing_explicit_denial_keeps_its_failure() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", OLD, "");
+    fs::write(
+        path.join("app/rules.json"),
+        r#"{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"deny"}]}"#,
+    )
+    .unwrap();
+    save(path, 1);
+    let denied = review(path, &[CONFIG, BASELINE, GATE], 1);
+    assert_eq!(denied["result"]["review"]["comparison"]["existing"], 1);
+    assert_eq!(denied["diagnostics"][0]["severity"], "error");
+}

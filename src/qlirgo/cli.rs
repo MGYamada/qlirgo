@@ -10,7 +10,7 @@ use crate::report::{Diagnostic, path_argument};
 
 use super::request::{DocumentTestSelection, QrateOperation, Request, Scaffold, SourceSelection};
 
-pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check [--locked|--trial] [--manifest-path=PATH] [--format=json]\nqlirgo lock [--update] [--manifest-path=PATH] [--format=json]\nqlirgo build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo lint --review [--manifest-path=PATH] [--lint-config=PATH] [--deny-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
+pub(super) const HELP: &str = "qlirgo new PATH [--name NAME] [--format=json]\nqlirgo init [PATH] [--name NAME] [--format=json]\nqlirgo metadata [--manifest-path=PATH] [--format=json]\nqlirgo doctor [--format=json]\nqlirgo qualification-trial ABSOLUTE_DIRECTORY sha256:DIGEST --format=json (Unix release verifier only)\nqlirgo set-version VERSION [--dry-run] [--manifest-path=PATH] [--format=json]\nqlirgo check [--locked|--trial] [--manifest-path=PATH] [--format=json]\nqlirgo lock [--update] [--manifest-path=PATH] [--format=json]\nqlirgo build|test [--manifest-path=PATH] [--format=json]\nqlirgo lint [source-root] [--manifest-path=PATH] [--qlilint=PATH] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings] [--format=json]\nqlirgo lint --review [--manifest-path=PATH] [--lint-config=PATH] [--baseline=PATH] [--deny-warnings|--deny-new-warnings] [--format=json]\nqlirgo fmt [source-root] [--manifest-path=PATH] [--qlifmt=PATH] [--style=standard|legacy] [--config=PATH] [--config-option=KEY=VALUE] [--backup|--check] [--format=json]\nqlirgo doc [--manifest-path=PATH] [--qlidoc=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--include-proofs] [--format=json]\nqlirgo doc --test [file.md|--manifest-path=PATH] [--format=json]\nqlirgo --help|--version [--format=json]\nPath options also accept --option PATH.\nStandalone source roots and --manifest-path are mutually exclusive.\nUse qlilint --list-rules to inspect advisory rule policy.\nQlirgo manages Qleisli qrates. Install the Rust tools from a prebuilt GitHub release or with Cargo outside qlirgo commands.";
 
 #[derive(Default)]
 struct Options {
@@ -22,6 +22,8 @@ struct Options {
     dry_run: bool,
     graph_mode: Option<String>,
     review: bool,
+    baseline: Option<PathBuf>,
+    deny_new_warnings: bool,
     qlilint: Option<PathBuf>,
     lint_config: Option<PathBuf>,
     scope_reporting: ScopeReporting,
@@ -214,6 +216,16 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             if std::mem::replace(&mut options.review, true) {
                 return Err(usage("--review may only be supplied once."));
             }
+        } else if arg == "--baseline" || arg.starts_with("--baseline=") {
+            if options.baseline.is_some() {
+                return Err(usage("--baseline requires one nonempty path."));
+            }
+            options.baseline =
+                Some(path_argument("--baseline", arg, &mut remaining).map_err(usage)?);
+        } else if arg == "--deny-new-warnings" {
+            if std::mem::replace(&mut options.deny_new_warnings, true) {
+                return Err(usage("--deny-new-warnings may only be supplied once."));
+            }
         } else if arg == "--deny-warnings" {
             if options.deny_warnings {
                 return Err(usage("--deny-warnings may only be supplied once."));
@@ -306,6 +318,14 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             "A standalone source root cannot be combined with --manifest-path; select either a source root or a qrate manifest."
         };
         return Err(usage(message));
+    }
+    if options.baseline.is_some() && !options.review {
+        return Err(usage("--baseline requires lint --review."));
+    }
+    if options.deny_new_warnings && (options.baseline.is_none() || options.deny_warnings) {
+        return Err(usage(
+            "Use --deny-new-warnings with --baseline and without --deny-warnings.",
+        ));
     }
     if options.review
         && (options.command != "lint"
@@ -444,7 +464,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<Request, Diagnostic> {
             manifest: options.manifest,
         },
         "lint" => Request::Lint {
-            review: options.review,
+            review: options.review.then_some(super::request::ReviewSelection {
+                baseline: options.baseline,
+                deny_new_warnings: options.deny_new_warnings,
+            }),
             input,
             executable: options.qlilint,
             lint_config: options.lint_config,

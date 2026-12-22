@@ -155,7 +155,8 @@ Managed qrate commands report all missing root tables together and suggest the t
 ### Checked lint review (unreleased)
 
 `qlirgo lint --review [--manifest-path PATH] [--lint-config PATH]
-[--deny-warnings] [--format=json]` selects one managed qrate. It checks
+[--baseline PATH] [--deny-warnings|--deny-new-warnings] [--format=json]`
+selects one managed qrate. It checks
 the complete captured local graph as in `check --trial`, without reading
 or updating a lock. It then calls the bundled qlilint engine in process
 on those exact bytes. A standalone source root, an external `--qlilint`
@@ -185,6 +186,33 @@ declarations. The terminal and CI use the same record. Explicit allowances
 appear separately in `suppressed`. Disabled catalog defaults stay quiet.
 Policy denials and, when requested, warnings exit 1. Neither changes
 ordinary compiler results. See the [review guide](../manual/src/lint-review.md).
+
+#### Comparing occurrences
+
+Save the complete JSON result of a checked review and pass its path
+explicitly with `--baseline`. Qlilint reads one captured regular file
+up to 16 MiB, matching the maximum serialized review size.
+Each successful review contains a version-1 `qlilint.baseline` and its
+digest. The comparison consumes that record and verifies the ordered
+finding IDs and checked subject against the enclosing report. A malformed
+record or unsupported version fails with `invalid_lint_baseline`.
+These records are review metadata. Their digests confer no approval.
+
+A comparison requires the same root, reachable qrate names, manifest
+bytes and selections, tool image, checker, std, catalog, warning policy
+and lint configuration. Source content can change. An incompatible scope
+or toolchain, or changed policy, exits 1 with an explicit comparison
+status and leaves every finding `uncompared`.
+
+For compatible inputs, retain every finding. Match only within an owner,
+module, file, enclosing declaration, rule, matched spelling and related
+declaration chain. Prefer exact IDs, then positions within an unchanged
+declaration, then unique line context. Each match consumes one previous
+occurrence. Unmatched findings with no remaining candidate are `new`.
+Uncertain matches remain `ambiguous`. The summary counts previous
+occurrences left unmatched and gives a lower bound on new occurrences.
+`--deny-new-warnings` requires a baseline and fails for new or ambiguous
+warnings. All explicit denials still fail.
 
 ### Local dependency graphs
 

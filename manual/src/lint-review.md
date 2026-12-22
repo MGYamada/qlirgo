@@ -54,3 +54,33 @@ in the terminal. Review paths are relative to the owning qrate.
 Diagnostic paths are relative to the selected root. For a bundled
 declaration, `std://gate.qli` names a source in the linked standard
 library. No network lookup is needed.
+
+## Compare with a saved review
+
+Save the complete checked result from the base revision. Keep it outside
+the source tree. In CI, use the same executable and checker for both runs.
+
+```sh
+qlirgo lint --review --lint-config=lint.json --format=json > ../before.json
+qlirgo lint --review --lint-config=lint.json --baseline=../before.json
+qlirgo lint --review --lint-config=lint.json --baseline=../before.json --deny-new-warnings --format=json
+```
+
+Suppose `sample` already has a warning for `not not b`. Insert two lines
+above it and add a second function with the same expression. The summary
+in `result.review.comparison` counts one existing and one new warning.
+Read `comparison.status` on each finding to locate the new function. The
+existing finding records its previous ID even when the byte offsets move.
+
+Each previous occurrence can match at most once. When several identical
+expressions could have inherited a warning, review all `ambiguous` entries.
+`minimum_new` gives a lower bound on how many new occurrences they and
+the identified new findings represent. The final command fails for
+either kind of warning. Existing `deny` and `forbid` levels still fail.
+
+Keep the same manifests, dependency selection, toolchain, policy bytes
+and `--deny-warnings` setting. A change can yield `incompatible_scope`,
+`incompatible_toolchain` or `policy_changed`. The review fails and lists
+the current findings as `uncompared`. Inspect the change before recording
+a new baseline. A missing, malformed or unsupported record reports
+`invalid_lint_baseline`. The file limit is 16 MiB.

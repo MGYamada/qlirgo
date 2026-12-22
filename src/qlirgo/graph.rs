@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{
     FORMAT, environment::EffectiveStd, error, manifest::CapturedQrate, request::QrateOperation,
 };
-use crate::qlilint::review::Review;
+use crate::qlilint::review::{Review, baseline::Baseline};
 use crate::qlilint_engine::policy::CapturedPolicy;
 use crate::report::{Diagnostic, Location, Report, ToolIdentity};
 use qleisli::qrate_graph::{self, Binding, FrozenGraph};
@@ -198,10 +198,13 @@ pub(super) fn execute(
 struct ReviewOptions {
     policy: Option<CapturedPolicy>,
     deny_warnings: bool,
+    baseline: Option<Baseline>,
+    deny_new_warnings: bool,
 }
 
 pub(super) fn review(
     root: CapturedQrate,
+    selection: &super::request::ReviewSelection,
     lint_config: Option<&Path>,
     deny_warnings: bool,
 ) -> Result<Report, Diagnostic> {
@@ -210,6 +213,12 @@ pub(super) fn review(
     let options = ReviewOptions {
         policy: lint_config.map(CapturedPolicy::capture).transpose()?,
         deny_warnings,
+        baseline: selection
+            .baseline
+            .as_deref()
+            .map(Baseline::capture)
+            .transpose()?,
+        deny_new_warnings: selection.deny_new_warnings,
     };
     inspect(
         &graph,
@@ -383,6 +392,8 @@ fn inspect(
             &report,
             options.policy.as_ref(),
             options.deny_warnings,
+            options.baseline.as_ref(),
+            options.deny_new_warnings,
         )?;
         orchestrator.verify()?;
         return review_report(graph, result, review);
@@ -417,6 +428,15 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
     if denied {
         report.envelope.outcome = "error".into();
         report.exit_code = 1;
+    }
+    if serde_json::to_vec(&report.envelope)
+        .map_or(true, |bytes| bytes.len() >= crate::snapshot::TOTAL_BYTES)
+    {
+        return Err(error(
+            "review_limit",
+            "tool",
+            "The lint review exceeds the 16 MiB record limit.",
+        ));
     }
     Ok(report)
 }

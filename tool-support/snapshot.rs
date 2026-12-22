@@ -63,6 +63,20 @@ pub fn read_regular(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     InputDirectory::open(parent)?.read_regular(name)
 }
 
+/// A captured tool record can describe many source files. Keep the aggregate
+/// limit while preserving the smaller per-file bound on ordinary qrate inputs.
+pub fn read_record(path: &Path) -> Result<Vec<u8>, Diagnostic> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = fs::canonicalize(parent).map_err(|e| input_error(e.to_string()))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| input_error("Expected a tool record."))?;
+    InputDirectory::open(&parent)?.read_record(name)
+}
+
 pub fn portable_relative(path: &Path) -> Result<String, Diagnostic> {
     let mut parts = Vec::new();
     for component in path.components() {
@@ -195,6 +209,9 @@ impl InputDirectory {
         Err(input_error(
             "Descriptor-anchored input capture is unavailable on this platform.",
         ))
+    }
+    fn read_record(&self, name: &std::ffi::OsStr) -> Result<Vec<u8>, Diagnostic> {
+        self.read_regular(name)
     }
     pub fn read_regular_with_identity(
         &self,
@@ -506,6 +523,23 @@ mod anchored {
             expected: &Stat,
             qrate_bytes: Option<usize>,
         ) -> Result<Vec<u8>, Diagnostic> {
+            self.read_bounded(name, label, expected, qrate_bytes, FILE_BYTES)
+        }
+
+        pub(super) fn read_record(&self, name: &OsStr) -> Result<Vec<u8>, Diagnostic> {
+            let label = portable_relative(Path::new(name))?;
+            let stat = self.stat(name)?;
+            self.read_bounded(name, &label, &stat, None, TOTAL_BYTES as u64)
+        }
+
+        fn read_bounded(
+            &self,
+            name: &OsStr,
+            label: &str,
+            expected: &Stat,
+            qrate_bytes: Option<usize>,
+            limit: u64,
+        ) -> Result<Vec<u8>, Diagnostic> {
             if FileType::from_raw_mode(expected.st_mode) != FileType::RegularFile {
                 return Err(input_error(
                     "Input files must be regular files, never symlinks or special files.",
@@ -523,30 +557,31 @@ mod anchored {
             if !unchanged_file(expected, &before) {
                 return Err(input_error("Input file changed while it was being opened."));
             }
+            let mib = limit >> 20;
             if let Ok(size) = u64::try_from(before.st_size) {
-                if size > FILE_BYTES {
+                if size > limit {
                     return Err(Diagnostic::error(
                         "limit",
                         "qlirgo",
                         format!(
-                            "Input {label:?} is {size} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes)."
+                            "Input {label:?} is {size} bytes and exceeds the {mib} MiB per-file limit ({limit} bytes)."
                         ),
                     ));
                 }
             }
             let mut file = File::from(fd);
             let mut bytes = Vec::new();
-            let remaining = qrate_bytes.map_or(FILE_BYTES, |bytes| FILE_BYTES.min(bytes as u64));
+            let remaining = qrate_bytes.map_or(limit, |bytes| limit.min(bytes as u64));
             file.by_ref()
                 .take(remaining + 1)
                 .read_to_end(&mut bytes)
                 .map_err(io_error)?;
-            if bytes.len() as u64 > FILE_BYTES {
+            if bytes.len() as u64 > limit {
                 return Err(Diagnostic::error(
                     "limit",
                     "qlirgo",
                     format!(
-                        "Input {label:?} is at least {} bytes and exceeds the 1 MiB per-file limit ({FILE_BYTES} bytes).",
+                        "Input {label:?} is at least {} bytes and exceeds the {mib} MiB per-file limit ({limit} bytes).",
                         bytes.len()
                     ),
                 ));
