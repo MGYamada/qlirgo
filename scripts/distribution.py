@@ -122,6 +122,10 @@ def build(source_root, bin_dir, target, output_dir, qleisli_source_root=None):
     require(qleisli_source_root is not None, "Developer distribution requires explicit --qleisli-source-root")
     # Runtime verification also binds the candidate's canonical qrate sources.
     verify(source_root, bin_dir, qleisli_source_root)
+    write_archive(source_root, bin_dir, target, output_dir)
+
+
+def write_archive(source_root, bin_dir, target, output_dir):
     files = {"bin/" + tool: (bin_dir / tool).read_bytes() for tool in TOOLS}
     files.update({name: (source_root / name).read_bytes() for name in ("LICENSE", "NOTICE")})
     for tool in TOOLS:
@@ -138,10 +142,16 @@ def build(source_root, bin_dir, target, output_dir, qleisli_source_root=None):
                     archive.addfile(entry, io.BytesIO(content))
     archive_files(source_root, path, target)
     print("Built " + str(path))
+    return path
 
 
 def verify_archive(source_root, archive_path, target, qleisli_source_root=None, versions=DEFAULT_VERSIONS):
     require(qleisli_source_root is not None, "Developer archive verification requires explicit --qleisli-source-root")
+    verify_installation(source_root, archive_path, target, versions,
+                        lambda directory: verify(source_root, directory, qleisli_source_root, versions))
+
+
+def verify_installation(source_root, archive_path, target, versions, verify_runtime):
     files = archive_files(source_root, archive_path, target, versions.qlirgo)
     with tempfile.TemporaryDirectory(prefix="qlirgo-binary-verify-") as directory:
         root = Path(directory)
@@ -150,14 +160,14 @@ def verify_archive(source_root, archive_path, target, qleisli_source_root=None, 
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
             path.chmod(0o755 if label.startswith("bin/") else 0o644)
-        verify(source_root, root / "bin", qleisli_source_root, versions)
+        verify_runtime(root / "bin")
         # Exercise the real installer with local responses for the production URLs.
         from test_install import InstallerFixture
         with InstallerFixture(source_root=source_root) as fixture:
             fixture.add_archive(versions.qlirgo, target, archive_path)
             result = fixture.run("--version", versions.qlirgo)
             require(result.returncode == 0, "Installer failed: " + result.stderr)
-            verify(source_root, fixture.prefix / "bin", qleisli_source_root, versions)
+            verify_runtime(fixture.prefix / "bin")
             repeat_args = ("--version", versions.qlirgo) if is_prerelease(versions.qlirgo) else ()
             if not repeat_args:
                 fixture.environment["QLIRGO_TEST_LATEST_TAG"] = "v" + versions.qlirgo

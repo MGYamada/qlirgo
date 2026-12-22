@@ -1,0 +1,208 @@
+name: Verify the unpublished v0.3.5 source pair
+
+on:
+  push:
+    branches: [codex/v035-source-pair]
+  workflow_dispatch:
+    inputs:
+      companion:
+        description: Full generated qlirgo source companion commit
+        type: string
+        required: true
+      upstream:
+        description: Full Qleisli candidate commit that selects this companion
+        type: string
+        required: true
+      archive_sha256:
+        description: Lowercase SHA-256 of the staged qleisli-tooling-0.3.5.crate
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  selection:
+    name: Reproduce and verify the unpublished companion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COMPANION: ${{ inputs.companion || github.sha }}
+      UPSTREAM: ${{ inputs.upstream }}
+      SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
+    steps:
+      - name: Restrict paired runs to exact inputs from main
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = MGYamada/qlirgo
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$COMPANION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$UPSTREAM" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SUPPORT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: anchor
+          ref: ${{ github.event_name == 'push' && 'refs/heads/main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: companion
+          ref: ${{ env.COMPANION }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare the complete candidate to the reviewed transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          main=$(git -C anchor rev-parse HEAD)
+          test "$(git -C companion rev-parse HEAD)" = "$COMPANION"
+          test "$(git -C companion rev-parse HEAD^)" = "$main"
+          python3 -B anchor/scripts/stage_v035.py "$main" --root companion --verify "$COMPANION" --json
+
+  source:
+    if: github.event_name == 'workflow_dispatch'
+    needs: selection
+    name: Source pair / ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        toolchain: ["1.85.0", "1.99.1"]
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            toolchain: "1.99.1"
+            target: x86_64-apple-darwin
+    env:
+      COMPANION: ${{ inputs.companion }}
+      UPSTREAM: ${{ inputs.upstream }}
+      SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+      TARGET: ${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: companion
+          ref: ${{ inputs.companion }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          path: upstream
+          ref: ${{ inputs.upstream }}
+          persist-credentials: false
+      - name: Bind both commits, the verified support archive and the four frozen resolutions
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+          work="$RUNNER_TEMP/source-pair"
+          python3 -B companion/scripts/rehearse_v035.py prepare \
+            --work "$work" --upstream-root upstream --companion "$COMPANION" \
+            --upstream "$UPSTREAM" --archive-sha256 "$SUPPORT_SHA256" --toolchain "$RUSTUP_TOOLCHAIN"
+          {
+            printf 'CARGO_HOME=%s/cargo\n' "$work"
+            printf 'QLEISLI_SOURCE_ROOT=%s/support\n' "$work"
+          } >> "$GITHUB_ENV"
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: upstream/lean-kernel
+          auto-config: 'false'
+          build: 'false'
+          test: 'false'
+          lint: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Build and check the matching native kernel
+        working-directory: upstream/lean-kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
+          lake build
+          lake env lean -DwarningAsError=true Audit.lean
+          printf 'QLEISLI_KERNEL=%s/.lake/build/bin/qleisli-kernel\n' "$PWD" >> "$GITHUB_ENV"
+      - name: Prepare the static Linux companion
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" "$TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools strace
+          echo CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc >> "$GITHUB_ENV"
+      - name: Audit the four paired workspaces
+        if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
+        working-directory: companion
+        run: bash .github/paired/audit.sh Cargo.toml rust/qlilint/Cargo.toml rust/qlifmt/Cargo.toml rust/qlidoc/Cargo.toml
+      - name: Exercise all four workspaces with the verified support crate
+        working-directory: companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUSTUP_TOOLCHAIN" == 1.99.1 ]]; then
+            cargo fmt --all --check
+            python3 -B scripts/test_install.py
+            python3 -B scripts/test_distribution.py
+          fi
+          cargo test --frozen --workspace --all-targets
+          bash .github/paired/exercise_v035.sh
+          python3 -B scripts/test_qrate_graph_cases.py --local-controls target/debug/qlirgo
+          python3 -B scripts/verify_qrate_graph.py target/debug/qlirgo
+          cargo test --frozen --workspace --doc
+          cargo clippy --frozen --workspace --all-targets -- -D warnings
+          RUSTDOCFLAGS='-D warnings' cargo doc --frozen --workspace --no-deps
+          for tool in qlilint qlifmt qlidoc; do
+            manifest="rust/$tool/Cargo.toml"
+            if [[ "$RUSTUP_TOOLCHAIN" == 1.99.1 ]]; then
+              cargo fmt --manifest-path="$manifest" --all --check
+            fi
+            cargo test --frozen --manifest-path="$manifest"
+            cargo clippy --frozen --manifest-path="$manifest" --all-targets -- -D warnings
+            RUSTDOCFLAGS='-D warnings' cargo doc --frozen --manifest-path="$manifest" --no-deps
+          done
+          git diff --exit-code
+      - name: Verify the source candidate archive and a temporary offline installation
+        if: matrix.toolchain == '1.99.1'
+        working-directory: companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/source-pair"
+          bins="target/$TARGET/release"
+          cargo build --release --frozen --bins --example review_pair_trial --target="$TARGET"
+          python3 -B scripts/rehearse_qualification_trial.py --bin-dir="$bins" --target="$TARGET" --route=prebuilt
+          QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$PWD/$bins" cargo test --frozen --lib --target="$TARGET" \
+            qlirgo::qualification::tests::installed_cli::prebuilt_install_uses_only_its_own_records -- --exact --ignored
+          python3 -B scripts/rehearse_v035.py exercise --bin-dir "$bins" --target "$TARGET" --work "$work"
+          git diff --exit-code
+      - name: Reproduce the review comparison with the candidate checker
+        if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
+        working-directory: companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          python3 -B scripts/compare_lint_review.py \
+            --clippy-bin-dir "$(dirname "$(rustup which --toolchain 1.100.1 rustc)")" \
+            --candidate-bin-dir "target/$TARGET/release" --output "$RUNNER_TEMP/source-pair/evidence/review.json"
+      - name: Retain source trial metadata without publishing binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: source-pair-${{ matrix.target }}-${{ matrix.toolchain }}
+          path: ${{ runner.temp }}/source-pair/evidence/*.json
+          if-no-files-found: error

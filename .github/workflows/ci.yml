@@ -87,6 +87,8 @@ jobs:
           lake env lean -DwarningAsError=true "$RUNNER_TEMP/MathlibSmoke.lean"
 
   rust:
+    # This one unpublished source branch is validated by the source pair workflow.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/v035-source-pair'
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

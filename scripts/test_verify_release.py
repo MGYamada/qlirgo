@@ -398,6 +398,17 @@ class ReleaseMetadataTests(unittest.TestCase):
         with patch.object(verifier, "invoke", side_effect=late_marker), self.assertRaisesRegex(RuntimeError, "invoked the native checker"):
             verifier.verify_empty_test(Path("/qlirgo"), Path("/Qlirgo.toml"), {}, marker)
 
+    def test_source_pair_and_release_publication_guards_are_disjoint(self):
+        for rehearsal, value in ((True, "false"), (False, '["crates-io"]')):
+            manifest = f"[package]\npublish = {value}\n"
+            verifier.check_publication_mode(manifest, rehearsal=rehearsal)
+            with self.assertRaises(RuntimeError):
+                verifier.check_publication_mode(manifest, rehearsal=not rehearsal)
+        for rehearsal in (True, False):
+            for invalid in ('["other"]', 'true', '["crates-io", "other"]'):
+                with self.assertRaises(RuntimeError):
+                    verifier.check_publication_mode(f"[package]\npublish = {invalid}\n", rehearsal=rehearsal)
+
     def test_missing_dependency_source_binding_never_starts_runtime_or_cargo(self):
         with patch.object(verifier.subprocess, "run") as run:
             with self.assertRaisesRegex(RuntimeError, "explicit --qleisli-source-root"):
