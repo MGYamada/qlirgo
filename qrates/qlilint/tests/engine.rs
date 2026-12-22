@@ -1355,6 +1355,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "bit_complement",
             "bit_complemented_conjunctions",
             "bit_conditional_select",
+            "bit_conflicting_products",
             "bit_duplicate_conjunction",
             "bit_equality_products",
             "bit_factor_common_operand",
@@ -1362,7 +1363,9 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "bit_inequality_products",
             "bit_mixed_absorption",
             "bit_nested_complement",
+            "bit_repeated_pair",
             "bit_xor_negated_operands",
+            "bit_xor_nested_complement",
             "bit_xor_one",
             "bit_xor_shared_operand",
             "coherent_same_arms",
@@ -1402,6 +1405,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
             "phase_before_z_measurement",
+            "phase_on_fresh_one",
             "phase_on_fresh_zero",
             "phase_sandwich",
             "power_of_standard_involution",
@@ -1445,9 +1449,11 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "unused_static_fold_index",
             "unused_static_local",
             "unused_static_parameter",
+            "x_before_x_measurement",
             "x_before_z_measurement",
             "x_conjugated_phase",
             "x_on_fresh_plus",
+            "z_before_x_measurement",
         ]
     );
     for rule in rules {
@@ -2382,6 +2388,152 @@ observe fn drop_local(q: Q<Bit>) -> Unit { discard(s(q)) }
     assert!(items[1].message.contains("scalar -i."));
     assert!(items[2].message.contains("std::gate::sdg"));
     assert!(items[2].message.contains("scalar i."));
+}
+
+#[test]
+fn readout_requires_checked_gates_and_preserves_the_scalar_on_one() {
+    let source = r#"
+use gates::{x, z};
+observe fn unchanged(q: Q<Bit>) -> Bit { measure_z(h(x(q))) }
+observe fn opposite(q: Q<Bit>) -> Bit { measure_z(h(std::gate::z(q))) }
+observe fn diagonal(q: Q<Bit>) -> Bit { measure_z(h(t(q))) }
+observe fn other_axis(q: Q<Bit>) -> Bit { measure_z(z(h(q))) }
+observe fn indirect(q: Q<Bit>) -> Bit { let r = x(q); measure_z(h(r)) }
+isometry fn phase_zero() -> Q<Bit> { z(init0()) }
+isometry fn different() -> Q<Bit> { t(x(h(init0()))) }
+isometry fn p1() -> Q<Bit> { t(x(init0())) }
+isometry fn p2() -> Q<Bit> { std::gate::s(x(init0())) }
+isometry fn p4() -> Q<Bit> { z(x(std::state::init0())) }
+isometry fn p6() -> Q<Bit> { std::gate::sdg(x(init0())) }
+isometry fn p7() -> Q<Bit> { std::gate::tdg(std::gate::x(init0())) }
+"#;
+    let local = r#"
+unitary fn x(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn z(q: Q<Bit>) -> Q<Bit> { q }
+observe fn read_x(q: Q<Bit>) -> Bit { measure_z(h(x(q))) }
+observe fn read_z(q: Q<Bit>) -> Bit { measure_z(h(z(q))) }
+isometry fn local_x() -> Q<Bit> { t(x(init0())) }
+isometry fn local_z() -> Q<Bit> { z(std::gate::x(init0())) }
+"#;
+    let files = [
+        ("gates.qli", "pub use std::gate::{x, z};"),
+        ("readout.qli", source),
+        ("local.qli", local),
+    ];
+    assert!(warnings(&lint(&files, true)).is_empty());
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"x_before_x_measurement","level":"deny"},
+        {"kind":"rule","id":"z_before_x_measurement","level":"deny"},
+        {"kind":"rule","id":"phase_on_fresh_one","level":"deny"}
+    ]}"#;
+    let report = lint_with_policy(&files, policy);
+    let items = &report.envelope.diagnostics;
+    assert_eq!(report.exit_code, 1, "{items:?}");
+    assert_eq!(items.len(), 7, "{items:?}");
+    let expected = [
+        ("x_before_x_measurement", "measure_z(h(x(q)))", "unchanged."),
+        (
+            "z_before_x_measurement",
+            "measure_z(h(std::gate::z(q)))",
+            "complements",
+        ),
+        ("phase_on_fresh_one", "t(x(init0()))", "scalar exp(iπ/4)."),
+        (
+            "phase_on_fresh_one",
+            "std::gate::s(x(init0()))",
+            "scalar i.",
+        ),
+        (
+            "phase_on_fresh_one",
+            "z(x(std::state::init0()))",
+            "scalar -1.",
+        ),
+        (
+            "phase_on_fresh_one",
+            "std::gate::sdg(x(init0()))",
+            "scalar -i.",
+        ),
+        (
+            "phase_on_fresh_one",
+            "std::gate::tdg(std::gate::x(init0()))",
+            "scalar exp(-iπ/4).",
+        ),
+    ];
+    for (item, (id, snippet, message)) in items.iter().zip(expected) {
+        let loc = item.primary.as_ref().unwrap();
+        assert_eq!(loc.path, "readout.qli");
+        assert_eq!(item.severity, "error");
+        assert_eq!(item.id, id);
+        assert_eq!(&source[loc.start..loc.end], snippet);
+        assert!(item.message.contains(message), "{item:?}");
+    }
+}
+
+#[test]
+fn masks_and_parity_use_local_names_in_both_modes() {
+    let source = r#"
+fn impossible(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) and (c and not a) }
+classical fn opposite(a: Bit, b: Bit) -> Bit { (not b and a) and (b and a) }
+fn repeat(a: Bit, b: Bit) -> Bit { (a and b) and (b and a) }
+classical fn parity(a: Bit, b: Bit) -> Bit { (a xor b) and (a xor b) }
+fn cancel(a: Bit, b: Bit) -> Bit { a xor (not a xor b) }
+classical fn reverse(a: Bit, b: Bit) -> Bit { (b xor a) xor not a }
+fn different(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) and (c and b) }
+fn mixed(a: Bit, b: Bit) -> Bit { (a xor b) and (b and a) }
+fn different_bits(a: Bit, b: Bit, c: Bit) -> Bit { a xor (not b xor c) }
+fn single(a: Bit) -> Bit { a xor (not a xor a) }
+fn computed(a: Bit, b: Bit) -> Bit { (a and b) and (not a and parity(a, b)) }
+fn computed_xor(a: Bit, b: Bit) -> Bit { a xor (not a xor parity(a, b)) }
+observe fn read(q: Q<Bit>) -> Bit { measure_z(h(x(q))) }
+"#;
+    let files = [("masks.qli", source)];
+    let ids = [
+        "bit_conflicting_products",
+        "bit_repeated_pair",
+        "bit_xor_nested_complement",
+    ];
+    let mut settings = ids
+        .map(|id| serde_json::json!({"kind":"rule","id":id,"level":"warn"}))
+        .to_vec();
+    let policy = serde_json::json!({"version":1,"settings":settings});
+    let checked = lint_with_policy(&files, &policy.to_string());
+    let dir = root(&files);
+    let path = dir.path().join("lint.json");
+    settings.push(serde_json::json!({"kind":"rule","id":"x_before_x_measurement","level":"deny"}));
+    fs::write(
+        &path,
+        serde_json::json!({"version":1,"settings":settings}).to_string(),
+    )
+    .unwrap();
+    let syntax = qlilint::run(&[
+        dir.path().as_os_str().to_owned(),
+        "--syntax-only".into(),
+        "--lint-config".into(),
+        path.into_os_string(),
+    ]);
+    for report in [checked, syntax] {
+        assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+        let spans: Vec<_> = report
+            .envelope
+            .diagnostics
+            .iter()
+            .map(|item| {
+                let loc = item.primary.as_ref().unwrap();
+                (item.id.as_str(), &source[loc.start..loc.end])
+            })
+            .collect();
+        assert_eq!(
+            spans,
+            [
+                (ids[0], "(a and b) and (c and not a)"),
+                (ids[0], "(not b and a) and (b and a)"),
+                (ids[1], "(a and b) and (b and a)"),
+                (ids[1], "(a xor b) and (a xor b)"),
+                (ids[2], "a xor (not a xor b)"),
+                (ids[2], "(b xor a) xor not a"),
+            ]
+        );
+    }
 }
 
 #[test]

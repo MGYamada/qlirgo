@@ -119,7 +119,7 @@ installed catalog in a script.
 ## Try the expanded catalog
 
 The 0.3.0 release added 22 opt-in rules to catalog 12. The current catalog
-contains 100 rules. Run `qlilint --list-rules
+contains 106 rules. Run `qlilint --list-rules
 --format=json` to inspect the installed catalog. Try this Bit expression in
 `src/masks.qli`.
 
@@ -223,3 +223,26 @@ before editing the source.
 The [gate policy](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-gate-context.json)
 also checks mixed phase gates, conjugation by X, fresh plus states,
 readout flips and gates immediately before discard. All six are opt-in.
+
+## Check which basis you measure
+
+Read the gates from the input outwards. In `measure_z(h(x(q)))`,
+Hadamard changes the measurement basis to X. The initial X leaves the
+readout unchanged. In `measure_z(h(z(q)))` the initial Z flips the label.
+If that flip is intentional, `not measure_z(h(q))` makes it explicit.
+Both versions measure the input once.
+
+Save the [readout and masks policy](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-readout-and-masks.json)
+as `masks.json` and run these commands in the qrate.
+
+```sh
+qlirgo lint --lint-config=masks.json
+qlilint --explain phase_on_fresh_one
+qlilint --explain bit_conflicting_products
+```
+
+The policy also points out the scalar in `t(x(init0()))`. Keep that
+phase when reviewing a coherent operation. For classical Bits it catches
+contradictory masks such as `(a and b) and (not a and c)`, repeated
+pairs, and parity expressions such as `a xor (b xor not a)` that reduce
+to `not b`. Only these classical patterns run in syntax-only mode.

@@ -30,6 +30,7 @@ DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
 # Identify the frozen catalog by its tagged source, never by a binary's output.
 PUBLISHED_032_RULES_SHA256 = "01dd516d6f824b6bde5eb119d714a1757bb5c42159f2d397ee139f7996298b14"
 PUBLISHED_033_RULES_SHA256 = "a962e03b60cf69b4e1c66722b5eb58c86fbee043a63b05d3ce8ec489c433d073"
+PUBLISHED_034_RULES_SHA256 = "c215fc514cd829ab5b3e8e4983bb62edec616a5ed85ad0d5d4160c0865321303"
 
 
 def additional_lint_rules(source_root, product_version):
@@ -51,7 +52,7 @@ def additional_lint_rules(source_root, product_version):
     }
     if product_version == "0.3.3" and digest == PUBLISHED_033_RULES_SHA256:
         return phase_and_bit
-    return {
+    gate_context = {
         **phase_and_bit,
         "gate_before_discard": "allow",
         "mixed_standard_phases": "allow",
@@ -59,6 +60,17 @@ def additional_lint_rules(source_root, product_version):
         "x_before_z_measurement": "allow",
         "x_conjugated_phase": "allow",
         "x_on_fresh_plus": "allow",
+    }
+    if product_version == "0.3.4" and digest == PUBLISHED_034_RULES_SHA256:
+        return gate_context
+    return {
+        **gate_context,
+        "bit_conflicting_products": "allow",
+        "bit_repeated_pair": "allow",
+        "bit_xor_nested_complement": "allow",
+        "phase_on_fresh_one": "allow",
+        "x_before_x_measurement": "allow",
+        "z_before_x_measurement": "allow",
     }
 
 

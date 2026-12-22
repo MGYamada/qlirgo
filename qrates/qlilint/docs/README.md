@@ -28,6 +28,10 @@ Use `inverse_standard_phases` for adjacent S/Sdg and T/Tdg calls,
 `phase_before_z_measurement` to review a diagonal gate at readout.
 The Bit rules `bit_equality_products` and `bit_inequality_products` recognize
 complementary truth-table rows in an xor of conjunctions.
+The [readout and masks policy](../../../docs/qlilint-readout-and-masks.json)
+checks X-basis readout, the scalar phase of a fresh one, contradictory
+or repeated masks, and complementary terms in a three-Bit xor.
+Only the three Bit rules in this policy run in syntax-only mode.
 Lint diagnostics join to catalog entries by diagnostic ID. See
 [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 

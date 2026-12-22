@@ -128,6 +128,79 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    // A local Bit and its polarity. Reject calls and multiple negations.
+    fn bit_literal(&self, bit: BitExpr<'a>) -> Option<(&'a str, bool)> {
+        match bit.negated() {
+            Some(inner) => Some((self.local_bit_name(inner)?, false)),
+            None => Some((self.local_bit_name(bit)?, true)),
+        }
+    }
+
+    fn product_literals(&self, bit: BitExpr<'a>) -> Option<[(&'a str, bool); 2]> {
+        let (true, [a, b]) = bit.binary()? else {
+            return None;
+        };
+        let pair = [self.bit_literal(a)?, self.bit_literal(b)?];
+        (pair[0].0 != pair[1].0).then_some(pair)
+    }
+
+    pub(super) fn paired_masks(
+        &self,
+        span: Span,
+        left: BitExpr<'a>,
+        right: BitExpr<'a>,
+    ) -> Option<Finding> {
+        let (is_and, _) = left.binary()?;
+        if is_and {
+            let first = self.product_literals(left)?;
+            let second = self.product_literals(right)?;
+            for (name, positive) in first {
+                if second.contains(&(name, !positive)) {
+                    return Some(Finding::new(
+                        &rules::BIT_CONFLICTING_PRODUCTS,
+                        span,
+                        format!(
+                            "The masks require opposite values of `{name}`, so the result is zero."
+                        ),
+                    ));
+                }
+            }
+        }
+        let [a, b] = self.local_bit_pair(left, is_and)?;
+        let other = self.local_bit_pair(right, is_and)?;
+        (other == [a, b] || other == [b, a]).then(|| {
+            let op = if is_and { "and" } else { "xor" };
+            Finding::new(
+                &rules::BIT_REPEATED_PAIR,
+                span,
+                format!("Both masks compute `{a} {op} {b}`."),
+            )
+        })
+    }
+
+    fn nested_xor_complement(
+        &self,
+        span: Span,
+        outer: BitExpr<'a>,
+        nested: BitExpr<'a>,
+    ) -> Option<Finding> {
+        let (false, [a, b]) = nested.binary()? else {
+            return None;
+        };
+        let (name, positive) = self.bit_literal(outer)?;
+        for (candidate, remaining) in [(a, b), (b, a)] {
+            if self.bit_literal(candidate) == Some((name, !positive)) {
+                let other = self.local_bit_name(remaining)?;
+                return (other != name).then(|| Finding::new(
+                    &rules::BIT_XOR_NESTED_COMPLEMENT,
+                    span,
+                    format!("The opposite values of `{name}` make this parity equal to `not {other}`."),
+                ));
+            }
+        }
+        None
+    }
+
     // Match two opposite assignments to exactly the same two local Bits.
     // Reordering the two products or the operands in either product is harmless.
     fn complementary_products(
@@ -136,20 +209,9 @@ impl<'a> Visitor<'a> {
         left: BitExpr<'a>,
         right: BitExpr<'a>,
     ) -> Option<Finding> {
-        let literal = |bit: BitExpr<'a>| match bit.negated() {
-            Some(inner) => Some((self.local_bit_name(inner)?, false)),
-            None => Some((self.local_bit_name(bit)?, true)),
-        };
-        let (true, [a, b]) = left.binary()? else {
-            return None;
-        };
-        let (true, [c, d]) = right.binary()? else {
-            return None;
-        };
-        let (x, positive_x) = literal(a)?;
-        let (y, positive_y) = literal(b)?;
-        let other = [literal(c)?, literal(d)?];
-        if x == y || !other.contains(&(x, !positive_x)) || !other.contains(&(y, !positive_y)) {
+        let [(x, positive_x), (y, positive_y)] = self.product_literals(left)?;
+        let other = self.product_literals(right)?;
+        if !other.contains(&(x, !positive_x)) || !other.contains(&(y, !positive_y)) {
             return None;
         }
         let (rule, result) = if positive_x == positive_y {
@@ -170,7 +232,11 @@ impl<'a> Visitor<'a> {
         left: BitExpr<'a>,
         right: BitExpr<'a>,
     ) -> Option<Finding> {
-        if let Some(finding) = self.complementary_products(span, left, right) {
+        if let Some(finding) = self
+            .nested_xor_complement(span, left, right)
+            .or_else(|| self.nested_xor_complement(span, right, left))
+            .or_else(|| self.complementary_products(span, left, right))
+        {
             return Some(finding);
         }
         if let (Some(first), Some(second)) = (
@@ -652,6 +718,17 @@ impl<'a> Visitor<'a> {
         ))
     }
 
+    fn phase_scalar(turns: u32) -> Option<&'static str> {
+        match turns {
+            1 => Some("exp(iπ/4)"),
+            2 => Some("i"),
+            4 => Some("-1"),
+            6 => Some("-i"),
+            7 => Some("exp(-iπ/4)"),
+            _ => None,
+        }
+    }
+
     fn phase_around_x(
         &self,
         outer: &str,
@@ -679,14 +756,7 @@ impl<'a> Visitor<'a> {
             }
             (&rules::PHASE_SANDWICH, turns, "x")
         };
-        let scalar = match turns {
-            1 => "exp(iπ/4)",
-            2 => "i",
-            4 => "-1",
-            6 => "-i",
-            7 => "exp(-iπ/4)",
-            _ => return None,
-        };
+        let scalar = Self::phase_scalar(turns)?;
         Some(Finding::new(
             rule,
             span,
@@ -705,6 +775,18 @@ impl<'a> Visitor<'a> {
             ));
         }
         let (inner, argument) = Self::unary_call(input)?;
+        if self.standard_function(inner, "std::gate", "x") && self.fresh_bit(argument) {
+            if let Some(turns) = self.standard_phase(outer) {
+                let scalar = Self::phase_scalar(turns)?;
+                return Some(Finding::new(
+                    &rules::PHASE_ON_FRESH_ONE,
+                    span,
+                    format!(
+                        "The phase gate `{outer}` multiplies this fresh one by the scalar {scalar}."
+                    ),
+                ));
+            }
+        }
         if let Some(gate) = self.involution_call(outer) {
             if self.involution_call(inner) == Some(gate) {
                 return self.repeated_involution(gate, argument, parent, span);
@@ -841,24 +923,6 @@ impl<'a> Visitor<'a> {
                     rules::FINISH_UNIT_ROUND_TRIP.description,
                 )
             }
-            "measure_z"
-                if Self::unary_call(arg)
-                    .is_some_and(|(name, _)| self.standard_phase(name).is_some()) =>
-            {
-                (
-                    &rules::PHASE_BEFORE_Z_MEASUREMENT,
-                    rules::PHASE_BEFORE_Z_MEASUREMENT.description,
-                )
-            }
-            "measure_z"
-                if Self::unary_call(arg)
-                    .is_some_and(|(name, _)| self.standard_function(name, "std::gate", "x")) =>
-            {
-                (
-                    &rules::X_BEFORE_Z_MEASUREMENT,
-                    rules::X_BEFORE_Z_MEASUREMENT.description,
-                )
-            }
             "discard"
                 if Self::unary_call(arg).is_some_and(|(name, _)| {
                     self.involution_call(name).is_some() || self.standard_phase(name).is_some()
@@ -873,6 +937,35 @@ impl<'a> Visitor<'a> {
                 &rules::FRESH_BIT_IMMEDIATELY_CONSUMED,
                 "This measurement immediately consumes a fresh standard Bit.",
             ),
+            "measure_z" => {
+                let (gate, input) = Self::unary_call(arg)?;
+                if self.standard_phase(gate).is_some() {
+                    (
+                        &rules::PHASE_BEFORE_Z_MEASUREMENT,
+                        rules::PHASE_BEFORE_Z_MEASUREMENT.description,
+                    )
+                } else if self.standard_function(gate, "std::gate", "x") {
+                    (
+                        &rules::X_BEFORE_Z_MEASUREMENT,
+                        rules::X_BEFORE_Z_MEASUREMENT.description,
+                    )
+                } else if self.involution_call(gate) == Some("h") {
+                    let (name, _) = Self::unary_call(input)?;
+                    match self.standard_involution(name)? {
+                        "x" => (
+                            &rules::X_BEFORE_X_MEASUREMENT,
+                            "X leaves this X-basis readout unchanged.",
+                        ),
+                        "z" => (
+                            &rules::Z_BEFORE_X_MEASUREMENT,
+                            "Z complements this X-basis readout.",
+                        ),
+                        _ => return None,
+                    }
+                } else {
+                    return None;
+                }
+            }
             "discard" if self.fresh_bit(arg) => (
                 &rules::FRESH_BIT_IMMEDIATELY_CONSUMED,
                 "This discard immediately consumes a fresh standard Bit.",

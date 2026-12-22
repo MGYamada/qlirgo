@@ -1684,7 +1684,10 @@ impl<'a> Visitor<'a> {
     }
 
     fn bit_idioms(&mut self, span: Span, is_and: bool, [left, right]: [BitExpr<'a>; 2]) {
-        if !is_and {
+        if is_and {
+            let finding = self.paired_masks(span, left, right);
+            self.findings.extend(finding);
+        } else {
             if left.negated().is_some() && right.negated().is_some() {
                 self.findings.push(Finding::new(
                     &rules::BIT_XOR_NEGATED_OPERANDS,

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add six opt-in [qlilint rules](docs/specification.md#x-basis-readout-fresh-one-and-bit-masks)
+  for X-basis readout, scalar phase on a fresh one, conflicting and
+  repeated Bit masks, and parity with complementary inputs. The catalog
+  contains 106 rules and keeps the three existing default warnings.
+
 - Format, lint and document a local graph's root without resolving dependencies
   (#311). Preserve external paths in formatting and public reexports. Graph
   lint reports syntax-only analysis. Use `check` to verify the graph.
