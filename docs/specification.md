@@ -234,7 +234,7 @@ bundled lint engine under the checked review contract.
 The version-1 `qlilint.repairs` plan in `result.review.repair_plan`
 binds the root, raw graph inputs and baseline identity. Each selected
 finding must have a machine-applicable
-[Qleisli source edit](https://github.com/MGYamada/Qleisli/blob/24bfbbb4a85708516cdada91368d2fc191f4bc41/docs/src/reference/diagnostics.md#source-bound-edits).
+[Qleisli source edit](https://github.com/MGYamada/Qleisli/blob/212def04f6ca16d872c678201ef6f6595f7e1b0e/docs/src/reference/diagnostics.md#source-bound-edits).
 Use the original UTF-8 bytes and half-open ranges. Reject changed digests,
 noncanonical paths, split characters or CRLF, empty ranges, overlap,
 duplicates, multiple files and any change to the generated plan.
