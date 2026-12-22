@@ -75,7 +75,7 @@ def source_catalog(sources):
     return {name.lower() for name in declared}, sorted(removed_ids), dict(renamed_pairs), sorted(keys)
 
 
-def capture(bin_dir, source_dir):
+def verified_tools(bin_dir):
     rustc = bin_dir / "rustc"
     driver = bin_dir / "clippy-driver"
     cargo_clippy = bin_dir / "cargo-clippy"
@@ -87,6 +87,12 @@ def capture(bin_dir, source_dir):
     clippy_version = text_output(driver, "--version").strip()
     require(re.fullmatch(rf"clippy {re.escape(CLIPPY_VERSION)} \({RUST_COMMIT[:10]} [0-9-]+\)",
                          clippy_version), "Wrong exact Clippy build: " + clippy_version)
+    return binary_sha256, rustc_version, clippy_version
+
+
+def capture(bin_dir, source_dir):
+    binary_sha256, rustc_version, clippy_version = verified_tools(bin_dir)
+    driver, cargo_clippy = bin_dir / "clippy-driver", bin_dir / "cargo-clippy"
     sources = {name: (source_dir / name).read_bytes() for name in SOURCE_FILES}
     checks = text_output(driver, "-W", "help")
     cargo_help = text_output(cargo_clippy, "--help")
@@ -95,7 +101,7 @@ def capture(bin_dir, source_dir):
     declared, removed, renamed, keys = source_catalog({name: data.decode() for name, data in sources.items()})
     require(set(lints) == declared, "Clippy runtime and source lint inventory differ: "
             + ", ".join(sorted(set(lints).symmetric_difference(declared))))
-    require(all(sha256(binary.read_bytes()) == binary_sha256[binary.name] for binary in binaries),
+    require(all(sha256((bin_dir / name).read_bytes()) == digest for name, digest in binary_sha256.items()),
             "A comparison executable changed during capture")
     inventory = {
         "rust_release": RUST_RELEASE, "rust_commit": RUST_COMMIT, "clippy_version": CLIPPY_VERSION,

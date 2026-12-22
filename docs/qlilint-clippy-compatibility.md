@@ -5,6 +5,40 @@ The comparison target for qlirgo 0.2.1 through 0.2.3 is Clippy 0.1.100 from Rust
 The current qlirgo implementation supports Rust 1.85 and pins
 `qleisli-tooling` to `=0.3.4`, with its matching native checker and bundled std.
 
+## Review workflows (unreleased)
+
+The [recorded commands and outcomes](qlilint-review-workflows.json) compare
+`let_and_return` for a Rust `bool` and a Qleisli `Bit`. Each function returns
+its final binding directly. Both tools receive an explicit warning level.
+Each manual lookup means consulting a separate input or comparing two reports
+by hand. Reading the requested result and preparing the fixtures are excluded.
+These observations describe the specified commands and inputs only.
+
+| Task | Clippy 0.1.100 | qlilint and qlirgo |
+| --- | --- | --- |
+| Explain the rule | One `cargo-clippy` explanation, no lookup. Rationale and correction available offline. | One `qlilint --explain`, no lookup. Rationale and correction available offline. |
+| Explain a missing warning | Run the driver twice, once with `--force-warn`. Read the attribute above line 2 for its reason (one lookup). | One checked review shows the function allowance and reason in `suppressed`, no lookup. |
+| Try to allow a forbidden rule | One driver invocation with `-F` fails with E0453, no lookup. | One review fails with `invalid_lint_config`, no lookup. |
+| Append a second occurrence | Both driver runs succeed. Compare the primary lines `[1]` and `[1, 2]` (one lookup). | Save a review, then run with `--baseline` and `--deny-new-warnings`. Line 1 remains existing and line 2 fails the gate, no lookup. |
+
+Use the fixed compiler below, the four matching installed qlirgo binaries
+and their native checker. The script creates isolated sources and policies,
+checks the exact compiler revision and verifies the stored observations.
+The output includes the original diagnostics and executable digests. Linux CI
+retains it as `review.json` in the `qlilint-comparison` artifact.
+
+```sh
+QLEISLI_KERNEL=/absolute/verified/qleisli-kernel \
+  python3 -B scripts/compare_lint_review.py \
+  --clippy-bin-dir /absolute/rust-1.100.1/bin \
+  --candidate-bin-dir /absolute/candidate/bin \
+  --output /absolute/review.json
+```
+
+The [checked review guide](../manual/src/lint-review.md) also traces a
+Qleisli public reexport and a quantum operation to their declarations.
+The paired Rust example only uses a classical return expression.
+
 ## Lint inventory and status
 
 The [pinned inventory](qlilint-clippy-baseline.json) contains all 832 active Clippy lint IDs, their default levels, the ten groups reported by the driver, 98 configuration keys, and the upstream rename and removal lists. The capture compares the actual driver's `-W help` output with the complete lint registration table in the pinned Rust source. It records source and executable SHA-256 values and the raw help outputs for review. See the [Rust release](https://github.com/rust-lang/rust/releases/tag/1.100.1) and the [pinned Clippy registration table](https://raw.githubusercontent.com/rust-lang/rust/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/src/tools/clippy/clippy_lints/src/declared_lints.rs).

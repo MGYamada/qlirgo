@@ -36,7 +36,7 @@ CASES = (
 )
 
 
-def invoke(binary, args, directory, environment, expected_exit):
+def invoke(binary, args, directory, environment, expected_exit, *, save_to=None):
     process = subprocess.run([str(binary), *args, "--format=json"], cwd=directory, env=environment,
                              capture_output=True, timeout=60)
     require(process.returncode == expected_exit and not process.stderr,
@@ -50,6 +50,8 @@ def invoke(binary, args, directory, environment, expected_exit):
             and report["version"] == (2 if name == "qlirgo" else 1)
             and report["outcome"] == ("ok" if expected_exit == 0 else "error"),
             f"Malformed envelope from {binary} {args}")
+    if save_to is not None:
+        save_to.write_bytes(process.stdout)
     return report
 
 
