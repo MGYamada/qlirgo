@@ -9,7 +9,8 @@ use qleisli::frontend::parser::parse_module;
 
 use qlidoc_engine::support::snapshot::{Files, digest_files, digest_path};
 use qlidoc_engine::{
-    HtmlInputs, OutputFormat, publish, render_files, render_files_with_format, render_reference, run,
+    HtmlInputs, OutputFormat, publish, render_files, render_files_with_format, render_reference,
+    run,
 };
 use serde_json::Value;
 
@@ -145,7 +146,10 @@ fn html_generation_names_a_page_exceeding_deployment_limits() {
     assert_eq!(generation.exit_code, 1, "{:?}", generation.envelope);
     let diagnostic = &generation.envelope.diagnostics[0];
     assert_eq!(diagnostic.id, "limit");
-    assert!(diagnostic.message.contains("modules/api.html"), "{diagnostic}");
+    assert!(
+        diagnostic.message.contains("modules/api.html"),
+        "{diagnostic}"
+    );
     assert!(diagnostic.message.contains("1048576"), "{diagnostic}");
     assert!(!output.exists());
 }
@@ -237,7 +241,11 @@ pub struct Pair {
             ("modules/facade.md", facade),
             ("modules/nested/core.md", core),
         ] {
-            assert_eq!(digest_path(&output.join(path)).unwrap(), format!("sha256:{sha256}"), "{path}");
+            assert_eq!(
+                digest_path(&output.join(path)).unwrap(),
+                format!("sha256:{sha256}"),
+                "{path}"
+            );
         }
         args.push("--output-format=markdown".into());
         assert_eq!(run(&args).exit_code, 0);
@@ -276,9 +284,15 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
             )
         })
         .collect();
-    assert_eq!(result["source_id"], digest_files("qleisli.source.v1", &files));
+    assert_eq!(
+        result["source_id"],
+        digest_files("qleisli.source.v1", &files)
+    );
     assert_eq!(result["source_count"], files.len());
-    assert_eq!(result["files"].as_array().unwrap().len(), 4 * files.len() + 7);
+    assert_eq!(
+        result["files"].as_array().unwrap().len(),
+        4 * files.len() + 7
+    );
     for file in result["files"].as_array().unwrap() {
         let path = output.join(file["path"].as_str().unwrap());
         assert_eq!(file["sha256"], digest_path(&path).unwrap());
@@ -290,8 +304,8 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
             let public_types = syntax.type_decls.iter().filter(|item| item.public).count();
             let public_reexports = syntax.uses.iter().filter(|item| item.public).count();
             let stem = label.strip_suffix(".qli").unwrap();
-            let module = fs::read_to_string(output.join(format!("modules/{stem}.{extension}")))
-                .unwrap();
+            let module =
+                fs::read_to_string(output.join(format!("modules/{stem}.{extension}"))).unwrap();
             assert_eq!(
                 module.matches("id=\"decl-").count(),
                 public_functions + public_types,
@@ -302,23 +316,33 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
                 public_reexports,
                 "{label}.{extension}",
             );
-            let source = fs::read_to_string(output.join(format!("source/{stem}.{extension}")))
-                .unwrap();
+            let source =
+                fs::read_to_string(output.join(format!("source/{stem}.{extension}"))).unwrap();
             assert!(source.contains("id=\"L1\""));
             assert!(module.contains(&format!("source/{stem}.{extension}#L")));
         }
-        let prelude = fs::read_to_string(output.join(format!("modules/std/prelude.{extension}")))
-            .unwrap();
+        let prelude =
+            fs::read_to_string(output.join(format!("modules/std/prelude.{extension}"))).unwrap();
         assert!(prelude.contains(&format!("modules/std/gate.{extension}#decl-id")));
-        let gate = fs::read_to_string(output.join(format!("modules/std/gate.{extension}"))).unwrap();
-        let transform = fs::read_to_string(output.join(format!("modules/std/transform.{extension}"))).unwrap();
+        let gate =
+            fs::read_to_string(output.join(format!("modules/std/gate.{extension}"))).unwrap();
+        let transform =
+            fs::read_to_string(output.join(format!("modules/std/transform.{extension}"))).unwrap();
         let evidence = fs::read_to_string(output.join(format!("evidence.{extension}"))).unwrap();
         assert!(gate.contains(&format!("evidence.{extension}#identity-measurement")));
         assert!(gate.contains(&format!("evidence.{extension}#bell-pair")));
         assert!(transform.contains(&format!("evidence.{extension}#lean-proof")));
         if matching_record {
-            for fragment in ["Proposition", "Parameters and premises", "Axioms", "mathlib revision"] {
-                assert!(evidence.contains(fragment), "missing {fragment} from {extension}");
+            for fragment in [
+                "Proposition",
+                "Parameters and premises",
+                "Axioms",
+                "mathlib revision",
+            ] {
+                assert!(
+                    evidence.contains(fragment),
+                    "missing {fragment} from {extension}"
+                );
             }
         } else {
             assert!(evidence.contains("Mismatched record"));
@@ -329,7 +353,12 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
     assert!(transform.contains(r#"<span class="kw-quantum">qfor</span>"#));
     let evidence = fs::read_to_string(output.join("evidence.html")).unwrap();
     if matching_record {
-        assert_eq!(evidence.matches("<dt>Execution</dt><dd>Matched</dd>").count(), 2);
+        assert_eq!(
+            evidence
+                .matches("<dt>Execution</dt><dd>Matched</dd>")
+                .count(),
+            2
+        );
         assert!(evidence.contains("<dt>Lean replay</dt><dd>Verified</dd>"));
         assert!(evidence.contains("<dt>Lean toolchain</dt><dd>leanprover/lean4:v4.35.0</dd>"));
         assert!(evidence.contains("<dt>Proof source commit</dt>"));
@@ -338,7 +367,9 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         assert!(evidence.contains("<dt>Lean replay</dt><dd>Mismatched record</dd>"));
     }
     let search = fs::read_to_string(output.join("search.html")).unwrap();
-    assert!(search.contains(r#"<a href="modules/std/gate.html#decl-id"><code>std::prelude::id</code>"#));
+    assert!(
+        search.contains(r#"<a href="modules/std/gate.html#decl-id"><code>std::prelude::id</code>"#)
+    );
     assert_eq!(run(&args).envelope, report.envelope);
 
     let copied = root.join("copied");
@@ -367,7 +398,10 @@ fn linked_stdlib_produces_matching_markdown_and_html_references() {
         std_report["result"]["documentation_input_id"],
         copied_report["result"]["documentation_input_id"],
     );
-    for (report, leaf) in [(&std_report, "stdlib-public-html"), (&copied_report, "public-html")] {
+    for (report, leaf) in [
+        (&std_report, "stdlib-public-html"),
+        (&copied_report, "public-html"),
+    ] {
         let path = Path::new(report["result"]["artifact_path"].as_str().unwrap());
         assert_eq!(path.file_name().unwrap(), leaf);
         assert!(root.join(path).join("index.html").is_file());
@@ -569,15 +603,27 @@ pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}
     let index = page(&rendered, "index.html");
     let module = page(&rendered, "modules/nested path/雪.html");
     for (original, rebased) in [
-        ("#decl-identity", "modules/nested%20path/%E9%9B%AA.html#decl-identity"),
-        ("peer.html#decl-other", "modules/nested%20path/peer.html#decl-other"),
+        (
+            "#decl-identity",
+            "modules/nested%20path/%E9%9B%AA.html#decl-identity",
+        ),
+        (
+            "peer.html#decl-other",
+            "modules/nested%20path/peer.html#decl-other",
+        ),
         ("../parent.html", "modules/nested%20path/../parent.html"),
-        ("?view=api#decl-identity", "modules/nested%20path/%E9%9B%AA.html?view=api#decl-identity"),
+        (
+            "?view=api#decl-identity",
+            "modules/nested%20path/%E9%9B%AA.html?view=api#decl-identity",
+        ),
         ("", "modules/nested%20path/%E9%9B%AA.html"),
         ("https://example.com/", "https://example.com/"),
     ] {
         assert!(index.contains(&format!(r#"href="{rebased}""#)), "{rebased}");
-        assert!(module.contains(&format!(r#"href="{original}""#)), "{original}");
+        assert!(
+            module.contains(&format!(r#"href="{original}""#)),
+            "{original}"
+        );
     }
     assert!(module.contains(r#"id="decl-identity""#));
     assert!(!index.contains(r##"href="#decl-identity""##));
@@ -615,14 +661,37 @@ pub fn a(b: Bit) -> Bit { b }
         let module = page(&rendered, "modules/nested/a.html");
         for (href, index_href, label) in [
             ("b.html", "modules/nested/b.html", "module b"),
-            ("b.html?view=api#decl-b", "modules/nested/b.html?view=api#decl-b", "its declaration"),
-            ("%E9%9B%AA%20guide.html", "modules/nested/%E9%9B%AA%20guide.html", "the guide"),
-            ("%E9%9B%AA%20guide.html#decl-guide", "modules/nested/%E9%9B%AA%20guide.html#decl-guide", "the guide declaration"),
-            ("../../notes.md", "modules/nested/../../notes.md", "project notes"),
-            ("https://example.com/b.md", "https://example.com/b.md", "remote notes"),
+            (
+                "b.html?view=api#decl-b",
+                "modules/nested/b.html?view=api#decl-b",
+                "its declaration",
+            ),
+            (
+                "%E9%9B%AA%20guide.html",
+                "modules/nested/%E9%9B%AA%20guide.html",
+                "the guide",
+            ),
+            (
+                "%E9%9B%AA%20guide.html#decl-guide",
+                "modules/nested/%E9%9B%AA%20guide.html#decl-guide",
+                "the guide declaration",
+            ),
+            (
+                "../../notes.md",
+                "modules/nested/../../notes.md",
+                "project notes",
+            ),
+            (
+                "https://example.com/b.md",
+                "https://example.com/b.md",
+                "remote notes",
+            ),
         ] {
             for (contents, target) in [(&module, href), (&index, index_href)] {
-                assert!(contents.contains(&format!(r#"href="{target}""#)), "{target}");
+                assert!(
+                    contents.contains(&format!(r#"href="{target}""#)),
+                    "{target}"
+                );
                 assert!(contents.contains(&format!(">{label}</a>")), "{label}");
             }
         }
@@ -1165,7 +1234,10 @@ fn cli_is_one_json_envelope_with_portable_relative_paths_and_usage_exit_codes() 
     assert!(version.status.success());
     let version: Value = serde_json::from_slice(&version.stdout).unwrap();
     assert_eq!(version["result"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(version["result"]["qleisli_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        version["result"]["qleisli_version"],
+        env!("CARGO_PKG_VERSION")
+    );
     for args in [
         vec!["--format=json"],
         vec!["", "--format=json"],
@@ -1287,7 +1359,10 @@ end Quantum
     let public = run(&args);
     assert_eq!(public.exit_code, 0, "{:?}", public.envelope);
     let public_search = fs::read_to_string(output.join("search.html")).unwrap();
-    assert!(public_search.contains("nested::identity::compare_transform") && public_search.contains("QLT Draft"));
+    assert!(
+        public_search.contains("nested::identity::compare_transform")
+            && public_search.contains("QLT Draft")
+    );
     assert!(!public_search.contains("Quantum.identity"));
     assert!(!output.join("source").exists());
     let ordinary_markdown = fs::read(output.join("index.md")).unwrap();
@@ -1304,10 +1379,16 @@ end Quantum
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
     let public = public.envelope.result.unwrap();
     let expanded_result = report.envelope.result.unwrap();
-    assert_ne!(expanded_result["documentation_input_id"], public["documentation_input_id"]);
+    assert_ne!(
+        expanded_result["documentation_input_id"],
+        public["documentation_input_id"]
+    );
     assert_eq!(expanded_result["source_id"], public["source_id"]);
     assert_eq!(expanded_result["source_count"], 1);
-    assert_eq!(fs::read(expanded.join("index.md")).unwrap(), ordinary_markdown);
+    assert_eq!(
+        fs::read(expanded.join("index.md")).unwrap(),
+        ordinary_markdown
+    );
     let search = fs::read_to_string(expanded.join("search.html")).unwrap();
     for expected in [
         "modules/nested/gate.html#decl-hadamard",
@@ -1320,8 +1401,15 @@ end Quantum
         assert!(search.contains(expected), "missing {expected}");
     }
     for private in [
-        "private_source_only", "LaterParagraphOnly", "TestBodyOnly", "nested_ignored",
-        "unsupported", "hidden_in_comment", "hidden_in_string", "LeanCommentOnly", "LeanProofOnly",
+        "private_source_only",
+        "LaterParagraphOnly",
+        "TestBodyOnly",
+        "nested_ignored",
+        "unsupported",
+        "hidden_in_comment",
+        "hidden_in_string",
+        "LeanCommentOnly",
+        "LeanProofOnly",
     ] {
         assert!(!search.contains(private), "indexed {private}");
     }
@@ -1357,15 +1445,28 @@ end Example
         &Files::new(),
         false,
         OutputFormat::Html,
-        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+        &HtmlInputs {
+            qlt: &Files::new(),
+            proofs: Some(&proofs),
+            include_source: false,
+        },
     )
     .unwrap();
     for path in ["search.html", "proofs/Example.lean.html"] {
         let html = page(&rendered, path);
         assert!(!html.contains("fake"), "proof body appeared in {path}");
-        assert!(html.contains("Example.real"), "missing original theorem in {path}");
-        assert!(html.contains("Example.afterLiteral"), "missing subsequent theorem in {path}");
-        assert!(html.contains("inside_signature"), "truncated written signature in {path}");
+        assert!(
+            html.contains("Example.real"),
+            "missing original theorem in {path}"
+        );
+        assert!(
+            html.contains("Example.afterLiteral"),
+            "missing subsequent theorem in {path}"
+        );
+        assert!(
+            html.contains("inside_signature"),
+            "truncated written signature in {path}"
+        );
     }
 }
 
@@ -1388,7 +1489,11 @@ theorem outside : True := trivial
         &Files::new(),
         false,
         OutputFormat::Html,
-        &HtmlInputs { qlt: &Files::new(), proofs: Some(&proofs), include_source: false },
+        &HtmlInputs {
+            qlt: &Files::new(),
+            proofs: Some(&proofs),
+            include_source: false,
+        },
     )
     .unwrap();
     let search = page(&rendered, "search.html");
@@ -1453,7 +1558,12 @@ theorem outside : True := trivial
     );
     let search = page(&rendered, "search.html");
     let reference = page(&rendered, "proofs/Example.lean.html");
-    for qualified in ["Outer.inside", "Outer.anonymous", "Outer.afterSection", "outside"] {
+    for qualified in [
+        "Outer.inside",
+        "Outer.anonymous",
+        "Outer.afterSection",
+        "outside",
+    ] {
         assert!(search.contains(&format!("<code>{qualified}</code>")));
         assert!(reference.contains(&format!("data-item-path=\"{qualified}\"")));
     }
@@ -1483,10 +1593,18 @@ fn documentation_expansion_requires_html_and_disjoint_input_and_output() {
     let mut args = command_args(&source, &root.join("api"));
     args.push("--include-source".into());
     assert_eq!(run(&args).exit_code, 2);
-    args.extend(["--output-format=html".into(), "--proofs".into(), source.into()]);
+    args.extend([
+        "--output-format=html".into(),
+        "--proofs".into(),
+        source.into(),
+    ]);
     assert_eq!(run(&args).exit_code, 1);
     let mut args = command_args(&root.join("src"), &proof.join("api"));
-    args.extend(["--output-format=html".into(), "--proofs".into(), proof.clone().into()]);
+    args.extend([
+        "--output-format=html".into(),
+        "--proofs".into(),
+        proof.clone().into(),
+    ]);
     assert_eq!(run(&args).exit_code, 1);
     assert!(!proof.join("api").exists());
 }

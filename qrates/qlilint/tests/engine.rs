@@ -79,10 +79,7 @@ fn warnings(report: &Report) -> &[Diagnostic] {
         assert!(diagnostic.suggestion.is_some());
         let policy = qlilint_engine::rules::find(&diagnostic.id).expect("catalogued lint rule");
         assert_eq!(diagnostic.severity, policy.default_severity);
-        assert_eq!(
-            policy.promotion,
-            qlilint_engine::rules::Promotion::Advisory
-        );
+        assert_eq!(policy.promotion, qlilint_engine::rules::Promotion::Advisory);
     }
     &report.envelope.diagnostics
 }
@@ -148,13 +145,22 @@ fn local_deliberate(b: Bit) -> Bit { static let _size = 3; b }
         ("bit_nested_complement", "a and (b and not a)"),
         ("bit_nested_complement", "(not a and b) and a"),
         ("bit_xor_negated_operands", "(not a) xor (not b)"),
-        ("bit_xor_negated_operands", "(not flip(a)) xor (not flip(b))"),
+        (
+            "bit_xor_negated_operands",
+            "(not flip(a)) xor (not flip(b))",
+        ),
         ("if_bit_xor", "if a { not b } else { b }"),
         ("if_bit_xor", "if a { b } else { not b }"),
         ("if_fixed_bit_result", "if a { a } else { not a }"),
         ("if_fixed_bit_result", "if a { not a } else { a }"),
-        ("immediate_record_projection", "Pair { first: a, second: b }.first"),
-        ("immediate_record_projection", "Pair { first: a, second: b }.second"),
+        (
+            "immediate_record_projection",
+            "Pair { first: a, second: b }.first",
+        ),
+        (
+            "immediate_record_projection",
+            "Pair { first: a, second: b }.second",
+        ),
         ("nested_literal_static_arithmetic", "(2 + 3) * 4"),
         ("single_iteration_static_fold", "2..3"),
         ("single_iteration_static_fold", "1..2"),
@@ -171,21 +177,40 @@ fn local_deliberate(b: Bit) -> Bit { static let _size = 3; b }
     assert!(warnings(&lint(&files, false)).is_empty());
     let ids: std::collections::BTreeSet<_> = expected.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids.len(), 16);
-    let settings = ids.iter().map(|id| serde_json::json!({
-        "kind": "rule", "id": id, "level": "warn",
-    })).collect::<Vec<_>>();
+    let settings = ids
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "kind": "rule", "id": id, "level": "warn",
+            })
+        })
+        .collect::<Vec<_>>();
     let config = serde_json::json!({"version": 1, "settings": settings});
     let report = lint_with_policy(&files, &config.to_string());
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
-    assert_eq!(report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed");
-    let mut actual = report.envelope.diagnostics.iter().map(|diagnostic| {
-        assert_eq!(diagnostic.severity, "warning");
-        assert_eq!(diagnostic.category, "lint");
-        assert!(diagnostic.suggestion.is_some());
-        let location = diagnostic.primary.as_ref().unwrap();
-        let (_, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
-        (diagnostic.id.as_str(), &source[location.start..location.end])
-    }).collect::<Vec<_>>();
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let mut actual = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity, "warning");
+            assert_eq!(diagnostic.category, "lint");
+            assert!(diagnostic.suggestion.is_some());
+            let location = diagnostic.primary.as_ref().unwrap();
+            let (_, source) = files
+                .iter()
+                .find(|(path, _)| *path == location.path)
+                .unwrap();
+            (
+                diagnostic.id.as_str(),
+                &source[location.start..location.end],
+            )
+        })
+        .collect::<Vec<_>>();
     let mut expected = expected;
     actual.sort_unstable();
     expected.sort_unstable();
@@ -272,7 +297,13 @@ unitary fn computed_zero(q:Q<Bit>)->Q<Bit>{power(x, 1 - 1)(q)}
         "failed"
     );
     assert!(!rejected.envelope.diagnostics.is_empty());
-    assert!(rejected.envelope.diagnostics.iter().all(|item| item.category == "compiler"));
+    assert!(
+        rejected
+            .envelope
+            .diagnostics
+            .iter()
+            .all(|item| item.category == "compiler")
+    );
 }
 
 #[test]
@@ -418,14 +449,29 @@ unitary fn composed(s:Q<Bit>,q:Q<Bit>)->(Q<Bit>,Q<Bit>){qmatch(s,q){0=>then_op(x
             ("static_multiply_zero", "0 * size()"),
             ("static_self_subtraction", "n - n"),
             ("static_self_subtraction", "(n - n)"),
-            ("coherent_same_arms", "qif(s,q){0=>std::gate::x,1=>std::gate::x}"),
+            (
+                "coherent_same_arms",
+                "qif(s,q){0=>std::gate::x,1=>std::gate::x}"
+            ),
             ("coherent_same_arms", "qmatch(s,q){3=>x,1=>x,0=>x,2=>x}"),
         ]
     );
     assert!(diagnostics[0].message.ends_with("as 1."));
     assert!(diagnostics[1].message.ends_with("as 0."));
-    assert!(diagnostics[3].suggestion.as_deref().unwrap().contains("checked evaluation"));
-    assert!(diagnostics[6].suggestion.as_deref().unwrap().contains("Preserve coherent control"));
+    assert!(
+        diagnostics[3]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("checked evaluation")
+    );
+    assert!(
+        diagnostics[6]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("Preserve coherent control")
+    );
 }
 
 #[test]
@@ -477,7 +523,10 @@ fn nominal(e:Only)->Bit{1}
     assert_eq!(
         reported,
         [
-            ("single_arm_match", "match selector {Only::Item=>{let v=b;not v}}"),
+            (
+                "single_arm_match",
+                "match selector {Only::Item=>{let v=b;not v}}"
+            ),
             ("single_arm_match", "match selector {Only::Item=>b}"),
             ("single_arm_match", "match select(q) {Only::Item=>1}"),
             ("if_repeated_condition", "flag"),
@@ -498,13 +547,15 @@ fn nominal(e:Only)->Bit{1}
             .unwrap()
             .contains("preserve evaluation of the selector")
     );
-    for (diagnostic, expected) in diagnostics[3..8].iter().zip(["as 1.", "as 0.", "to 5.", "to 6.", "to 42."]) {
+    for (diagnostic, expected) in diagnostics[3..8]
+        .iter()
+        .zip(["as 1.", "as 0.", "to 5.", "to 6.", "to 42."])
+    {
         assert!(diagnostic.message.ends_with(expected), "{diagnostic:?}");
     }
 
-    let invalid = format!(
-        "{source}fn incomplete(selector:Two)->Bit{{match selector {{Two::First=>0}}}}",
-    );
+    let invalid =
+        format!("{source}fn incomplete(selector:Two)->Bit{{match selector {{Two::First=>0}}}}",);
     let rejected = lint_with_policy(&[("main.qli", &invalid)], policy);
     assert_eq!(rejected.exit_code, 1, "{:?}", rejected.envelope);
     assert_eq!(
@@ -512,7 +563,13 @@ fn nominal(e:Only)->Bit{1}
         "failed",
     );
     assert!(!rejected.envelope.diagnostics.is_empty());
-    assert!(rejected.envelope.diagnostics.iter().all(|item| item.category == "compiler"));
+    assert!(
+        rejected
+            .envelope
+            .diagnostics
+            .iter()
+            .all(|item| item.category == "compiler")
+    );
 }
 
 #[test]
@@ -715,9 +772,21 @@ fn identities(b:Bit)->Bit{0 xor (b and 1)}
     for (diagnostic, expected) in findings[..4].iter().zip(["1.", "0.", "0.", "1."]) {
         assert!(diagnostic.message.ends_with(expected), "{diagnostic:?}");
     }
-    assert!(findings[6].suggestion.as_deref().unwrap().contains("evaluate it once"));
+    assert!(
+        findings[6]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("evaluate it once")
+    );
     for diagnostic in &findings[7..9] {
-        assert!(diagnostic.suggestion.as_deref().unwrap().contains("preserve evaluation"));
+        assert!(
+            diagnostic
+                .suggestion
+                .as_deref()
+                .unwrap()
+                .contains("preserve evaluation")
+        );
     }
 }
 
@@ -1156,7 +1225,10 @@ fn absolute_paths_recognizes_the_imported_reexport_path() {
 fn absolute_paths_checks_static_natural_calls() {
     assert_denied_qualified_calls(
         &[
-            ("client.qli", "use sizes::size;\nstatic fn get()->Nat{sizes::size()}"),
+            (
+                "client.qli",
+                "use sizes::size;\nstatic fn get()->Nat{sizes::size()}",
+            ),
             ("sizes.qli", "pub static fn size()->Nat{1}"),
         ],
         &[(2, "sizes::size")],
@@ -1180,7 +1252,12 @@ fn absolute_paths_checks_shadowing_at_each_call_site() {
             ("client.qli", client),
             ("gates.qli", "pub classical fn flip(b:Bit)->Bit{not b}"),
         ],
-        &[(2, "gates::flip"), (6, "gates::flip"), (8, "gates::flip"), (9, "gates::flip")],
+        &[
+            (2, "gates::flip"),
+            (6, "gates::flip"),
+            (8, "gates::flip"),
+            (9, "gates::flip"),
+        ],
     );
 }
 
@@ -1188,38 +1265,68 @@ fn absolute_paths_checks_shadowing_at_each_call_site() {
 fn a_partially_used_group_points_only_to_the_unused_member() {
     let source = "#![no_implicit_prelude]\nuse std::gate::{x,z};\npub unitary fn flip(q:Q<Bit>)->Q<Bit>{x(q)}";
     let report = lint(&[("gate.qli", source)], false);
-    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    let [diagnostic] = warnings(&report) else {
+        panic!("Expected one unused import");
+    };
     assert_eq!(diagnostic.id, "unused_import");
     let span = diagnostic.primary.as_ref().unwrap();
     assert_eq!(&source[span.start..span.end], "z");
-    assert!(diagnostic.suggestion.as_ref().unwrap().contains("only this member"));
+    assert!(
+        diagnostic
+            .suggestion
+            .as_ref()
+            .unwrap()
+            .contains("only this member")
+    );
 }
 
 #[test]
 fn a_single_member_group_also_points_to_the_leaf() {
     let source = "use std::gate::{z}; unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
     let report = lint(&[("gate.qli", source)], false);
-    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    let [diagnostic] = warnings(&report) else {
+        panic!("Expected one unused import");
+    };
     let span = diagnostic.primary.as_ref().unwrap();
     assert_eq!(&source[span.start..span.end], "z");
-    assert!(diagnostic.suggestion.as_deref().unwrap().contains("entire use statement"));
+    assert!(
+        diagnostic
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("entire use statement")
+    );
     let (_, repaired) = source.split_once("; ").unwrap();
     let repaired = lint(&[("gate.qli", repaired)], true);
     assert_eq!(repaired.exit_code, 0, "{:?}", repaired.envelope);
-    assert_eq!(repaired.envelope.result.unwrap()["qleisli_check"]["status"], "passed");
+    assert_eq!(
+        repaired.envelope.result.unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
 }
 #[test]
 fn nested_singleton_import_repair_preserves_other_members() {
     let source = "use std::gate::{{{z}},x}; unitary fn apply(q:Q<Bit>)->Q<Bit>{x(q)}";
     let report = lint(&[("gate.qli", source)], false);
-    let [diagnostic] = warnings(&report) else { panic!("Expected one unused import"); };
+    let [diagnostic] = warnings(&report) else {
+        panic!("Expected one unused import");
+    };
     let span = diagnostic.primary.as_ref().unwrap();
     assert_eq!(&source[span.start..span.end], "z");
-    assert!(diagnostic.suggestion.as_deref().unwrap().contains("enclosing groups it leaves empty"));
+    assert!(
+        diagnostic
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("enclosing groups it leaves empty")
+    );
     let repaired = source.replace("{{z}},", "");
     let repaired = lint(&[("gate.qli", &repaired)], true);
     assert_eq!(repaired.exit_code, 0, "{:?}", repaired.envelope);
-    assert_eq!(repaired.envelope.result.unwrap()["qleisli_check"]["status"], "passed");
+    assert_eq!(
+        repaired.envelope.result.unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
 }
 
 #[test]
@@ -1230,16 +1337,28 @@ fn removing_reported_imports_keeps_groups_well_formed() {
         let report = lint(&[("gate.qli", &source)], false);
         let unused = warnings(&report);
         assert_eq!(unused.len(), 2, "{:?}", report.envelope);
-        assert!(unused.iter().all(|item| item.id == "unused_import"
-            && item.suggestion.as_deref().unwrap().contains("entire use statement")));
+        assert!(unused.iter().all(|item| {
+            item.id == "unused_import"
+                && item
+                    .suggestion
+                    .as_deref()
+                    .unwrap()
+                    .contains("entire use statement")
+        }));
     }
     assert_eq!(lint(&[("gate.qli", identity)], true).exit_code, 0);
     let source = "use std::gate::{{cnot,swap},x}; pub unitary fn keep(q:Q<Bit>)->Q<Bit>{x(q)}";
     let report = lint(&[("gate.qli", source)], false);
     let unused = warnings(&report);
     assert_eq!(unused.len(), 2, "{:?}", report.envelope);
-    assert!(unused.iter().all(|item| item.id == "unused_import"
-        && item.suggestion.as_deref().unwrap().contains("unused nested import group")));
+    assert!(unused.iter().all(|item| {
+        item.id == "unused_import"
+            && item
+                .suggestion
+                .as_deref()
+                .unwrap()
+                .contains("unused nested import group")
+    }));
     let repaired = source.replace("{cnot,swap},", "");
     assert_eq!(lint(&[("gate.qli", &repaired)], true).exit_code, 0);
 }
@@ -1480,7 +1599,10 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             rule["promotion"].as_str().unwrap(),
             rule["default_severity"].as_str().unwrap(),
         );
-        assert!(catalog.lines().any(|line| line.starts_with(&prefix)), "{prefix}");
+        assert!(
+            catalog.lines().any(|line| line.starts_with(&prefix)),
+            "{prefix}"
+        );
     }
     for args in [
         vec!["--list-rules", "--list-rules"],
@@ -1503,7 +1625,9 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
     let missing_kernel = root.path().join("missing-kernel");
     let command = || {
         let mut command = Command::new(binary);
-        command.current_dir(root.path()).env("QLEISLI_KERNEL", &missing_kernel);
+        command
+            .current_dir(root.path())
+            .env("QLEISLI_KERNEL", &missing_kernel);
         command
     };
     for rule in qlilint_engine::rules::RULES {
@@ -1522,14 +1646,17 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert_eq!(result.as_object().unwrap().len(), 3);
         assert_eq!(result["catalog_version"], 12);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(result["explanation"], serde_json::json!({
-            "id": rule.id,
-            "description": rule.description,
-            "rationale": rule.rationale,
-            "correction": rule.suggestion,
-            "example": rule.example,
-            "corrected_example": rule.corrected_example,
-        }));
+        assert_eq!(
+            result["explanation"],
+            serde_json::json!({
+                "id": rule.id,
+                "description": rule.description,
+                "rationale": rule.rationale,
+                "correction": rule.suggestion,
+                "example": rule.example,
+                "corrected_example": rule.corrected_example,
+            })
+        );
     }
     let human = command().arg("--explain=unused_import").output().unwrap();
     assert!(human.status.success());
@@ -1543,10 +1670,22 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         (vec!["--explain"], "invalid_arguments"),
         (vec!["--explain="], "invalid_arguments"),
         (vec!["--explain", "--help"], "invalid_arguments"),
-        (vec!["--explain", "unused_import", "src"], "invalid_arguments"),
-        (vec!["--explain=unused_import", "--list-rules"], "invalid_arguments"),
-        (vec!["--explain=unused_import", "--deny-warnings"], "invalid_arguments"),
-        (vec!["--explain=unused_import", "--explain=double_inverse"], "invalid_arguments"),
+        (
+            vec!["--explain", "unused_import", "src"],
+            "invalid_arguments",
+        ),
+        (
+            vec!["--explain=unused_import", "--list-rules"],
+            "invalid_arguments",
+        ),
+        (
+            vec!["--explain=unused_import", "--deny-warnings"],
+            "invalid_arguments",
+        ),
+        (
+            vec!["--explain=unused_import", "--explain=double_inverse"],
+            "invalid_arguments",
+        ),
     ] {
         let output = command().arg("--format=json").args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2));
@@ -1628,18 +1767,24 @@ fn directly_applied_inverses_cover_each_adjacent_pair() {
     "#;
     let report = lint(&[("library.qli", source)], false);
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
-    let snippets: Vec<_> = warnings(&report).iter().filter(|d| d.id == "double_inverse")
+    let snippets: Vec<_> = warnings(&report)
+        .iter()
+        .filter(|d| d.id == "double_inverse")
         .map(|d| {
             let location = d.primary.as_ref().unwrap();
             &source[location.start..location.end]
-        }).collect();
-    assert_eq!(snippets, [
-        "adjoint(adjoint(s))",
-        "adjoint(adjoint(s) /* ) */)",
-        "adjoint(adjoint(s))",
-        "adjoint(adjoint(adjoint(s)))",
-        "adjoint(adjoint(s))",
-    ]);
+        })
+        .collect();
+    assert_eq!(
+        snippets,
+        [
+            "adjoint(adjoint(s))",
+            "adjoint(adjoint(s) /* ) */)",
+            "adjoint(adjoint(s))",
+            "adjoint(adjoint(adjoint(s)))",
+            "adjoint(adjoint(s))",
+        ]
+    );
 }
 
 #[test]
@@ -1999,13 +2144,33 @@ observe fn fresh() -> Bit { measure_z(init0()) }
         ("resolved.qli", resolved),
     ];
     let mut expected = [
-        ("bits.qli", "bit_xor_shared_operand", "(a xor b) xor (c xor a)"),
-        ("bits.qli", "bit_xor_shared_operand", "(a xor b) xor (b xor a)"),
-        ("bits.qli", "bit_duplicate_conjunction", "(a and b) xor (b and a)"),
-        ("bits.qli", "bit_complemented_conjunctions", "(not b and a) xor (b and a)"),
+        (
+            "bits.qli",
+            "bit_xor_shared_operand",
+            "(a xor b) xor (c xor a)",
+        ),
+        (
+            "bits.qli",
+            "bit_xor_shared_operand",
+            "(a xor b) xor (b xor a)",
+        ),
+        (
+            "bits.qli",
+            "bit_duplicate_conjunction",
+            "(a and b) xor (b and a)",
+        ),
+        (
+            "bits.qli",
+            "bit_complemented_conjunctions",
+            "(not b and a) xor (b and a)",
+        ),
         ("bits.qli", "if_bit_mask", "if a { 0 } else { b }"),
         ("bits.qli", "if_complemented_condition", "not a"),
-        ("bits.qli", "match_variant_identity", "match choice { Choice::Left => Choice::Left, Choice::Right => Choice::Right }"),
+        (
+            "bits.qli",
+            "match_variant_identity",
+            "match choice { Choice::Left => Choice::Left, Choice::Right => Choice::Right }",
+        ),
         ("bits.qli", "let_tuple_and_return", "(head, (left, right))"),
         ("bits.qli", "redundant_unit_statement", "();"),
         ("bits.qli", "unused_classical_local", "result"),
@@ -2017,32 +2182,83 @@ observe fn fresh() -> Bit { measure_z(init0()) }
         ("statics.qli", "static_shifted_comparison", "n - 2 >= n"),
         ("statics.qli", "trivial_static_requirement", "2 != 3"),
         ("statics.qli", "symbolic_empty_static_fold", "n..n"),
-        ("statics.qli", "symbolic_single_iteration_static_fold", "n - 1..n"),
+        (
+            "statics.qli",
+            "symbolic_single_iteration_static_fold",
+            "n - 1..n",
+        ),
         ("statics.qli", "unchanged_static_tuple_carry", "(x, y)"),
-        ("imports.qli", "merge_adjacent_imports", "use std::gate::x;\nuse std::gate::z;\nuse std::gate::t;"),
-        ("imports.qli", "single_member_import_group", "use std::gate::{sdg};"),
-        ("resources.qli", "split_join_round_trip", "split(join(a, b))"),
-        ("resources.qli", "finish_unit_round_trip", "finish(unit(()))"),
-        ("resources.qli", "fresh_bit_immediately_consumed", "discard(std::state::init0())"),
-        ("resolved.qli", "fresh_bit_immediately_consumed", "measure_z(init0())"),
+        (
+            "imports.qli",
+            "merge_adjacent_imports",
+            "use std::gate::x;\nuse std::gate::z;\nuse std::gate::t;",
+        ),
+        (
+            "imports.qli",
+            "single_member_import_group",
+            "use std::gate::{sdg};",
+        ),
+        (
+            "resources.qli",
+            "split_join_round_trip",
+            "split(join(a, b))",
+        ),
+        (
+            "resources.qli",
+            "finish_unit_round_trip",
+            "finish(unit(()))",
+        ),
+        (
+            "resources.qli",
+            "fresh_bit_immediately_consumed",
+            "discard(std::state::init0())",
+        ),
+        (
+            "resolved.qli",
+            "fresh_bit_immediately_consumed",
+            "measure_z(init0())",
+        ),
     ];
-    let ids = expected.iter().map(|(_, id, _)| *id).collect::<std::collections::BTreeSet<_>>();
+    let ids = expected
+        .iter()
+        .map(|(_, id, _)| *id)
+        .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(ids.len(), 22);
-    let settings = ids.into_iter().map(|id| serde_json::json!({
-        "kind": "rule", "id": id, "level": "warn",
-    })).collect::<Vec<_>>();
+    let settings = ids
+        .into_iter()
+        .map(|id| {
+            serde_json::json!({
+                "kind": "rule", "id": id, "level": "warn",
+            })
+        })
+        .collect::<Vec<_>>();
     let config = serde_json::json!({"version": 1, "settings": settings});
     assert!(warnings(&lint(&files, false)).is_empty());
     let report = lint_with_policy(&files, &config.to_string());
     assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
-    assert_eq!(report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed");
-    let mut actual = report.envelope.diagnostics.iter().map(|item| {
-        assert_eq!(item.severity, "warning");
-        assert_eq!(item.category, "lint");
-        let location = item.primary.as_ref().unwrap();
-        let (path, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
-        (*path, item.id.as_str(), &source[location.start..location.end])
-    }).collect::<Vec<_>>();
+    assert_eq!(
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed"
+    );
+    let mut actual = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|item| {
+            assert_eq!(item.severity, "warning");
+            assert_eq!(item.category, "lint");
+            let location = item.primary.as_ref().unwrap();
+            let (path, source) = files
+                .iter()
+                .find(|(path, _)| *path == location.path)
+                .unwrap();
+            (
+                *path,
+                item.id.as_str(),
+                &source[location.start..location.end],
+            )
+        })
+        .collect::<Vec<_>>();
     actual.sort_unstable();
     expected.sort_unstable();
     assert_eq!(actual, expected);
@@ -2086,27 +2302,46 @@ fn unscaled[const n: Nat, const m: Nat](b: Bit) -> Bit {
     ];
     let expected = [
         ("adjoint_of_standard_involution", "gates.qli", "z"),
-        ("power_of_standard_involution", "gates.qli", "power(std::gate::x, 2)"),
-        ("redundant_standard_identity", "gates.qli", "std::gate::id[type(Bit)](q)"),
+        (
+            "power_of_standard_involution",
+            "gates.qli",
+            "power(std::gate::x, 2)",
+        ),
+        (
+            "redundant_standard_identity",
+            "gates.qli",
+            "std::gate::id[type(Bit)](q)",
+        ),
         ("if_bit_or", "arithmetic.qli", "if a { b } else { 1 }"),
         ("reflexive_static_requirement", "arithmetic.qli", "n >= n"),
-        ("scaled_static_comparison", "arithmetic.qli", "n * 3 != 3 * m"),
+        (
+            "scaled_static_comparison",
+            "arithmetic.qli",
+            "n * 3 != 3 * m",
+        ),
     ];
     let default = lint(&files, false);
-    assert!(warnings(&default).iter().all(|finding| {
-        !expected.iter().any(|(id, _, _)| finding.id == *id)
-    }));
-    let settings = expected.map(|(id, _, _)| {
-        serde_json::json!({"kind":"rule","id":id,"level":"deny"})
-    });
-    let report = lint_with_policy(&files, &serde_json::json!({
-        "version": 1,
-        "settings": settings,
-    }).to_string());
+    assert!(
+        warnings(&default)
+            .iter()
+            .all(|finding| { !expected.iter().any(|(id, _, _)| finding.id == *id) })
+    );
+    let settings =
+        expected.map(|(id, _, _)| serde_json::json!({"kind":"rule","id":id,"level":"deny"}));
+    let report = lint_with_policy(
+        &files,
+        &serde_json::json!({
+            "version": 1,
+            "settings": settings,
+        })
+        .to_string(),
+    );
     assert_eq!(report.exit_code, 1, "{:?}", report.envelope.diagnostics);
     assert_eq!(
-        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"], "passed",
-        "{:?}", report.envelope.diagnostics,
+        report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
+        "passed",
+        "{:?}",
+        report.envelope.diagnostics,
     );
     let diagnostics = &report.envelope.diagnostics;
     assert_eq!(diagnostics.len(), expected.len(), "{diagnostics:?}");
@@ -2149,7 +2384,11 @@ unitary fn shadowed(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(q)) }
         ("gates.qli", gates),
     ];
     let ids = ["bit_conditional_select", "repeated_standard_involution"];
-    assert!(warnings(&lint(&files, false)).iter().all(|item| !ids.contains(&item.id.as_str())));
+    assert!(
+        warnings(&lint(&files, false))
+            .iter()
+            .all(|item| !ids.contains(&item.id.as_str()))
+    );
     let settings = ids.map(|id| serde_json::json!({"kind":"rule","id":id,"level":"deny"}));
     let policy = serde_json::json!({"version":1,"settings":settings});
     let report = lint_with_policy(&files, &policy.to_string());
@@ -2158,18 +2397,33 @@ unitary fn shadowed(q: Q<Bit>) -> Q<Bit> { x(std::gate::x(q)) }
         report.envelope.result.as_ref().unwrap()["qleisli_check"]["status"],
         "passed"
     );
-    let actual = report.envelope.diagnostics.iter().map(|item| {
-        assert_eq!(item.severity, "error");
-        let location = item.primary.as_ref().unwrap();
-        let (_, source) = files.iter().find(|(path, _)| *path == location.path).unwrap();
-        (item.id.as_str(), location.path.as_str(), &source[location.start..location.end])
-    }).collect::<Vec<_>>();
-    assert_eq!(actual, [
-        (ids[0], "bits.qli", "(a and s) xor (not s and b)"),
-        (ids[0], "bits.qli", "(b and not s) xor (s and a)"),
-        (ids[1], "gates.qli", "std::gate::x(std::gate::x(q))"),
-        (ids[1], "gates.qli", "z(std::gate::z(q))"),
-    ]);
+    let actual = report
+        .envelope
+        .diagnostics
+        .iter()
+        .map(|item| {
+            assert_eq!(item.severity, "error");
+            let location = item.primary.as_ref().unwrap();
+            let (_, source) = files
+                .iter()
+                .find(|(path, _)| *path == location.path)
+                .unwrap();
+            (
+                item.id.as_str(),
+                location.path.as_str(),
+                &source[location.start..location.end],
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        [
+            (ids[0], "bits.qli", "(a and s) xor (not s and b)"),
+            (ids[0], "bits.qli", "(b and not s) xor (s and a)"),
+            (ids[1], "gates.qli", "std::gate::x(std::gate::x(q))"),
+            (ids[1], "gates.qli", "z(std::gate::z(q))"),
+        ]
+    );
 }
 
 #[test]
@@ -2841,7 +3095,6 @@ fn struct_and_enum_names_are_not_function_selectors() {
         ])
     );
 }
-
 
 #[test]
 fn regular_file_names_the_expected_source_root() {
