@@ -281,6 +281,73 @@ fn qualified_operations_use_the_checked_origin_and_never_a_matching_module_suffi
 }
 
 #[test]
+fn explicit_triple_gate_allowances_and_the_written_prelude_export_survive_review() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let code = "use std::gate::x;\n\
+        observe fn read(q: Q<Bit>) -> Bit { measure_z(h(std::prelude::x(q))) }\n\
+        unitary fn first(q: Q<Bit>) -> Q<Bit> { h(x(h(q))) }\n\
+        unitary fn second(q: Q<Bit>) -> Q<Bit> { x(t(x(q))) }\n\
+        unitary fn third(q: Q<Bit>) -> Q<Bit> { t(x(t(q))) }";
+    qrate(path, "app", code, "");
+    let rules = [
+        ("first", "hadamard_conjugation"),
+        ("second", "x_conjugated_phase"),
+        ("third", "phase_sandwich"),
+    ];
+    let mut settings = rules
+        .iter()
+        .map(|(_, rule)| json!({"kind":"rule","id":rule,"level":"deny"}))
+        .collect::<Vec<_>>();
+    for id in ["absolute_paths", "x_before_x_measurement"] {
+        settings.push(json!({"kind":"rule","id":id,"level":"warn"}));
+    }
+    let scopes = rules.map(|(function, rule)| {
+        json!({
+            "module":"lib.qli","function":function,"reason":"Demonstrate the pattern.",
+            "settings":[{"kind":"rule","id":rule,"level":"allow"}]
+        })
+    });
+    fs::write(
+        path.join("app/rules.json"),
+        json!({"version":1,"settings":settings,"scopes":scopes}).to_string(),
+    )
+    .unwrap();
+    let envelope = review(path, &["--lint-config=rules.json"], 0);
+    let report = &envelope["result"]["review"];
+    let findings = report["findings"].as_array().unwrap();
+    for rule in ["absolute_paths", "x_before_x_measurement"] {
+        let f = findings
+            .iter()
+            .find(|f| f["rule"] == rule)
+            .unwrap_or_else(|| panic!("{report}"));
+        let related = f["related"].as_array().unwrap();
+        assert!(
+            related
+                .iter()
+                .any(|s| s["role"] == "reference" && s["name"] == "std::prelude::x")
+        );
+        assert!(
+            related
+                .iter()
+                .any(|s| s["role"] == "reexport" && s["module"] == "std::prelude")
+        );
+        assert!(
+            related
+                .iter()
+                .any(|s| s["role"] == "declaration" && s["module"] == "std::gate")
+        );
+    }
+    let suppressed = report["suppressed"].as_array().unwrap();
+    assert_eq!(suppressed.len(), 3, "{report}");
+    for (observation, (function, rule)) in suppressed.iter().zip(rules) {
+        assert_eq!(observation["rule"], rule);
+        assert_eq!(observation["setting"]["function"], function);
+        assert_eq!(observation["setting"]["reason"], "Demonstrate the pattern.");
+    }
+}
+
+#[test]
 fn review_distinguishes_a_graph_failure_from_an_empty_graph_and_rejects_ambiguous_selections() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();

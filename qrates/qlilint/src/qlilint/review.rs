@@ -25,10 +25,24 @@ pub(super) struct Trace {
 pub(super) struct Qualified<'a> {
     label: &'a str,
     checked: &'a GraphReport,
+    standard: &'a BTreeMap<String, String>,
 }
 
 impl<'a> Qualified<'a> {
     pub(super) fn origin(self, spelling: &str) -> Option<&'a str> {
+        if spelling.starts_with("std::") {
+            // Direct std references are absent from graph origins. Follow
+            // the verified bundled exports, including std::prelude.
+            let mut target = self.standard.get(spelling)?;
+            for _ in 0..=self.standard.len() {
+                let next = self.standard.get(target)?;
+                if target == next {
+                    return Some(target);
+                }
+                target = next;
+            }
+            return None;
+        }
         let origins = self.checked.origins();
         origins
             .get(&format!("{}#reference:{spelling}", self.label))
@@ -184,6 +198,7 @@ fn spelling(import: &UseDecl) -> String {
 struct Index<'a> {
     modules: BTreeMap<String, Source<'a>>,
     edges: BTreeMap<(String, String), String>,
+    standard: BTreeMap<String, String>,
 }
 
 impl<'a> Index<'a> {
@@ -207,6 +222,7 @@ impl<'a> Index<'a> {
                 );
             }
         }
+        let mut standard = BTreeMap::new();
         if !modules.is_empty() {
             let std = bundled_std().map_err(|_| mismatch())?;
             for (module, text) in std.modules() {
@@ -214,10 +230,23 @@ impl<'a> Index<'a> {
                     "std://{}.qli",
                     module.trim_start_matches("std::").replace("::", "/")
                 );
-                modules.insert(module.into(), Source::parse("std", module, path, text)?);
+                let source = Source::parse("std", module, path, text)?;
+                for declaration in &source.ast.decls {
+                    let path = format!("{module}::{}", declaration.name.text);
+                    standard.insert(path.clone(), path);
+                }
+                for export in source.ast.uses.iter().filter(|u| u.public) {
+                    let item = &export.path.last().ok_or_else(mismatch)?.text;
+                    standard.insert(format!("{module}::{item}"), spelling(export));
+                }
+                modules.insert(module.into(), source);
             }
         }
-        Ok(Self { modules, edges })
+        Ok(Self {
+            modules,
+            edges,
+            standard,
+        })
     }
 
     fn target(&self, owner: &str, path: &str) -> Option<String> {
@@ -233,7 +262,7 @@ impl<'a> Index<'a> {
     }
 
     fn imports<'b>(
-        &self,
+        &'b self,
         label: &'b str,
         source: &Source<'_>,
         checked: &'b GraphReport,
@@ -264,7 +293,11 @@ impl<'a> Index<'a> {
         }
         Ok(CheckedImports {
             items,
-            qualified: Some(Qualified { label, checked }),
+            qualified: Some(Qualified {
+                label,
+                checked,
+                standard: &self.standard,
+            }),
         })
     }
 
@@ -281,6 +314,7 @@ impl<'a> Index<'a> {
             expected = Qualified {
                 label: &key,
                 checked,
+                standard: &self.standard,
             }
             .origin(written);
             self.target(&source.owner, written).ok_or_else(mismatch)?
@@ -381,6 +415,12 @@ impl<'a> Index<'a> {
             if rule.id == "absolute_paths" {
                 let (_, item) = written.rsplit_once("::").ok_or_else(mismatch)?;
                 self.trace(source, item, &mut related, checked)?;
+                if source
+                    .import(item)
+                    .is_some_and(|import| spelling(import) != *written)
+                {
+                    self.trace(source, written, &mut related, checked)?;
+                }
             } else {
                 self.trace(source, written, &mut related, checked)?;
             }

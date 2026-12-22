@@ -1266,11 +1266,9 @@ impl<'a> Visitor<'a> {
         if let Some(qualified) = self.qualified {
             if name.text.contains("::") {
                 let written = self.written_name(name);
-                if !written.starts_with("std::") {
-                    // Unresolved paths must never acquire a bundled identity
-                    // by dropping the marker or comparing a module suffix.
-                    return qualified.origin(&written).unwrap_or("");
-                }
+                // Unresolved paths must never acquire a bundled identity
+                // by dropping the marker or comparing a module suffix.
+                return qualified.origin(&written).unwrap_or("");
             }
         }
         &name.text
@@ -2484,6 +2482,10 @@ impl<'a> Visitor<'a> {
                         let level = self.gate_level(finding.rule, finding.span);
                         if level != Level::Allow && covered.is_none_or(|(_, outer)| level > outer) {
                             remaining = Some((2, level));
+                            self.findings.push(finding);
+                        } else if level == Level::Allow && self.references.is_some() {
+                            // Keep explicit allowances for review. A disabled
+                            // pattern never consumes inner findings.
                             self.findings.push(finding);
                         }
                     } else {
