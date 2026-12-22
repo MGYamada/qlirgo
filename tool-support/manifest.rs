@@ -173,6 +173,22 @@ pub fn normalize(files: &Files) -> Result<Files, Diagnostic> {
     normalize_with_paths(files).map(|(bytes, _)| bytes)
 }
 
+/// Select the captured configurations at and below a declared source root.
+pub fn source_manifests(
+    files: &Files,
+    source_root: &str,
+) -> Result<(Files, BTreeMap<String, String>), Diagnostic> {
+    let prefix = format!("{source_root}/");
+    let nested = files
+        .iter()
+        .filter_map(|(path, bytes)| {
+            let relative = path.strip_prefix(&prefix)?;
+            is_manifest(Path::new(relative)).then(|| (relative.to_owned(), bytes.clone()))
+        })
+        .collect();
+    normalize_with_paths(&nested)
+}
+
 /// Preserve the selected filesystem label independently of the staged name.
 pub fn normalize_with_paths(
     files: &Files,

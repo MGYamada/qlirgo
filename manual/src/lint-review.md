@@ -79,7 +79,9 @@ the identified new findings represent. The final command fails for
 either kind of warning. Existing `deny` and `forbid` levels still fail.
 
 Keep the same manifests, dependency selection, toolchain, policy bytes
-and `--deny-warnings` setting. A change can yield `incompatible_scope`,
+and `--deny-warnings` setting. This includes the bytes and selected names
+of source-root and nested manifests in every qrate. Changes to `.qli`
+files alone remain comparable. A configuration change can yield `incompatible_scope`,
 `incompatible_toolchain` or `policy_changed`. The review fails and lists
 the current findings as `uncompared`. Inspect the change before recording
 a new baseline. A missing, malformed or unsupported record reports

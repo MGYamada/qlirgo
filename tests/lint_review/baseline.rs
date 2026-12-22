@@ -13,6 +13,54 @@ fn save(path: &Path, expected: i32) -> Value {
 }
 
 #[test]
+fn every_selected_source_manifest_binds_the_scope_without_dependency_source_bytes() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(
+        path,
+        "app",
+        OLD,
+        "[dependencies]\nkit = {path = \"../kit\"}",
+    );
+    qrate(path, "kit", "", "");
+    policy(path, &["double_negation"]);
+    let source = path.join("kit/src/nested/helper.qli");
+    fs::create_dir(source.parent().unwrap()).unwrap();
+    fs::write(&source, "fn sample(b: Bit) -> Bit { b }").unwrap();
+    let config = "schema-version = 2\n[qrate]\nedition = \"2026\"\n";
+    let manifests = [
+        path.join("app/src/Qlirgo.toml"),
+        path.join("kit/src/nested/Qlirgo.toml"),
+    ];
+    for file in &manifests {
+        fs::write(file, config).unwrap();
+    }
+    let saved = save(path, 0);
+    let flags = [CONFIG, BASELINE, GATE];
+    let incompatible = || {
+        let changed = review(path, &flags, 1);
+        let record = &changed["result"]["review"];
+        assert_eq!(record["comparison"]["status"], "incompatible_scope");
+        assert_eq!(record["findings"][0]["comparison"]["status"], "uncompared");
+        assert_eq!(changed["diagnostics"], saved["diagnostics"]);
+    };
+    for file in &manifests {
+        fs::write(file, format!("{config}# changed\n")).unwrap();
+        incompatible();
+        fs::write(file, config).unwrap();
+        let legacy = file.with_file_name("Qargo.toml");
+        fs::rename(file, &legacy).unwrap();
+        incompatible();
+        fs::rename(legacy, file).unwrap();
+    }
+    fs::write(source, "fn sample(b: Bit) -> Bit { not b }").unwrap();
+    let compatible = review(path, &flags, 0);
+    let summary = &compatible["result"]["review"]["comparison"];
+    assert_eq!(summary["status"], "compared");
+    assert_eq!(summary["existing"], 1);
+}
+
+#[test]
 fn the_root_can_share_a_prefix_with_its_dependency_source_directory() {
     let home = tempfile::tempdir().unwrap();
     qrate(home.path(), "kit", OLD, "");

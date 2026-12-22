@@ -204,7 +204,10 @@ These records are review metadata. Their digests confer no approval.
 
 A comparison requires the same root, reachable qrate names, manifest
 bytes and selections, tool image, checker, std, catalog, warning policy
-and lint configuration. Source content can change. An incompatible scope
+and lint configuration. Compare each owner's selected manifest and every
+selected source-root and nested manifest by path and bytes, including the
+choice between `Qlirgo.toml` and `Qargo.toml`. Ordinary `.qli` contents
+can change, including in a dependency. An incompatible scope
 or toolchain, or changed policy, exits 1 with an explicit comparison
 status and leaves every finding `uncompared`.
 

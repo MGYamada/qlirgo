@@ -283,9 +283,23 @@ impl Baseline {
     ) -> Result<Self, Diagnostic> {
         let mut scope = Vec::new();
         for (owner, node) in &graph.instances {
-            // Source digests and transitive instance IDs can change across reviews.
+            // Graph configuration IDs include transitive instance IDs, which
+            // change with ordinary dependency source edits. Bind only selected
+            // configuration paths and contents from the same capture.
             let manifest = node.files.get(node.manifest_label).ok_or_else(mismatch)?;
-            scope.push((owner, node.manifest_label, digest(manifest)));
+            let (nested, selected) =
+                crate::support::manifest::source_manifests(node.files, node.source_root)?;
+            let contents = nested
+                .into_iter()
+                .map(|(path, bytes)| (path, digest(&bytes)))
+                .collect::<BTreeMap<_, _>>();
+            scope.push((
+                owner,
+                node.manifest_label,
+                digest(manifest),
+                selected,
+                contents,
+            ));
         }
         let tool = (
             super::super::super::VERSION,
