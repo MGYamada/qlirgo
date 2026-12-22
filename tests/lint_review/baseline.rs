@@ -13,6 +13,35 @@ fn save(path: &Path, expected: i32) -> Value {
 }
 
 #[test]
+fn the_root_can_share_a_prefix_with_its_dependency_source_directory() {
+    let home = tempfile::tempdir().unwrap();
+    qrate(home.path(), "kit", OLD, "");
+    let kit = home.path().join("kit");
+    let shared = kit.join("shared");
+    fs::create_dir(&shared).unwrap();
+    fs::rename(kit.join("src"), shared.join("code")).unwrap();
+    let manifest = kit.join("Qlirgo.toml");
+    let contents = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, contents.replace("\"src\"", "\"shared/code\"")).unwrap();
+    qrate(
+        &shared,
+        "app",
+        "",
+        "[dependencies]\nkit = { path = \"../..\" }",
+    );
+    policy(&shared, &["double_negation"]);
+    let saved = save(&shared, 0);
+    let record = &saved["result"]["review"];
+    assert_eq!(
+        record["findings"][0]["primary"]["path"],
+        "shared/code/lib.qli"
+    );
+    assert_eq!(record["diagnostic_paths"]["kit"]["lib"], "../code/lib.qli");
+    let compared = review(&shared, &[CONFIG, BASELINE, GATE], 0);
+    assert_eq!(compared["result"]["review"]["comparison"]["existing"], 1);
+}
+
+#[test]
 fn line_moves_are_existing_but_a_new_instance_and_another_qrate_are_new() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();

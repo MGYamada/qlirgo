@@ -194,6 +194,9 @@ explicitly with `--baseline`. Qlilint reads one captured regular file
 up to 16 MiB, matching the maximum serialized review size.
 Each successful review contains a version-1 `qlilint.baseline` and its
 digest. A separate `record_id` binds the outcome, diagnostics and result.
+The review's `diagnostic_paths` maps each reported owner and module to
+its diagnostic path relative to the selected root. This can differ from
+the path relative to its owning qrate when they share a directory prefix.
 Verify the ordinary check status, root and module inventory, ordered
 finding IDs, diagnostic ranges and checked subject against the report. A malformed
 record or unsupported version fails with `invalid_lint_baseline`.
@@ -207,7 +210,8 @@ status and leaves every finding `uncompared`.
 
 For compatible inputs, retain every finding. Match only within an owner,
 module, file, enclosing declaration, rule, matched spelling, diagnostic
-message, next action and related declaration chain. Prefer exact IDs, then positions within an unchanged
+message, next action and related declaration chain. Prefer exact IDs,
+then positions within an unchanged
 declaration, then unique line context. Each match consumes one previous
 occurrence. Unmatched findings with no remaining candidate are `new`.
 Uncertain matches remain `ambiguous`. The summary counts previous

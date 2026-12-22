@@ -404,6 +404,7 @@ fn inspect(
 fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Report, Diagnostic> {
     let root = graph.nodes[&graph.root].qrate.directory();
     let mut diagnostics = Vec::new();
+    let mut paths = std::collections::BTreeMap::<_, std::collections::BTreeMap<_, _>>::new();
     for finding in &review.findings {
         let owner = &graph.nodes[&finding.owner].qrate;
         let mut primary = finding.primary.clone();
@@ -412,6 +413,10 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
             .to_str()
             .ok_or_else(|| error("input", "qlirgo", "Review paths must be UTF-8."))?
             .to_owned();
+        paths
+            .entry(&finding.owner)
+            .or_default()
+            .insert(&finding.module, primary.path.clone());
         diagnostics.push(Diagnostic {
             id: finding.rule.into(),
             category: "lint".into(),
@@ -423,6 +428,7 @@ fn review_report(graph: &Graph, mut result: Value, review: Review) -> Result<Rep
     }
     let denied = review.denied();
     result["review"] = json!(review);
+    result["review"]["diagnostic_paths"] = json!(paths);
     let mut report = Report::ok(FORMAT, "lint-review", result);
     report.envelope.diagnostics = diagnostics;
     if denied {

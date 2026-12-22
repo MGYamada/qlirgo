@@ -107,6 +107,7 @@ struct SavedReview {
     deny_warnings: bool,
     baseline: JsonObject<Baseline>,
     baseline_id: String,
+    diagnostic_paths: BTreeMap<String, BTreeMap<String, String>>,
     findings: Vec<JsonObject<SavedFinding>>,
 }
 
@@ -140,11 +141,7 @@ impl SavedFinding {
             && owner.0.modules.get(&self.module) == Some(&location.path)
             && (primary.start, primary.end, primary.line, primary.column)
                 == (location.start, location.end, location.line, location.column)
-            && if self.owner == graph.root {
-                primary.path == location.path
-            } else {
-                Path::new(&primary.path).ends_with(&location.path)
-            }
+            && (self.owner != graph.root || primary.path == location.path)
     }
 }
 
@@ -242,6 +239,7 @@ impl Baseline {
         {
             return Err(invalid());
         }
+        let mut paths = BTreeMap::<_, BTreeMap<_, _>>::new();
         for ((JsonObject(entry), JsonObject(finding)), diagnostic) in baseline
             .entries
             .iter()
@@ -261,6 +259,18 @@ impl Baseline {
             {
                 return Err(invalid());
             }
+            let path = &diagnostic.primary.as_ref().ok_or_else(invalid)?.path;
+            let modules = paths.entry(finding.owner.clone()).or_default();
+            if modules
+                .entry(finding.module.clone())
+                .or_insert_with(|| path.clone())
+                != path
+            {
+                return Err(invalid());
+            }
+        }
+        if paths != review.diagnostic_paths {
+            return Err(invalid());
         }
         Ok(baseline)
     }
