@@ -24,7 +24,8 @@ These observations describe the specified commands and inputs only.
 Use the fixed compiler below, the four matching installed qlirgo binaries
 and their native checker. The script creates isolated sources and policies,
 checks the exact compiler revision and verifies the stored observations.
-The output includes the original diagnostics and executable digests. Linux CI
+Choose a fresh output path for each run. The script writes the original
+diagnostics and executable digests only after the observations match. Linux CI
 retains it as `review.json` in the `qlilint-comparison` artifact.
 
 ```sh

@@ -152,11 +152,22 @@ def trial(clippy, binaries, work):
 
     for name, expected in binaries_sha256.items():
         require(sha256((clippy / name).read_bytes()) == expected, "Clippy executable changed")
+    for name, identity in identities.items():
+        require(sha256((binaries / name).read_bytes()) == identity["executable_sha256"],
+                f"{name} executable changed")
     require(sha256(kernel.read_bytes()) == digest, "Checker changed")
     observation = {"rust": RUST_RELEASE, "commit": RUST_COMMIT, "clippy": driver_version,
                    "rule": RULE, "tasks": tasks}
     return {"observation": observation, "binaries": identities, "checker_sha256": digest,
             "clippy_sha256": binaries_sha256, "captures": captures}
+
+
+def save_evidence(output, result):
+    require(result["observation"] == json.loads(EXPECTED.read_text(encoding="utf-8")),
+            "Review task observations changed")
+    with output.open("x", encoding="utf-8") as destination:
+        json.dump(result, destination, sort_keys=True, indent=2)
+        destination.write("\n")
 
 
 def main():
@@ -168,8 +179,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         result = trial(args.clippy_bin_dir.resolve(strict=True), args.candidate_bin_dir.resolve(strict=True),
                        Path(directory))
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
-    require(result["observation"] == json.loads(EXPECTED.read_text()), "Review task observations changed")
+    save_evidence(args.output, result)
 
 
 if __name__ == "__main__":
