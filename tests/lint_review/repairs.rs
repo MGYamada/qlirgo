@@ -418,3 +418,45 @@ fn a_selected_import_can_share_a_line_with_an_unselected_warning() {
         &source[17..]
     );
 }
+#[test]
+fn disjoint_repairs_relocate_a_surviving_import_and_call_independently() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let source = "use std::gate::z; use std::gate::x; use std::gate::s; unitary fn flip(q: Q<Bit>) -> Q<Bit> { std::gate::x(q) }";
+    qrate(path, "app", source, "");
+    policy(path, &["absolute_paths"]);
+    let plan = preview(path);
+    let selected = proposals(&plan)
+        .iter()
+        .rev()
+        .filter(|p| p["applicability"] == "machine_applicable")
+        .map(|p| p["finding_id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(selected.len(), 2, "{plan}");
+    let after = apply(path, &plan, &selected, 0);
+    let sites = |report: &Value| {
+        let call = report["result"]["review"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule"] == "absolute_paths")
+            .unwrap();
+        let offset = |role: &str| {
+            call["related"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|site| site["role"] == role)
+                .unwrap()["location"]["start"]
+                .as_u64()
+                .unwrap()
+        };
+        (
+            offset("import"),
+            call["primary"]["start"].as_u64().unwrap(),
+            offset("declaration"),
+        )
+    };
+    let (import, call, declaration) = sites(&plan);
+    assert_eq!(sites(&after), (import - 17, call - 34, declaration));
+}
