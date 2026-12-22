@@ -119,7 +119,11 @@ jobs:
           version: "0.3.4"
       - name: Check formatting
         if: matrix.toolchain == '1.99.1'
-        run: cargo +${{ matrix.toolchain }} fmt --all --check
+        run: |
+          cargo +${{ matrix.toolchain }} fmt --all --check
+          for tool in qlilint qlifmt qlidoc; do
+            cargo +${{ matrix.toolchain }} fmt --manifest-path="rust/$tool/Cargo.toml" --all --check
+          done
       - name: Exercise the Linux build audit with real file and launch traces
         if: runner.os == 'Linux' && matrix.toolchain == '1.99.1'
         run: |
