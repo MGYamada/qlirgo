@@ -23,9 +23,9 @@ CONTROL_TREE = "e99c8b02e34bead2f95d1623b2e1948cad2635ba4cefb2527d04863195abddda
 # The registry pair keeps its own records. Only the temporary index receives
 # the plan and observed record from the reviewed 0.3.5 replay.
 DOCS = "qrates/qlidoc/src/evidence"
-REPLAY = {f"{DOCS}/{name}": f"scripts/v035/{name}" for name in ("stdlib-plan.json", "stdlib-record.json")}
+REPLAY = {f"{DOCS}/{name}": f"docs/v035/{name}" for name in ("stdlib-plan.json", "stdlib-record.json")}
 EVIDENCE_INPUTS = (*REPLAY, *REPLAY.values(), f"{DOCS}/Docproof.lean")
-EVIDENCE_TREE = "2f3afba95b0b238ea15629fd37ec2c6a71961c7be1c1d779da4b0afb10f7ce2f"
+EVIDENCE_TREE = "cd2c61e268dc713b6ca7609af80b42375a94ca0eea0207e2f2d628407287f311"
 INPUTS = (
     *(str(Path(root) / name) for root in LOCKS for name in ("Cargo.toml", "Cargo.lock")),
     *(f"qrates/{tool}/{name}.toml" for tool in ("qlilint", "qlifmt", "qlidoc")

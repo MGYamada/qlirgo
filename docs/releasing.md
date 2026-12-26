@@ -60,8 +60,8 @@ separate authorization.
 Keep the 0.3.4 registry evidence in `qrates/qlidoc/src/evidence/` on main.
 The 0.3.5 manifest has a different digest even when the eight module
 sources are identical. The source transition copies the reviewed
-[plan](../scripts/v035/stdlib-plan.json) and
-[record](../scripts/v035/stdlib-record.json) from the committed tree into
+[plan](v035/stdlib-plan.json) and
+[record](v035/stdlib-record.json) from the committed tree into
 the temporary index. It checks both sets of files and the Lean driver.
 The installation trial still requires two successful ordinary checks,
 two matching executions and a verified Lean replay.
@@ -81,11 +81,11 @@ checked executable digests with the `sha256:` prefix. Run from qlirgo main.
 
 ```sh
 python3 -B scripts/verify_stdlib_evidence.py --qleisli-version 0.3.5 \
-  --plan scripts/v035/stdlib-plan.json --qleisli-source "$qleisli_root" \
+  --plan docs/v035/stdlib-plan.json --qleisli-source "$qleisli_root" \
   --qleisli "$cli" --qleisli-sha256 "$cli_digest" \
   --checker "$kernel" --checker-sha256 "$kernel_digest" \
   --qlirgo "$ordinary" --qlirgo-sha256 "$ordinary_digest" \
-  --lean-bin "$lean_bin" --check scripts/v035/stdlib-record.json
+  --lean-bin "$lean_bin" --check docs/v035/stdlib-record.json
 ```
 
 To refresh the record, pin the reviewed runtime and proof commits in the
