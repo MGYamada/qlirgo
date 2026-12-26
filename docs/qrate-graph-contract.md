@@ -122,9 +122,23 @@ once after reviewing that change. A single-qrate `build` captures its own
 inputs and ignores the lock. Use `check --locked` for lock validation.
 
 A lock cannot exceed the 1 MiB input limit or land inside a dependency's
-captured inputs. A consumer inside such a directory can use `check --trial`.
-Move it outside those inputs to install a lock. A lock-only report gives
-`lock_only` as the reason for skipping the ordinary checker.
+captured inputs. Move the consumer outside those inputs to install a lock.
+A lock-only report gives `lock_only` as the reason for skipping the ordinary
+checker.
+
+A trial still validates the entire graph. For example, suppose
+`lib/tests/example` depends on `lib` through `path = "../.."`. With the
+0.3.4 frontend, `check --trial` succeeds for this layout. The 0.3.5 frontend
+rejects dependency declarations in nested `Qlirgo.toml` and `Qargo.toml`
+files under all three declared roots, including tests and docs. Both
+`check --trial` and `lock` then report `invalid_graph`.
+
+For a trial inside that test tree, use `Example.toml` as the consumer's
+only manifest and run `qlirgo check --trial --manifest-path=Example.toml`
+from its directory. The explicit selection declares the consumer's
+dependencies. The library captures the file as ordinary input. Both
+`lock` and `lock --update` with the same selection report `lock_overlap`
+because writing `Qlirgo.lock` would change the library's captured input.
 
 - `schema-version = 1` and `root` identify the format and logical root.
 - `frontend`, `frontend-image`, `route`, `std-content-id`, `profile`,
