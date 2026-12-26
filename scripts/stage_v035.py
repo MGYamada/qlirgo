@@ -20,6 +20,12 @@ LOCKS = {
 }
 # sha256(git ls-tree -r SOURCE -- INPUTS), including paths, modes and object IDs.
 CONTROL_TREE = "e99c8b02e34bead2f95d1623b2e1948cad2635ba4cefb2527d04863195abddda"
+# The registry pair keeps its own records. Only the temporary index receives
+# the plan and observed record from the reviewed 0.3.5 replay.
+DOCS = "qrates/qlidoc/src/evidence"
+REPLAY = {f"{DOCS}/{name}": f"scripts/v035/{name}" for name in ("stdlib-plan.json", "stdlib-record.json")}
+EVIDENCE_INPUTS = (*REPLAY, *REPLAY.values(), f"{DOCS}/Docproof.lean")
+EVIDENCE_TREE = "2f3afba95b0b238ea15629fd37ec2c6a71961c7be1c1d779da4b0afb10f7ce2f"
 INPUTS = (
     *(str(Path(root) / name) for root in LOCKS for name in ("Cargo.toml", "Cargo.lock")),
     *(f"qrates/{tool}/{name}.toml" for tool in ("qlilint", "qlifmt", "qlidoc")
@@ -101,6 +107,8 @@ def stage(root, source):
         require(git("rev-parse", "--verify", f"{source}^{{commit}}") == source, "Expected a commit directly")
         listing = raw("ls-tree", "-r", source, "--", *INPUTS)
         require(sha256(listing).hexdigest() == CONTROL_TREE, "Re-review the changed 0.3.4 source inputs")
+        evidence = raw("ls-tree", "-r", source, "--", *EVIDENCE_INPUTS)
+        require(sha256(evidence).hexdigest() == EVIDENCE_TREE, "Re-review the qlidoc replay inputs")
         git("read-tree", source)
         for entry in listing.decode().splitlines():
             metadata, path = entry.split("\t")
@@ -110,9 +118,12 @@ def stage(root, source):
             updated = transition(path, original)
             blob = git("hash-object", "-w", "--stdin", data=updated.encode())
             git("update-index", "--cacheinfo", mode, blob, path)
+        for path, replay in REPLAY.items():
+            blob = git("rev-parse", f"{source}:{replay}")
+            git("update-index", "--cacheinfo", "100644", blob, path)
         tree = git("write-tree")
         changed = set(git("diff", "--no-renames", "--name-only", source, tree).splitlines())
-        require(changed == set(INPUTS), "Unexpected candidate change inventory")
+        require(changed == set(INPUTS) | set(REPLAY), "Unexpected candidate change inventory")
         stamp = git("show", "-s", "--format=%ct", source) + " +0000"
         for role in ("AUTHOR", "COMMITTER"):
             env.update({f"GIT_{role}_NAME": "qlirgo source rehearsal",

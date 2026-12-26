@@ -19,7 +19,8 @@ Review the entire diff before pushing the generated commit to the dedicated
 `codex/v035-source-pair` branch. Keep this branch out of main and release
 tags. The transition covers four Cargo manifests and locks, six qrate
 manifests, the shared version, contributor guidance, the compatibility
-profile and its tests, the two trial utilities and the fixture installer.
+profile and its tests, the two trial utilities, the fixture installer and
+the [replayed qlidoc plan and record](#replay-the-unpublished-035-stdlib-record).
 All four Rust packages must have `publish = false`. The only local package
 in each dependency graph besides the workspace itself must be the verified
 support crate. Changed control files require a new transition review.
@@ -53,6 +54,50 @@ digests, documentation and release notes. Refresh stdlib evidence from the
 qualified release. Repeat package, native installation and upgrade checks
 on each supported host. Follow the publication checklist only under
 separate authorization.
+
+### Replay the unpublished 0.3.5 stdlib record
+
+Keep the 0.3.4 registry evidence in `qrates/qlidoc/src/evidence/` on main.
+The 0.3.5 manifest has a different digest even when the eight module
+sources are identical. The source transition copies the reviewed
+[plan](../scripts/v035/stdlib-plan.json) and
+[record](../scripts/v035/stdlib-record.json) from the committed tree into
+the temporary index. It checks both sets of files and the Lean driver.
+The installation trial still requires two successful ordinary checks,
+two matching executions and a verified Lean replay.
+
+The record uses Qleisli `2a10e96eafbc319d0ba23ff8cf17874febcc2e6c`
+for runtime and proof, and its original qlirgo companion
+`ac5bfd9e605c20286a8321f5747076788d4bdf22` for ordinary checks.
+This fixes the tools before embedding their observations. The subsequent
+Qleisli commit selects the new companion. The rehearsal compares the
+Cargo, compiler, standard library, arithmetic, kernel and proof inputs
+of that commit with the inputs used for replay.
+
+Use a clean checkout of the pinned Qleisli source, its Lake dependencies,
+Lean 4.35.0, the Qleisli runner and matching native checker, and a qlirgo
+build linked to the checked 0.3.5 support archive. Supply independently
+checked executable digests with the `sha256:` prefix. Run from qlirgo main.
+
+```sh
+python3 -B scripts/verify_stdlib_evidence.py --qleisli-version 0.3.5 \
+  --plan scripts/v035/stdlib-plan.json --qleisli-source "$qleisli_root" \
+  --qleisli "$cli" --qleisli-sha256 "$cli_digest" \
+  --checker "$kernel" --checker-sha256 "$kernel_digest" \
+  --qlirgo "$ordinary" --qlirgo-sha256 "$ordinary_digest" \
+  --lean-bin "$lean_bin" --check scripts/v035/stdlib-record.json
+```
+
+To refresh the record, pin the reviewed runtime and proof commits in the
+plan and replace `--check` with `--output` and a fresh path. Repeat with
+`--check` against the new output. Review the observations, theorem,
+premises, axioms and tool identities before replacing the staged record.
+Review the output of `git ls-tree -r HEAD --` for `EVIDENCE_INPUTS` in
+qlirgo and `git ls-tree HEAD --` for `REPLAY_INPUTS` in Qleisli. Bind
+their exact bytes, including final newlines, by SHA-256 in
+`stage_v035.py` and `rehearse_v035.py` respectively. Regenerate the
+companion, update the upstream selection and rerun the source trials.
+The release pair requires a separate replay after publication.
 
 ## Preparing the v0.3.4 official pair
 

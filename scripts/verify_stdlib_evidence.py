@@ -19,7 +19,7 @@ from verify_release import QLEISLI_VERSION, expected_std, input_id, require, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "qrates/qlidoc/src/evidence"
-ALIGNED_RELEASES = ("0.3.1", "0.3.2", "0.3.3", "0.3.4")
+ALIGNED_RELEASES = ("0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5")
 OUTPUT_LIMIT = 1 << 20
 SOURCE_LIMIT = 1 << 20
 MANIFEST = (b'schema-version = 2\n[qrate]\nname = "stdlib-example"\nversion = "0.1.0"\n'
