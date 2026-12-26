@@ -9,5 +9,5 @@ pub mod snapshot;
 pub mod source;
 pub mod syntax;
 
-pub const QLEISLI_VERSION: &str = "0.3.4";
+pub const QLEISLI_VERSION: &str = "0.3.5";
 pub const PROFILE: &str = "finite-v0";

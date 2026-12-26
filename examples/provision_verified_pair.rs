@@ -1,4 +1,4 @@
-//! Private step of the v0.3.4 cross-release rehearsal. The trusted caller
+//! Private step of the v0.3.5 cross-release rehearsal. The trusted caller
 //! independently authenticates the policy, package bytes, clock and records,
 //! pins the request and controls a fresh, protected work directory.
 //! This example is excluded from the public package. It issues no approvals.
@@ -61,7 +61,7 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
     let (suffix, upstream) = match r.target.as_str() {
         "x86_64-unknown-linux-gnu" => (".tar.gz", work.join("installed")),
         "aarch64-apple-darwin" | "x86_64-apple-darwin" => {
-            (".pkg", PathBuf::from("/Library/Qleisli/0.3.4"))
+            (".pkg", PathBuf::from("/Library/Qleisli/0.3.5"))
         }
         _ => return Err("unknown upstream target".into()),
     };
@@ -72,8 +72,8 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
     };
     if !work.is_absolute()
         || request.stage != "installed"
-        || request.product_version != "0.3.4"
-        || request.package != format!("qleisli-0.3.4-{}{suffix}", r.target)
+        || request.product_version != "0.3.5"
+        || request.package != format!("qleisli-0.3.5-{}{suffix}", r.target)
         || r.schema != 1
         || r.clock != "system_utc"
         || r.max_offline_seconds != 86_400
@@ -132,7 +132,7 @@ fn main() -> Result<()> {
         AcquiredAssets {
             upstream_package: &work.join(request.package),
             companion_payload: &work.join("companion.archive"),
-            support_crate: &work.join("qleisli-tooling-0.3.4.crate"),
+            support_crate: &work.join("qleisli-tooling-0.3.5.crate"),
         },
         Installed {
             upstream_prefix: &r.upstream_prefix,
@@ -150,8 +150,8 @@ mod tests {
 
     fn request() -> Value {
         json!({
-            "stage":"installed", "product_version":"0.3.4", "expires_at":200_000,
-            "package":"qleisli-0.3.4-x86_64-unknown-linux-gnu.tar.gz",
+            "stage":"installed", "product_version":"0.3.5", "expires_at":200_000,
+            "package":"qleisli-0.3.5-x86_64-unknown-linux-gnu.tar.gz",
             "handoff":{
                 "schema":1, "route":"crates_io", "target":"x86_64-unknown-linux-gnu",
                 "companion_target":"x86_64-unknown-linux-gnu", "os_abi":"test",
@@ -223,10 +223,10 @@ mod tests {
         for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
             v["handoff"]["target"] = json!(target);
             v["handoff"]["companion_target"] = json!(target);
-            v["package"] = json!(format!("qleisli-0.3.4-{target}.pkg"));
+            v["package"] = json!(format!("qleisli-0.3.5-{target}.pkg"));
             v["handoff"]["upstream_prefix"] = json!("/work/installed");
             assert!(!accepts(&v, 3));
-            v["handoff"]["upstream_prefix"] = json!("/Library/Qleisli/0.3.4");
+            v["handoff"]["upstream_prefix"] = json!("/Library/Qleisli/0.3.5");
             assert!(accepts(&v, 3));
         }
     }

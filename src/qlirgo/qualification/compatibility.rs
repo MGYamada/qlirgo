@@ -150,11 +150,11 @@ pub(super) fn verify(snapshot: &Snapshot, bytes: &[u8]) -> Result<RinfProfile, D
     ) {
         ("0.3.1", 1, None) => (&[WordU64], WordU64),
         ("0.3.2", 1, None) => (&[WordU64, WideGmp], WideGmp),
-        ("0.3.3" | "0.3.4", 2, Some(runtime)) => {
+        ("0.3.3" | "0.3.4" | "0.3.5", 2, Some(runtime)) => {
             runtime.verify(snapshot)?;
             (&[WordU64, WideGmp], WideGmp)
         }
-        ("0.3.1" | "0.3.2" | "0.3.3" | "0.3.4", _, _) => {
+        ("0.3.1" | "0.3.2" | "0.3.3" | "0.3.4" | "0.3.5", _, _) => {
             return Err(failure("unsupported pair compatibility declaration"));
         }
         _ => {

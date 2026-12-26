@@ -22,8 +22,9 @@ BETA_VERSION = "0.2.0-beta"
 RENAME_VERSION = "0.3.1"
 SUPPORT_VERSION = "0.3.2"
 MATRIX_VERSION = "0.3.3"
-CANDIDATE_VERSION = "0.3.4"
-ALIGNED = (RENAME_VERSION, SUPPORT_VERSION, MATRIX_VERSION, CANDIDATE_VERSION)
+PREVIOUS = "0.3.4"
+CANDIDATE_VERSION = "0.3.5"
+ALIGNED = (RENAME_VERSION, SUPPORT_VERSION, MATRIX_VERSION, PREVIOUS, CANDIDATE_VERSION)
 
 
 def linter_for(version):
@@ -297,7 +298,7 @@ class InstallerTests(unittest.TestCase):
         self.success(self.fixture.run("--version", RENAME_VERSION))
         previous = self.fixture.current()
         for version, wrong in ((SUPPORT_VERSION, RENAME_VERSION), (MATRIX_VERSION, SUPPORT_VERSION),
-                               (CANDIDATE_VERSION, MATRIX_VERSION)):
+                               (PREVIOUS, MATRIX_VERSION), (CANDIDATE_VERSION, PREVIOUS)):
             for options in (dict(qleisli_version=wrong), dict(linter="qlinties")):
                 with self.subTest(version=version, options=options):
                     self.fixture.release(version, **options)
@@ -309,7 +310,7 @@ class InstallerTests(unittest.TestCase):
         self.success(self.fixture.run())
         previous = self.fixture.current()
         requests = self.fixture.requests.read_bytes()
-        for version in ("0.3.2-beta", "0.3.3-beta", "0.3.4-beta", "0.3.5", "99.0.0", "99.0.0-beta.1"):
+        for version in ("0.3.2-beta", "0.3.3-beta", "0.3.4-beta", "0.3.5-beta", "0.3.6", "99.0.0", "99.0.0-beta.1"):
             with self.subTest(version=version):
                 result = self.fixture.run("--version", version)
                 self.failure(result)

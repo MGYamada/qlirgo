@@ -29,7 +29,7 @@ fn packet(root: &Path) -> (Value, Value) {
         "rinfty":{"format":"rinfty-sparse-v1","read":["word_u64","wide_gmp"],
             "write":"wide_gmp","max_wire_bytes":262144,"max_terms":4096,"max_exponent":1000000}
     });
-    if matches!(VERSION, "0.3.3" | "0.3.4") {
+    if matches!(VERSION, "0.3.3" | "0.3.4" | "0.3.5") {
         declaration["schema"] = json!(2);
         declaration["runtime"] = json!({
             "finite_matrix":{"format":"qleisli.finite-matrix","domain":"rinfty-dyadic",

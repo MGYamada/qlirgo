@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "qleisli_commit": "fb62005f5dc2adac4e0027a49aeb7d62f7073aa5",
+  "qleisli_commit": "2a10e96eafbc319d0ba23ff8cf17874febcc2e6c",
   "edition": "2026",
   "probability_tolerance": 1e-9,
   "examples": {
@@ -22,7 +22,7 @@
     "anchor": "decl-qft2",
     "module": "Qleisli.QftGraph",
     "theorem": "Qleisli.QftGraph.check_fourier",
-    "qleisli_commit": "fb62005f5dc2adac4e0027a49aeb7d62f7073aa5",
+    "qleisli_commit": "2a10e96eafbc319d0ba23ff8cf17874febcc2e6c",
     "lean_toolchain": "leanprover/lean4:v4.35.0",
     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
     "lake_manifest_sha256": "sha256:48acce1c3eeb2ebbc55343d99c685f87c75c1c7aff0074233b976f9b248d503f",

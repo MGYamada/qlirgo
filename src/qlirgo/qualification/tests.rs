@@ -158,7 +158,7 @@ fn encode(value: &Value) -> Vec<u8> {
 fn declaration(snapshot: &Value) -> Value {
     let runtime_profile = matches!(
         snapshot["product_version"].as_str(),
-        Some("0.3.3" | "0.3.4")
+        Some("0.3.3" | "0.3.4" | "0.3.5")
     );
     let (read, write) = if snapshot["product_version"] == "0.3.2" || runtime_profile {
         (json!(["word_u64", "wide_gmp"]), "wide_gmp")
@@ -449,7 +449,7 @@ fn verify_profile(snapshot: &Value, profile: &Value) -> Result<RinfProfile, Diag
 
 #[test]
 fn matrix_cutover_is_pinned_independently_of_the_scalar_wire() {
-    for version in ["0.3.3", "0.3.4"] {
+    for version in ["0.3.3", "0.3.4", "0.3.5"] {
         check_matrix_profile(version);
     }
 }
@@ -491,7 +491,7 @@ fn check_matrix_profile(version: &str) {
 
 #[test]
 fn bundled_gmp_must_match_the_upstream_platform() {
-    for version in ["0.3.3", "0.3.4"] {
+    for version in ["0.3.3", "0.3.4", "0.3.5"] {
         check_bundled_gmp(version);
     }
 }
@@ -535,7 +535,7 @@ fn schema_one_is_closed_and_future_versions_cannot_inherit_a_profile() {
         profile["schema"] = json!(2);
         assert!(verify_profile(&snapshot, &profile).is_err());
     }
-    snapshot["product_version"] = json!("0.3.5");
+    snapshot["product_version"] = json!("0.3.6");
     let mut future = declaration(&snapshot);
     future["schema"] = json!(2);
     future["runtime"] = runtime;
