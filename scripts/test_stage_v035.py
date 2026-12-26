@@ -1,6 +1,7 @@
 """Test the reviewed transition without staging or committing in the user's checkout."""
 
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -8,11 +9,40 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
-from stage_v035 import INPUTS, LOCKS, VERSION, check_hex, check_peer, companion, stage
+from rehearse_v035 import check_replay_inputs
+from stage_v035 import DOCS, EVIDENCE_INPUTS, INPUTS, LOCKS, REPLAY, VERSION, check_hex, check_peer, companion, stage
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class DocumentationReplay(unittest.TestCase):
+    def test_record_binds_the_reviewed_plan_driver_and_examples(self):
+        plan_bytes = (ROOT / REPLAY[f"{DOCS}/stdlib-plan.json"]).read_bytes()
+        plan = json.loads(plan_bytes)
+        previous = json.loads((ROOT / DOCS / "stdlib-plan.json").read_bytes())
+        commit = plan["qleisli_commit"]
+        self.assertNotEqual(commit, previous["qleisli_commit"])
+        previous["qleisli_commit"] = previous["proof"]["qleisli_commit"] = commit
+        self.assertEqual(plan, previous)
+        record = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-record.json"]).read_bytes())
+        self.assertEqual(record["plan_sha256"], "sha256:" + sha256(plan_bytes).hexdigest())
+        self.assertEqual(record["qleisli_commit"], commit)
+        self.assertEqual(record["proof"]["qleisli_commit"], commit)
+        self.assertEqual(record["proof"]["driver_sha256"],
+                         "sha256:" + sha256((ROOT / DOCS / "Docproof.lean").read_bytes()).hexdigest())
+        self.assertEqual(record["proof"]["theorem"], plan["proof"]["theorem"])
+        self.assertEqual(record["proof"]["status"], "verified")
+        self.assertEqual(record["examples"].keys(), plan["examples"].keys())
+        for item in record["examples"].values():
+            self.assertEqual((item["check"], item["execution"]), ("passed", "passed"))
+
+    def test_refuse_changed_upstream_replay_inputs(self):
+        with patch("rehearse_v035.run", return_value=b"changed tree\n"):
+            with self.assertRaisesRegex(ValueError, "changed since the qlidoc replay"):
+                check_replay_inputs(ROOT, "a" * 40)
 
 
 class SourcePair(unittest.TestCase):
@@ -35,16 +65,18 @@ class SourcePair(unittest.TestCase):
             self.environment[f"GIT_{role}_NAME"] = "Source rehearsal"
             self.environment[f"GIT_{role}_EMAIL"] = "rehearsal@example.invalid"
         self.git("init", "--quiet", "--object-format=sha1")
-        for path in INPUTS:
+        for path in (*INPUTS, *EVIDENCE_INPUTS):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, self.root / path)
             (self.root / path).chmod(0o644)
         (self.root / "other").write_bytes(b"unchanged\n")
-        self.git("add", "--", *INPUTS, "other")
+        self.git("add", "--", *INPUTS, *EVIDENCE_INPUTS, "other")
         self.source = self.commit("original")
 
     def test_exact_transition_and_immutable_checkout(self):
         (self.root / "Cargo.lock").write_bytes(b"local work")
+        for replay in REPLAY.values():
+            (self.root / replay).write_bytes(b"uncommitted replay")
         self.git("add", "Cargo.lock")
         index = self.git("write-tree")
         staged = stage(self.root, self.source)
@@ -54,7 +86,11 @@ class SourcePair(unittest.TestCase):
         self.assertEqual((self.root / "Cargo.lock").read_bytes(), b"local work")
         self.assertEqual(self.git("rev-parse", staged + "^"), self.source)
         self.assertEqual(self.git("show", staged + ":other"), "unchanged")
-        self.assertEqual(set(self.git("diff", "--name-only", self.source, staged).splitlines()), set(INPUTS))
+        self.assertEqual(set(self.git("diff", "--name-only", self.source, staged).splitlines()),
+                         set(INPUTS) | set(REPLAY))
+        for path, replay in REPLAY.items():
+            self.assertEqual(self.git("rev-parse", f"{staged}:{path}"), self.git("rev-parse", f"{self.source}:{replay}"))
+            self.assertEqual((self.root / replay).read_bytes(), b"uncommitted replay")
         self.assertEqual(self.git("show", staged + ":AGENTS.md"), self.git("show", staged + ":CLAUDE.md"))
         for root, expected in LOCKS.items():
             with self.subTest(root=root):
@@ -88,7 +124,7 @@ class SourcePair(unittest.TestCase):
                 stage(self.root, value)
         with self.assertRaises(ValueError):
             check_hex("0" * 40, 64)
-        for path in ("Cargo.lock", "rust/qlifmt/Cargo.toml", "tool-support/mod.rs", "install.sh"):
+        for path in ("Cargo.lock", "rust/qlifmt/Cargo.toml", "tool-support/mod.rs", "install.sh", *EVIDENCE_INPUTS):
             self.git("read-tree", self.source)
             with (self.root / path).open("ab") as output:
                 output.write(b"\n")

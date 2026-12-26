@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Replay both standard library examples and the Fourier theorem with
+  Qleisli 0.3.5. Stage the matching qlidoc plan and record only in the
+  unpublished companion, and check the upstream build and proof inputs
+  against the replay before testing that pair.
+
 - Clarify how the 0.3.5 frontend checks nested dependencies in test and
   documentation inputs. Exercise an explicitly selected consumer manifest
   in a trial and verify that both lock commands preserve the enclosing

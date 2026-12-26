@@ -14,6 +14,11 @@ from stage_v035 import LOCKS, VERSION, check_hex, check_peer, companion, require
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The replay precedes the commit that selects its own companion. Compare the
+# build, std and proof inputs against that checkout without requiring history.
+REPLAY_INPUTS = ("Cargo.lock", "Cargo.toml", "build.rs", "lean", "lean-kernel", "qptl", "rinf-gmp", "src", "stdlib")
+REPLAY_TREE = "890567baba946d391bec34f68fa70876fc11c191d094c93aa8eae2bf9d5c1d33"
+
 
 def run(*args, cwd=ROOT, **kwargs):
     return subprocess.check_output(args, cwd=cwd, **kwargs)
@@ -33,6 +38,11 @@ def clean(root, commit):
     return git(root, "rev-parse", "HEAD^{tree}")
 
 
+def check_replay_inputs(upstream, commit):
+    listing = run("git", "--no-replace-objects", "ls-tree", commit, "--", *REPLAY_INPUTS, cwd=upstream)
+    require(digest(listing) == REPLAY_TREE, "Qleisli inputs changed since the qlidoc replay")
+
+
 def prepare(args):
     from qrate_project import audit
     from release_version import RegistryVersions
@@ -42,6 +52,7 @@ def prepare(args):
     expected = check_hex(args.archive_sha256, 64)
     tree = clean(ROOT, args.companion)
     peer_tree = clean(upstream, args.upstream)
+    check_replay_inputs(upstream, args.upstream)
     pin = (upstream / ".github/ci/qleisli-companion.toml").read_bytes()
     check_peer(tomllib.loads(pin.decode()), args.companion)
     fixture = "tests/fixtures/source_edit_v1/cases.json"
