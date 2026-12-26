@@ -211,14 +211,41 @@ class GraphCLI(unittest.TestCase):
         lock.write_text(lock.read_text().replace('root = "app"', 'root = "old"'))
         self.rejected(app, "check", code="lock_drift")
 
+    def test_nested_consumer_dependencies(self):
+        # The published 0.3.4 frontend restricts source manifests only.
+        cargo = Path(__file__).resolve().parents[1] / "Cargo.toml"
+        frontend = tomllib.loads(cargo.read_text())["workspace"]["dependencies"]["qleisli"]["version"]
+        for root in ("src", "tests", "docs"):
+            with self.subTest(root=root):
+                name = f"lib_{root}"
+                self.empty_qrate(name, name)
+                app = self.empty_qrate(f"{name}/{root}/example", "example",
+                                       f'[dependencies]\n{name} = {{ path = "../.." }}\n')
+                if frontend == "=0.3.4" and root != "src":
+                    self.cli(app, "check", "--trial")
+                    self.assert_lock_overlap(app, name)
+                else:
+                    for args in (("check", "--trial"), ("lock",), ("lock", "--update")):
+                        d = self.rejected(app, *args, code="invalid_graph")
+                        self.assertIn("cannot select dependencies", d["message"])
+                        self.assertFalse((app / "Qlirgo.lock").exists())
+
+    def assert_lock_overlap(self, app, name, *selection):
+        self.assertFalse((app / "Qlirgo.lock").exists())
+        for args in (("lock",), ("lock", "--update")):
+            d = self.rejected(app, *args, *selection, code="lock_overlap")
+            self.assertIn(name, d["message"])
+            self.assertFalse((app / "Qlirgo.lock").exists())
+
     def test_consumer_lock_inside_dependency_input(self):
         self.empty_qrate("lib", "lib")
         app = self.empty_qrate("lib/tests/example", "example", '[dependencies]\nlib = { path = "../.." }\n')
-        self.cli(app, "check", "--trial")
-        for args in (("lock",), ("lock", "--update")):
-            d = self.rejected(app, *args, code="lock_overlap")
-            self.assertIn("lib", d["message"])
-            self.assertFalse((app / "Qlirgo.lock").exists())
+        # An explicit root file is ordinary captured data in lib's test tree.
+        (app / "Qlirgo.toml").rename(app / "Example.toml")
+        select = "--manifest-path=Example.toml"
+        report = self.cli(app, "check", "--trial", select)["result"]
+        self.assertEqual(report["graph"]["instances"]["example"]["selected_manifest"], "Example.toml")
+        self.assert_lock_overlap(app, "lib", select)
 
     def test_large_lock_does_not_replace_previous_bytes(self):
         for i in range(20):

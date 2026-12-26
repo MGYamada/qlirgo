@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Clarify how the 0.3.5 frontend checks nested dependencies in test and
+  documentation inputs. Exercise an explicitly selected consumer manifest
+  in a trial and verify that both lock commands preserve the enclosing
+  library's inputs ([#329](https://github.com/MGYamada/qlirgo/issues/329)).
+
 - Record [eight review observations](docs/qlilint-clippy-compatibility.md#review-workflows-unreleased)
   with pinned Clippy and qlirgo. Reproduce explanations, suppression
   reasons, forbidden policy overrides and review of a second warning (#179).
