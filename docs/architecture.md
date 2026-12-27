@@ -62,7 +62,7 @@ before launching the child. It accepts only the matching skipped-check
 status. Formatting and documentation always use syntax only. Empty inputs
 retain their explicit skipped-check status.
 
-The explicit [checked lint review](specification.md#checked-lint-review-unreleased)
+The explicit [checked lint review](specification.md#checked-lint-review)
 shares trial checking and passes the same frozen graph and checked binding
 to the bundled qlilint engine. The engine owns lint policy, matching,
 declaration tracing and explanation. Qlirgo adapts the returned locations

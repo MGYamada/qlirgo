@@ -4,7 +4,6 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -16,17 +15,16 @@ from stage_v035 import DOCS, EVIDENCE_INPUTS, INPUTS, LOCKS, REPLAY, VERSION, ch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Test the frozen transition against its actual inputs, including the old registry
+# locks and the original qlidoc evidence. The release checkout now uses 0.3.5.
+REHEARSAL_PARENT = "e89eb6fc0b338d586ff7ebff3f9855c522438a4b"
 
 
 class DocumentationReplay(unittest.TestCase):
     def test_record_binds_the_reviewed_plan_driver_and_examples(self):
         plan_bytes = (ROOT / REPLAY[f"{DOCS}/stdlib-plan.json"]).read_bytes()
         plan = json.loads(plan_bytes)
-        previous = json.loads((ROOT / DOCS / "stdlib-plan.json").read_bytes())
         commit = plan["qleisli_commit"]
-        self.assertNotEqual(commit, previous["qleisli_commit"])
-        previous["qleisli_commit"] = previous["proof"]["qleisli_commit"] = commit
-        self.assertEqual(plan, previous)
         record = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-record.json"]).read_bytes())
         self.assertEqual(record["plan_sha256"], "sha256:" + sha256(plan_bytes).hexdigest())
         self.assertEqual(record["qleisli_commit"], commit)
@@ -38,6 +36,28 @@ class DocumentationReplay(unittest.TestCase):
         self.assertEqual(record["examples"].keys(), plan["examples"].keys())
         for item in record["examples"].values():
             self.assertEqual((item["check"], item["execution"]), ("passed", "passed"))
+
+    def test_registry_replay_keeps_the_examples_and_theorem_with_its_own_tools(self):
+        # Runtime and proof must follow the signed product, not the source rehearsal.
+        plan_bytes = (ROOT / DOCS / "stdlib-plan.json").read_bytes()
+        plan = json.loads(plan_bytes)
+        record = json.loads((ROOT / DOCS / "stdlib-record.json").read_bytes())
+        original = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-plan.json"]).read_bytes())
+        trial = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-record.json"]).read_bytes())
+        product = "4312c24f295ab824b2bade6ecd78b0407a4e13ac"
+        self.assertNotEqual(original["qleisli_commit"], product)
+        original["qleisli_commit"] = original["proof"]["qleisli_commit"] = product
+        self.assertEqual(plan, original)
+        self.assertEqual(record["plan_sha256"], "sha256:" + sha256(plan_bytes).hexdigest())
+        self.assertEqual(record["qleisli_commit"], product)
+        self.assertEqual(record["proof"]["qleisli_commit"], product)
+        trial["proof"]["qleisli_commit"] = product
+        for key in ("examples", "proof", "std_source_id", "std_manifest_sha256"):
+            self.assertEqual(record[key], trial[key], key)
+        self.assertEqual(set(record["tools"]), {"checker", "qleisli", "qlirgo"})
+        for name, digest in record["tools"].items():
+            self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
+            self.assertNotEqual(digest, trial["tools"][name], name)
 
     def test_refuse_changed_upstream_replay_inputs(self):
         with patch("rehearse_v035.run", return_value=b"changed tree\n"):
@@ -67,7 +87,10 @@ class SourcePair(unittest.TestCase):
         self.git("init", "--quiet", "--object-format=sha1")
         for path in (*INPUTS, *EVIDENCE_INPUTS):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / path, self.root / path)
+            original = subprocess.check_output(
+                ["git", "--no-replace-objects", "show", f"{REHEARSAL_PARENT}:{path}"], cwd=ROOT,
+            )
+            (self.root / path).write_bytes(original)
             (self.root / path).chmod(0o644)
         (self.root / "other").write_bytes(b"unchanged\n")
         self.git("add", "--", *INPUTS, *EVIDENCE_INPUTS, "other")

@@ -1,4 +1,4 @@
-name: Verify the unpublished v0.3.5 source pair
+name: Reproduce the v0.3.5 source rehearsal
 
 on:
   push:
@@ -31,6 +31,8 @@ jobs:
       UPSTREAM: ${{ inputs.upstream }}
       SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
     steps:
+      - name: Require the original unpublished companion
+        run: test "$COMPANION" = 0f9f6600013854963921794c24ba90d76b533d3d
       - name: Restrict paired runs to exact inputs from main
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -39,12 +41,13 @@ jobs:
           test "$GITHUB_REPOSITORY" = MGYamada/qlirgo
           test "$GITHUB_REF" = refs/heads/main
           [[ "$COMPANION" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$UPSTREAM" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SUPPORT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$UPSTREAM" = 4312c24f295ab824b2bade6ecd78b0407a4e13ac
+          test "$SUPPORT_SHA256" = b96021617b157feff84ad1f17b3cd935b0d69916fb13b36a1e2a528d91ffa82e
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: anchor
-          ref: ${{ github.event_name == 'push' && 'refs/heads/main' || github.sha }}
+          # This is the reviewed parent of the source companion, before the registry switch.
+          ref: e89eb6fc0b338d586ff7ebff3f9855c522438a4b
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

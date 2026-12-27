@@ -3,8 +3,10 @@
 ## Choose a version
 
 For the workshop, choose the standalone bundle. The four tools link
-qleisli-tooling **0.3.4** and use the Qleisli **0.3.4** checker. If you
-need [0.3.3](https://github.com/MGYamada/qlirgo/blob/v0.3.3/README.md#installation),
+qleisli-tooling **0.3.5** and use the Qleisli **0.3.5** checker. Check
+the [available releases](https://github.com/MGYamada/qlirgo/releases)
+before using the commands below. If you need the
+[0.3.4 installation](https://github.com/MGYamada/qlirgo/blob/v0.3.4/README.md#installation),
 keep it in a separate prefix with its matching checker.
 
 The bundle version selects the four executables. A qrate's own version and language
@@ -20,22 +22,23 @@ edition are declared in its manifest. From 0.3.1, use `qlilint` and
 | [0.3.2](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2) | Use the matching Qleisli 0.3.2 checker and the expanded standard library. |
 | [0.3.3](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3) | Use the matching native checker, try the ten new opt-in lint rules and check links through reexports. |
 | [0.3.4](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.4) | Lock local dependencies, check changed graphs and inspect transitive diagnostics. |
+| [0.3.5](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5) | Format, lint and document the graph root. Review individual lint findings and preview repairs. |
 
 ## Install the binary bundle
 
 On Linux x86_64 or macOS x86_64/ARM64, install the standalone developer
 bundle in a versioned prefix. The example requires a POSIX shell, curl, tar
-and SHA-256 tooling. It checks the 0.3.4 installer before running it.
+and SHA-256 tooling. It checks the 0.3.5 installer before running it.
 If your Linux host provides `sha256sum`, you can replace `shasum -a 256 -c -`
 with `sha256sum -c -`.
 
 ```sh
-version=0.3.4
+version=0.3.5
 tool_prefix="$HOME/.local/qlirgo-$version"
 curl --proto '=https' --tlsv1.2 -fsSL \
   "https://github.com/MGYamada/qlirgo/releases/download/v$version/install.sh" \
   -o install.sh &&
-printf '%s  %s\n' 5ee951e1796967777fb376af22466b397e295b4856042f209e5163adb2639228 install.sh | shasum -a 256 -c - &&
+printf '%s  %s\n' ff134b45e871a032e8a4868d70adc6bd31e904fc906f60033004553cee62b4ba install.sh | shasum -a 256 -c - &&
 sh install.sh --version "$version" --prefix "$tool_prefix" &&
 export PATH="$tool_prefix/bin:$PATH" &&
 qlirgo --version
@@ -49,28 +52,28 @@ want to reuse it in a new terminal.
 ### Install the alpha prerelease
 
 Use the installation instructions and checksums from the selected release.
-The digest in the example above applies only to the 0.3.4 installer. Give
+The digest in the example above applies only to the 0.3.5 installer. Give
 a prerelease such as `0.3.0-alpha` or `0.3.0-beta` explicitly with
 `--version`. Check `qlirgo --version` after switching prefixes.
 
 ## Select the native checker
 
 For the standalone bundle, follow the
-[Qleisli 0.3.4 installation guide](https://github.com/MGYamada/Qleisli/releases/download/v0.3.4/INSTALL.md)
+[Qleisli 0.3.5 installation guide](https://github.com/MGYamada/Qleisli/releases/download/v0.3.5/INSTALL.md)
 to authenticate and install the package for your machine. Select the
 absolute path for your platform.
 
 On Intel and Apple Silicon Macs, use the signed installer's versioned path.
 
 ```sh
-export QLEISLI_KERNEL=/Library/Qleisli/0.3.4/bin/qleisli-kernel
+export QLEISLI_KERNEL=/Library/Qleisli/0.3.5/bin/qleisli-kernel
 ```
 
 On Ubuntu x86_64, extract the GNU archive as shown in the Qleisli guide. If
 `prefix` is still set from the extraction step, use
 
 ```sh
-export QLEISLI_KERNEL="${prefix:?Set prefix to the Qleisli extraction directory}/qleisli-0.3.4-x86_64-unknown-linux-gnu/bin/qleisli-kernel"
+export QLEISLI_KERNEL="${prefix:?Set prefix to the Qleisli extraction directory}/qleisli-0.3.5-x86_64-unknown-linux-gnu/bin/qleisli-kernel"
 ```
 
 Use the Qleisli extraction directory for `prefix`. The earlier
@@ -109,9 +112,9 @@ installer-managed prefix. This switches the four commands together.
 Choose a fresh prefix if the existing executables belong to another
 installation method.
 
-To upgrade from 0.3.3 to 0.3.4, follow the [pinned installation steps](#install-the-binary-bundle)
+To upgrade from 0.3.4 to 0.3.5, follow the [pinned installation steps](#install-the-binary-bundle)
 with `tool_prefix` set to the existing standalone bundle directory.
-[Select the 0.3.4 checker](#select-the-native-checker) before running
+[Select the 0.3.5 checker](#select-the-native-checker) before running
 `qlirgo --version` and `qlirgo doctor`.
 
 The [latest-release installer](https://github.com/MGYamada/qlirgo/releases/latest/download/install.sh)
@@ -128,16 +131,16 @@ Use Rust 1.85 or newer. On macOS, install the Xcode Command Line Tools for
 Clang and libclang. Use a separate prefix and pin the published crate version.
 
 ```sh
-cargo install qlirgo --version '=0.3.4' --locked --bins \
-  --root "$HOME/.local/qlirgo-cargo-0.3.4"
-export PATH="$HOME/.local/qlirgo-cargo-0.3.4/bin:$PATH"
+cargo install qlirgo --version '=0.3.5' --locked --bins \
+  --root "$HOME/.local/qlirgo-cargo-0.3.5"
+export PATH="$HOME/.local/qlirgo-cargo-0.3.5/bin:$PATH"
 qlirgo --version
 ```
 
 See [crates.io](https://crates.io/crates/qlirgo) for published versions.
-A tracked Cargo install needs [authenticated registry records](https://github.com/MGYamada/qlirgo/blob/v0.3.4/docs/offline-pair-qualification.md#ordinary-cargo-installation)
+A tracked Cargo install needs [authenticated registry records](https://github.com/MGYamada/qlirgo/blob/main/docs/offline-pair-qualification.md#ordinary-cargo-installation)
 before `doctor` and `check` can select the checker. The same requirement
-applies to an [installer-managed prebuilt pair](https://github.com/MGYamada/qlirgo/blob/v0.3.4/docs/offline-pair-qualification.md#paired-prebuilt-installation).
+applies to an [installer-managed prebuilt pair](https://github.com/MGYamada/qlirgo/blob/main/docs/offline-pair-qualification.md#paired-prebuilt-installation).
 Cargo and the standalone installer do not issue these records. If you see
 `pair_qualification`, obtain fresh records for your exact installation
 from its distributor. A checker override cannot repair a missing or expired

@@ -3,9 +3,11 @@
 The comparison target for qlirgo 0.2.1 through 0.2.3 is Clippy 0.1.100 from Rust 1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`. Those releases link Qleisli 0.3.0. Rust 1.100.1 is used by the developer comparison.
 
 The current qlirgo implementation supports Rust 1.85 and pins
-`qleisli-tooling` to `=0.3.4`, with its matching native checker and bundled std.
+`qleisli-tooling` to `=0.3.5`, with its matching native checker and bundled std.
 
-## Review workflows (unreleased)
+<a id="review-workflows-unreleased"></a>
+
+## Review workflows in 0.3.5
 
 The [recorded commands and outcomes](qlilint-review-workflows.json) compare
 `let_and_return` for a Rust `bool` and a Qleisli `Bit`. Each function returns

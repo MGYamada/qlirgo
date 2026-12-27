@@ -91,7 +91,7 @@ pub fn parse_with_external_paths(
             ExternalPaths::default(),
         ));
     }
-    // The 0.3.4 graph grammar parses a space in place of each marker.
+    // The 0.3.5 graph grammar parses a space in place of each marker.
     // Mask only actual tokens so doc comments retain their exact contents.
     let mut input = source.to_owned();
     let mut aliases = BTreeMap::new();

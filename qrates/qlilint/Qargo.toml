@@ -2,7 +2,7 @@ schema-version = 2
 
 [qrate]
 name = "qlilint"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2026"
 
 [source]

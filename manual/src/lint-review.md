@@ -1,6 +1,6 @@
 # Review a checked graph
 
-This workflow is available in development builds after 0.3.4. From a
+This workflow is available from 0.3.5. From a
 managed qrate, use the same native checker as `qlirgo check --trial`.
 Keep the lint policy from [Configure linting](linting.md), or omit
 `--lint-config` for the catalog defaults.
@@ -137,7 +137,7 @@ verification failed.
 
 ## Compare the review workflow
 
-The [pinned Clippy comparison](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-clippy-compatibility.md#review-workflows-unreleased)
+The [pinned Clippy comparison](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-clippy-compatibility.md#review-workflows-in-035)
 records the commands, exit codes and manual lookups for the same classical
 return pattern. Try the explanation, diagnose an allowance and review a
 second occurrence. An attempted allowance under `forbid` fails on both
