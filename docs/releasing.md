@@ -34,8 +34,16 @@ before embedding a new record. Repeat with `--check` against the embedded bytes.
 
 Verify the normalized package, source archive, clean Cargo install and
 the three native bundles on their supported hosts. Exercise local graphs,
-stale locks and nested consumers. Obtain separate authorization for each
-publication and follow the [signed tag and release order](#tag-and-release-order).
+stale locks and nested consumers. Run the registry dry run from the clean
+candidate with Cargo 1.99.1 and compare the resulting archive byte for
+byte with the checked package from that same commit.
+
+```sh
+cargo +1.99.1 publish --dry-run --locked -p qlirgo --registry crates-io
+```
+
+Obtain separate authorization for each publication and follow the
+[signed tag and release order](#tag-and-release-order).
 Preserve all previous releases and leave v0.3.4 as Latest.
 
 After publication run **Verify published release** with version `0.3.5`,

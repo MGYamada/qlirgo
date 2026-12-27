@@ -40,6 +40,14 @@ class DocumentedRelease(unittest.TestCase):
                 self.assertIn(marker, text)
                 self.assertIn(digest + " install.sh | shasum -a 256 -c -", text)
                 self.assertIn(f"/Library/Qleisli/{version}/bin/qleisli-kernel", text)
+        for name in ("README.md", "README.crates.md", "manual/src/installation.md"):
+            with self.subTest(name=name):
+                self.assertIn(f"](https://github.com/MGYamada/qlirgo/releases/tag/v{version})",
+                              (ROOT / name).read_text(encoding="utf-8"))
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"](https://crates.io/crates/qlirgo/{version})", readme)
+        self.assertIn(f'sh install.sh --version {version} --prefix "$HOME/.local/qlirgo-{version}"', readme)
+        self.assertIn(f'export PATH="$HOME/.local/qlirgo-{version}/bin:$PATH"', readme)
         for name in ("README.crates.md", "manual/src/installation.md"):
             with self.subTest(name=name):
                 self.assertIn(f"install qlirgo --version '={version}' --locked --bins",

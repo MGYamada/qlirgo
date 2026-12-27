@@ -22,7 +22,7 @@ edition are declared in its manifest. From 0.3.1, use `qlilint` and
 | [0.3.2](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.2) | Use the matching Qleisli 0.3.2 checker and the expanded standard library. |
 | [0.3.3](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.3) | Use the matching native checker, try the ten new opt-in lint rules and check links through reexports. |
 | [0.3.4](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.4) | Lock local dependencies, check changed graphs and inspect transitive diagnostics. |
-| 0.3.5 | Format, lint and document the graph root. Review individual lint findings and preview repairs. |
+| [0.3.5](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5) | Format, lint and document the graph root. Review individual lint findings and preview repairs. |
 
 ## Install the binary bundle
 

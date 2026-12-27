@@ -18,11 +18,11 @@ download nor a checker override supplies those records.
 
 For the [published 0.3.4 bundle](https://github.com/MGYamada/qlirgo/blob/v0.3.4/README.md#installation),
 use its pinned installer and 0.3.4 checker. Use the commands below once
-the [releases page](https://github.com/MGYamada/qlirgo/releases) lists the
-0.3.5 bundle and its checksums.
+the [0.3.5 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5)
+lists all three archives, the installer and the checksums.
 
-The 0.3.5 binary bundle supports Linux x86_64 and macOS x86_64/ARM64. The commands below install it
-in a version-specific prefix. The example checks the SHA-256 of the
+The 0.3.5 binary bundle supports Linux x86_64 and macOS x86_64/ARM64.
+The commands install it in a version-specific prefix and check the SHA-256 of the
 0.3.5 installer with `shasum`. On Linux you can use `sha256sum -c -`
 in place of `shasum -a 256 -c -`.
 
@@ -48,8 +48,8 @@ On macOS, including Intel, set
 On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
 Qleisli installation.
 
-For Cargo installation, check the [available versions](https://crates.io/crates/qlirgo/versions)
-before using the [0.3.5 crate instructions](README.crates.md).
+For Cargo installation, follow the [crate instructions](README.crates.md)
+once [qlirgo 0.3.5](https://crates.io/crates/qlirgo/0.3.5) is available.
 
 ## Start a qrate
 
