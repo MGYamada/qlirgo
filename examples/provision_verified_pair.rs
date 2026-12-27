@@ -1,4 +1,4 @@
-//! Private step of the v0.3.4 cross-release rehearsal. The trusted caller
+//! Private step of the cross-release rehearsal. The trusted caller
 //! independently authenticates the policy, package bytes, clock and records,
 //! pins the request and controls a fresh, protected work directory.
 //! This example is excluded from the public package. It issues no approvals.
@@ -16,6 +16,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+// The 0.3.4 workflow compiles this example in the verified 0.3.4 tag.
+// Only the selected source package can determine the installation layout.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,12 +60,15 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
     if format!("sha256:{:x}", Sha256::digest(bytes)) != pin {
         return Err("unapproved provisioning request".into());
     }
+    if !matches!(VERSION, "0.3.4" | "0.3.5") {
+        return Err("unreviewed installer version".into());
+    }
     let request: Request = serde_json::from_slice(bytes)?;
     let r = &request.handoff;
     let (suffix, upstream) = match r.target.as_str() {
         "x86_64-unknown-linux-gnu" => (".tar.gz", work.join("installed")),
         "aarch64-apple-darwin" | "x86_64-apple-darwin" => {
-            (".pkg", PathBuf::from("/Library/Qleisli/0.3.4"))
+            (".pkg", PathBuf::from("/Library/Qleisli").join(VERSION))
         }
         _ => return Err("unknown upstream target".into()),
     };
@@ -72,8 +79,8 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
     };
     if !work.is_absolute()
         || request.stage != "installed"
-        || request.product_version != "0.3.4"
-        || request.package != format!("qleisli-0.3.4-{}{suffix}", r.target)
+        || request.product_version != VERSION
+        || request.package != format!("qleisli-{VERSION}-{}{suffix}", r.target)
         || r.schema != 1
         || r.clock != "system_utc"
         || r.max_offline_seconds != 86_400
@@ -132,7 +139,7 @@ fn main() -> Result<()> {
         AcquiredAssets {
             upstream_package: &work.join(request.package),
             companion_payload: &work.join("companion.archive"),
-            support_crate: &work.join("qleisli-tooling-0.3.4.crate"),
+            support_crate: &work.join(format!("qleisli-tooling-{VERSION}.crate")),
         },
         Installed {
             upstream_prefix: &r.upstream_prefix,
@@ -150,8 +157,8 @@ mod tests {
 
     fn request() -> Value {
         json!({
-            "stage":"installed", "product_version":"0.3.4", "expires_at":200_000,
-            "package":"qleisli-0.3.4-x86_64-unknown-linux-gnu.tar.gz",
+            "stage":"installed", "product_version":VERSION, "expires_at":200_000,
+            "package":format!("qleisli-{VERSION}-x86_64-unknown-linux-gnu.tar.gz"),
             "handoff":{
                 "schema":1, "route":"crates_io", "target":"x86_64-unknown-linux-gnu",
                 "companion_target":"x86_64-unknown-linux-gnu", "os_abi":"test",
@@ -214,6 +221,16 @@ mod tests {
     }
 
     #[test]
+    fn reject_a_coherent_request_for_the_other_release() {
+        let mut v = request();
+        let other = if VERSION == "0.3.5" { "0.3.4" } else { "0.3.5" };
+        v["package"] = json!(format!("qleisli-{other}-x86_64-unknown-linux-gnu.tar.gz"));
+        assert!(!accepts(&v, 2));
+        v["product_version"] = json!(other);
+        assert!(!accepts(&v, 2));
+    }
+
+    #[test]
     fn only_rehearsal_layouts() {
         let mut v = request();
         v["handoff"]["route"] = json!("prebuilt");
@@ -223,10 +240,10 @@ mod tests {
         for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
             v["handoff"]["target"] = json!(target);
             v["handoff"]["companion_target"] = json!(target);
-            v["package"] = json!(format!("qleisli-0.3.4-{target}.pkg"));
+            v["package"] = json!(format!("qleisli-{VERSION}-{target}.pkg"));
             v["handoff"]["upstream_prefix"] = json!("/work/installed");
             assert!(!accepts(&v, 3));
-            v["handoff"]["upstream_prefix"] = json!("/Library/Qleisli/0.3.4");
+            v["handoff"]["upstream_prefix"] = json!(format!("/Library/Qleisli/{VERSION}"));
             assert!(accepts(&v, 3));
         }
     }

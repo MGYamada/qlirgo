@@ -11,7 +11,7 @@ use qleisli::sim::{ExactZeroUnavailable, ExecutableProgram, terminal_exact_zeros
 
 use ExactZeroUnavailable::{Limit, Unsupported};
 
-// Match the linked 0.3.4 terminal classifier's caps, including the original
+// Match the linked 0.3.5 terminal classifier's caps, including the original
 // operation count before removing any Boolean operations.
 const MAX_BITS: usize = 6;
 const MAX_OPERATIONS: usize = 2048;

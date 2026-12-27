@@ -2,17 +2,22 @@
 
 ## Unreleased
 
-- Replay both standard library examples and the Fourier theorem with
-  Qleisli 0.3.5. Stage the matching qlidoc plan and record only in the
-  unpublished companion, and check the upstream build and proof inputs
-  against the replay before testing that pair.
+## qlirgo 0.3.5 — 2026-12-28
 
+- Pin the bundle and all three tool engines to the published
+  [qleisli-tooling 0.3.5](https://crates.io/crates/qleisli-tooling/0.3.5).
+  Check each registry lock and the matching Qleisli package and native
+  checker on Linux x86_64 and both Mac architectures. Keep earlier checker
+  profiles available for historical releases.
+- Replay the standard library examples and Fourier theorem with the
+  signed Qleisli 0.3.5 tools and the registry-linked qlirgo build. Keep
+  the unpublished rehearsal and its qlidoc evidence separate.
 - Clarify how the 0.3.5 frontend checks nested dependencies in test and
   documentation inputs. Exercise an explicitly selected consumer manifest
   in a trial and verify that both lock commands preserve the enclosing
   library's inputs ([#329](https://github.com/MGYamada/qlirgo/issues/329)).
 
-- Record [eight review observations](docs/qlilint-clippy-compatibility.md#review-workflows-unreleased)
+- Record [eight review observations](docs/qlilint-clippy-compatibility.md#review-workflows-in-035)
   with pinned Clippy and qlirgo. Reproduce explanations, suppression
   reasons, forbidden policy overrides and review of a second warning (#179).
 

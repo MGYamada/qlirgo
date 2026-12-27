@@ -106,7 +106,7 @@ does not check the mathematical claim.
 
 ## Publish project documentation
 
-With a v0.3.4 bundle, start in the qrate directory. Generate HTML and save
+With a v0.3.5 bundle, start in the qrate directory. Generate HTML and save
 the JSON report alongside the generated tree.
 
 ```sh
@@ -153,7 +153,7 @@ jobs:
       - name: Install the pinned bundle
         run: |
           rustup toolchain install 1.99.1 --profile minimal
-          cargo +1.99.1 install qlirgo --version '=0.3.4' --locked --bins --root "$RUNNER_TEMP/qlirgo"
+          cargo +1.99.1 install qlirgo --version '=0.3.5' --locked --bins --root "$RUNNER_TEMP/qlirgo"
           printf '%s\n' "$RUNNER_TEMP/qlirgo/bin" >> "$GITHUB_PATH"
       - name: Prepare the Pages artifact
         id: build

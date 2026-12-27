@@ -19,8 +19,8 @@ from registry_handoff import RECEIPT, check_handoff, check_tracking, main as han
 from release_version import RegistryVersions
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
-QLIRGO_CRATE = "qlirgo-0.3.4.crate"
-SUPPORT_CRATE = "qleisli-tooling-0.3.4.crate"
+QLIRGO_CRATE = "qlirgo-0.3.5.crate"
+SUPPORT_CRATE = "qleisli-tooling-0.3.5.crate"
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class DependencyAssociationTests(unittest.TestCase):
             self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
         else:
             self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"],
-                             {"package": "qleisli-tooling", "version": "=0.3.4"})
+                             {"package": "qleisli-tooling", "version": "=0.3.5"})
             with self.assertRaisesRegex(RuntimeError, "Expected the matching normalized qlirgo release root"):
                 dependency_root(self.metadata, self.manifest)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
@@ -90,9 +90,11 @@ class DependencyAssociationTests(unittest.TestCase):
     def test_source_pair_rejects_compiler_substitution_and_overrides(self):
         support = {"package": "qleisli-tooling", "version": "=0.3.2"}
         candidate = dict(support, version="=0.3.3")
+        previous = dict(support, version="=0.3.4")
         for version, expected, wrong in (("0.3.1", "=0.3.1", support), ("0.3.2", support, "=0.3.1"),
                                          ("0.3.3", candidate, support),
-                                         ("0.3.4", dict(support, version="=0.3.4"), candidate)):
+                                         ("0.3.4", previous, candidate),
+                                         ("0.3.5", dict(support, version="=0.3.5"), previous)):
             for name in ("qlirgo", "qlilint-engine"):
                 deps = {"qleisli": expected}
                 data = {"package": {"name": name, "version": version}, "dependencies": deps}
@@ -314,7 +316,7 @@ class DependencyAssociationTests(unittest.TestCase):
 
 class SupportRegistryTests(unittest.TestCase):
     def setUp(self):
-        self.prepare_registry("0.3.4", "0.3.4")
+        self.prepare_registry("0.3.5", "0.3.5")
 
     def prepare_registry(self, product, support):
         self.versions = RegistryVersions(product, support)
@@ -747,7 +749,7 @@ class SupportRegistryTests(unittest.TestCase):
         prefix = self.manifest.parent / "installed"
         prefix.mkdir()
         (prefix / ".crates2.json").write_text(json.dumps({
-            "installs": {"qlirgo 0.3.4 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
+            "installs": {"qlirgo 0.3.5 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
         }))
         with self.assertRaisesRegex(RuntimeError, "exact crates.io qlirgo installation"):
             installed_tools(prefix, TARGETS[0], "fixture compiler", {})

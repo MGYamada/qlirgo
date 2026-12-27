@@ -50,7 +50,7 @@ After editing a dependency, use `check --trial`. Review the inputs before
 `lock --update` and run `check` again. Locked checks require the same tool
 images, including the native checker for nonempty sources.
 
-Development builds after 0.3.4 support the following workflow from the
+Qlirgo 0.3.5 supports the following workflow from the
 application directory, even when the sibling directory is missing.
 
 ```sh
@@ -84,8 +84,8 @@ qlidoc src --output-format=html --output=api
 
 When you pass a source directory to `qlilint`, it needs a Qleisli
 edition declaration. It can discover a manifest in an ancestor directory
-unless you use `--no-inherited-manifests`. In development builds after
-0.3.4, a nonempty `[dependencies]` table in that manifest selects
+unless you use `--no-inherited-manifests`. In
+0.3.5, a nonempty `[dependencies]` table in that manifest selects
 syntax-only linting. If a nearer edition manifest hides the dependencies,
 use `qlilint src --syntax-only` to select the same rules explicitly.
 

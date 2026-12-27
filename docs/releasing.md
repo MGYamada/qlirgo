@@ -1,23 +1,74 @@
 # Release checklist
 
+## Preparing the v0.3.5 official pair
+
+### Registry support crate for 0.3.5
+
+The bundle and each engine use [qleisli-tooling 0.3.5](https://crates.io/crates/qleisli-tooling/0.3.5)
+under the Cargo alias `qleisli`. The archive is 1,172,051 bytes.
+Its SHA-256 is `b96021617b157feff84ad1f17b3cd935b0d69916fb13b36a1e2a528d91ffa82e`.
+Compare the index, downloaded archive, all 311 extracted files and the
+[reviewed package inputs](https://github.com/MGYamada/Qleisli/tree/4312c24f295ab824b2bade6ecd78b0407a4e13ac/packaging/qleisli-tooling).
+Check the four independent locks against the actual registry sources.
+Preserve rustix 1.1.6 and libc 0.2.191. Audit all four workspaces.
+Only the bundle can be published. Keep the engines development-only.
+
+Use [Qleisli v0.3.5](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.5)
+at `4312c24f295ab824b2bade6ecd78b0407a4e13ac`. The
+[developer checker action](../.github/actions/release-kernel/prepare.py)
+pins the package and extracted checker for each host. Require the
+corresponding macOS signature before execution. Historical rechecks use
+the checker selected by the tagged version.
+
+Replay the [stdlib record](#replaying-the-stdlib-verification-record)
+with that clean checkout for both runtime and proof, the signed Apple
+Silicon CLI and checker from the same package, and the registry-linked
+development build of qlirgo. Use Cargo 1.99.1, `CARGO_PROFILE_DEV_DEBUG=0`,
+`CARGO_PROFILE_DEV_STRIP=none` and `CARGO_INCREMENTAL=0`. Preserve the
+exact executable used for replay. Supply `--qleisli-version 0.3.5` and
+all three reviewed digests, including `--qlirgo-sha256`. Check the two
+example outcomes, theorem, hypotheses, axioms, module and tool identities
+before embedding a new record. Repeat with `--check` against the embedded bytes.
+
+### Qualify and publish the 0.3.5 pair
+
+Verify the normalized package, source archive, clean Cargo install and
+the three native bundles on their supported hosts. Exercise local graphs,
+stale locks and nested consumers. Obtain separate authorization for each
+publication and follow the [signed tag and release order](#tag-and-release-order).
+Preserve all previous releases and leave v0.3.4 as Latest.
+
+After publication run **Verify published release** with version `0.3.5`,
+previous version `0.3.4` and `before_promotion` enabled. Supply the reviewed
+commit, both registry archive hashes and the digest of the approved
+`SHA256SUMS`. Check explicit and default selection and the upgrade from
+0.3.4. Retain the Cargo tracking files and verify both the registry and
+prebuilt [pair trials](pair-trials.md) on all three hosts. Require
+version-specific public records and fresh authorizations for replay and
+[activation](offline-pair-qualification.md). The v0.3.4 pair workflow
+belongs to the prior release. Its private installer still compiles against
+the 0.3.4 tag. For 0.3.5, build the example already in the selected tag.
+Each installer accepts only its own compiled version and matching paths.
+After separate promotion, repeat verification with `before_promotion` disabled.
+
 ## Rehearse the v0.3.5 source pair
 
-Keep normal builds on the published `qleisli-tooling =0.3.4`, its registry
-checksums and the matching checker. For unpublished input, use the
-[candidate generator](../scripts/stage_v035.py) from the reviewed main
-commit. It writes Git objects with a temporary index. It leaves references,
-the checkout and the normal index untouched.
+This historical rehearsal used the [original main commit](https://github.com/MGYamada/qlirgo/commit/e89eb6fc0b338d586ff7ebff3f9855c522438a4b)
+while normal builds still depended on 0.3.4. Use a full clone containing
+that commit. The [generator](../scripts/stage_v035.py) uses a temporary
+index. It leaves references, the checkout and the normal index untouched.
 
 ```sh
-source_commit=$(git rev-parse HEAD)
+source_commit=e89eb6fc0b338d586ff7ebff3f9855c522438a4b
 candidate=$(python3 -B scripts/stage_v035.py "$source_commit")
+test "$candidate" = 0f9f6600013854963921794c24ba90d76b533d3d
 git diff "$source_commit" "$candidate"
 python3 -B scripts/stage_v035.py "$source_commit" --verify "$candidate" --json
 ```
 
-Review the entire diff before pushing the generated commit to the dedicated
-`codex/v035-source-pair` branch. Keep this branch out of main and release
-tags. The transition covers four Cargo manifests and locks, six qrate
+The dedicated `codex/v035-source-pair` branch retains the reviewed
+companion. Keep its commit out of main and release tags. The transition
+covers four Cargo manifests and locks, six qrate
 manifests, the shared version, contributor guidance, the compatibility
 profile and its tests, the two trial utilities, the fixture installer and
 the [replayed qlidoc plan and record](#replay-the-unpublished-035-stdlib-record).
@@ -25,14 +76,15 @@ All four Rust packages must have `publish = false`. The only local package
 in each dependency graph besides the workspace itself must be the verified
 support crate. Changed control files require a new transition review.
 
-Pass the exact emitted commit and four SHA-256 values to the Qleisli
+Verify the emitted commit and four SHA-256 values against the Qleisli
 `support-pair."0.3.5"` entry in `.github/ci/qleisli-companion.toml`.
-After upstream staging, obtain its full source commit and the SHA-256 of
-the packaged `qleisli-tooling-0.3.5.crate`. Run the
-[source pair workflow](../.github/workflows/v035-source-pair.yml) from
-that same qlirgo main revision.
+For a separately approved reproduction, the [source pair workflow](../.github/workflows/v035-source-pair.yml)
+pins the original parent, companion, upstream commit and support archive.
+Use these values only to reproduce that rehearsal.
 
 ```sh
+qleisli_commit=4312c24f295ab824b2bade6ecd78b0407a4e13ac
+support_crate_sha256=b96021617b157feff84ad1f17b3cd935b0d69916fb13b36a1e2a528d91ffa82e
 gh workflow run v035-source-pair.yml --ref main \
   -f companion="$candidate" -f upstream="$qleisli_commit" \
   -f archive_sha256="$support_crate_sha256"
@@ -57,7 +109,7 @@ separate authorization.
 
 ### Replay the unpublished 0.3.5 stdlib record
 
-Keep the 0.3.4 registry evidence in `qrates/qlidoc/src/evidence/` on main.
+The frozen parent contains the 0.3.4 evidence in `qrates/qlidoc/src/evidence/`.
 The 0.3.5 manifest has a different digest even when the eight module
 sources are identical. The source transition copies the reviewed
 [plan](v035/stdlib-plan.json) and
@@ -95,9 +147,10 @@ premises, axioms and tool identities before replacing the staged record.
 Review the output of `git ls-tree -r HEAD --` for `EVIDENCE_INPUTS` in
 qlirgo and `git ls-tree HEAD --` for `REPLAY_INPUTS` in Qleisli. Bind
 their exact bytes, including final newlines, by SHA-256 in
-`stage_v035.py` and `rehearse_v035.py` respectively. Regenerate the
-companion, update the upstream selection and rerun the source trials.
-The release pair requires a separate replay after publication.
+`stage_v035.py` and `rehearse_v035.py` respectively. Preserve the frozen
+rehearsal inputs for 0.3.5.
+Changes require a new review and a new candidate. Keep the registry record
+separate from the original source trial.
 
 ## Preparing the v0.3.4 official pair
 
