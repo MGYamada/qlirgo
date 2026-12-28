@@ -82,7 +82,7 @@ class PublishedInputs(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "default"):
                 assets.release(None, None, {}, versions=assets.V035)
 
-    def fixture(self, phase="pair_initial", route="crates_io", target=GNU):
+    def fixture(self, phase="pair_initial", route="crates_io", target=GNU, *, limit=None, windows=None):
         f = fixtures.Acquisition()
         f.verifier = auth
         self.addCleanup(f.doCleanups)
@@ -114,11 +114,18 @@ class PublishedInputs(unittest.TestCase):
         if phase == "installed":
             for k in shared.BUILDS:
                 del f.policy[k]
-            f.policy["stage"] = "installed"
+            f.policy.update(stage="installed", max_offline_seconds=86_400)
             del f.snap["test_scope"]
             f.snap.update(schema=1, pair_id=pin(b"separate decision"))
         else:
             names.add("previous-replay.json")
+        if limit is not None:
+            f.policy["max_offline_seconds"] = limit
+            if phase != "installed":
+                scope["max_offline_seconds"] = limit
+        if windows is not None:
+            for record, seconds in zip((f.snap, f.rev), windows, strict=True):
+                record["expires_at"] = record["issued_at"] + seconds
         if phase == "pair_replay":
             names.add("issued.json")
             issued = dict(schema=1, issued_at=130)
@@ -155,6 +162,27 @@ class PublishedInputs(unittest.TestCase):
                         self.assertEqual(captured["hosts"][target]["build_sha256"], pin(encode(build)))
                         companion = shared.MUSL if target == GNU and route == "prebuilt" else target
                         self.assertTrue(all(r["companion"] == companion and r["target"] == target for r in rows))
+
+    def test_signed_lifetimes_match_the_pinned_installer_only_for_installed(self):
+        helper = selected.PEER / "examples/provision_verified_pair.rs"
+        self.assertEqual(pin(helper.read_bytes()), pair.INSTALLER)
+        for phase, expected, wrong in (("pair_initial", 3600, 86_400), ("pair_replay", 3600, 86_400),
+                                       ("installed", 86_400, 3600)):
+            with self.subTest(phase=phase):
+                plan, _, _ = self.fixture(phase, limit=expected)
+                matrix(plan)
+                for limit in (wrong, expected - 1, expected + 1):
+                    other, _, _ = self.fixture(phase, limit=limit)
+                    with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "offline lifetime"):
+                        matrix(other)
+
+    def test_installed_windows_are_independently_bounded(self):
+        plan, _, _ = self.fixture("installed", windows=(172_800, 172_800))
+        matrix(plan)
+        for windows in ((172_801, 172_800), (172_800, 172_801)):
+            other, _, _ = self.fixture("installed", windows=windows)
+            with self.subTest(windows=windows), self.assertRaisesRegex(ValueError, "48 hours"):
+                matrix(other)
 
     def test_changes_before_scheduling(self):
         plan, f, _ = self.fixture()
