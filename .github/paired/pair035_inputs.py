@@ -90,8 +90,14 @@ def arguments(directory, host):
 
 def bind(plan, target, policy, snapshot, host, build):
     pair.check_selection(policy, snapshot)
+    # The installer in the signed v0.3.5 tag requires exactly one day.
+    # Trial and replay policies keep their original one-hour scope.
+    installed = plan["phase"] == "installed"
+    require(policy["stage"] == ("installed" if installed else "pair")
+            and policy["max_offline_seconds"] == (86_400 if installed else 3_600),
+            "Different stage or offline lifetime")
     require(policy["os_abi"] == host["os_abi"] and policy["key_sha256"] == AUTHORITY
-            and policy["clock"] == "system_utc" and policy["max_offline_seconds"] == 3600
+            and policy["clock"] == "system_utc"
             and all(snapshot[k] == v for k, v in host["parents"].items())
             and snapshot["support_crate"] == build["support_crate"] == plan["peer"]["support"]
             and snapshot["companion_asset"] == build["companion_asset"]
@@ -111,6 +117,9 @@ def documents(plan, target, host, build):
         if trial:
             prior = assets.decode(read(directory / "previous-replay.json"))
             require(revocations["issued_at"] > prior["revocations_as_of"], "Stale pair revocations")
+        else:
+            require(all(record["expires_at"] - record["issued_at"] <= 48 * 3600
+                        for record in (snapshot, revocations)), "Installed record exceeds 48 hours")
         bind(plan, target, policy, snapshot, host, build)
 
 

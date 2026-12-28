@@ -5,6 +5,10 @@
 - Verify the published v0.3.5 pair on both registry and prebuilt routes.
   Check the retained Cargo installations and both signed releases before
   native trials. Keep replay and installed checks separately authorized.
+- Match the v0.3.5 installer's 24-hour offline lifetime for installed
+  verification. Limit each installed record to 48 hours and keep the
+  one-hour lifetime for pair trials and replays.
+
 ## qlirgo 0.3.5 — 2026-12-28
 
 - Pin the bundle and all three tool engines to the published
