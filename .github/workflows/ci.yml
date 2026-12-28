@@ -8,6 +8,26 @@ permissions:
   contents: read
 
 jobs:
+  published-pair-inputs:
+    name: Check published pair verification inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: 062996d16bd0cd77d6d80b44bbf7828d760998f3
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          persist-credentials: false
+      - name: Check historical archives and v0.3.5 pair inputs without running packages
+        run: |
+          python3 -I -B peer/.github/paired/test_paired_archives.py
+          python3 -I -B peer/.github/paired/test_pair035.py
+
   agent-guidelines:
     name: Check agent guidelines
     runs-on: ubuntu-latest

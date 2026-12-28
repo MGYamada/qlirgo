@@ -71,7 +71,7 @@ def native_target(route, target):
     return target.replace("-gnu", "-musl") if target == GNU and route == "prebuilt" else target
 
 
-def validate_host(target, host, stage):
+def validate_host(target, host, stage, *, authority=AUTHORITY):
     fields = {"artifact", "os_abi", "build_sha256", "platform_sha256", "authority_sha256", "policy_sha256",
               "documents", "time_source_id", "clock", "parents"}
     if target != GNU:
@@ -80,7 +80,7 @@ def validate_host(target, host, stage):
     docs = PUBLIC | ({"previous-replay.json"} if stage != "installed" else set())
     if stage == "pair_replay":
         docs.add("issued.json")
-    require(set(host) == fields and set(host["documents"]) == docs and host["authority_sha256"] == AUTHORITY
+    require(set(host) == fields and set(host["documents"]) == docs and host["authority_sha256"] == authority
             and host["clock"] == "system_utc" and host["time_source_id"] == clock.source_id(
                 "installed" if stage == "installed" else "pair")
             and type(host["os_abi"]) is str and host["os_abi"].strip(), "Wrong authority, host or records")

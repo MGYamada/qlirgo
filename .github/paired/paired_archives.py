@@ -1,4 +1,4 @@
-"""Recheck the 0.3.4 public packages and the retained Cargo install.
+"""Recheck version-specific public packages and the retained Cargo install.
 
 Only the reviewed controller can select hosts, archive names and exact hashes.
 None of the acquisition inputs are executable during this step.
@@ -23,14 +23,23 @@ from verify_release import TOOLS
 REPO = "MGYamada/qlirgo"
 WORKFLOW = ".github/workflows/release-verify.yml"
 VERSION = "0.3.4"
-TAG = "v" + VERSION
 LIMIT = 128 << 20
 REPORT = "qlirgo-published-registry.json"
 TAR = "qlirgo-published-registry.tar"
-API = "https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG
-DOWNLOAD = "https://github.com/" + REPO + "/releases/download/" + TAG + "/"
-NAMES = {"install.sh", "SHA256SUMS", *(bundle_name(t, VERSION) + ".tar.gz" for t in PREBUILT)}
+RELEASES = "https://api.github.com/repos/" + REPO + "/releases/"
+ORIGIN = "https://github.com/" + REPO + "/releases/"
 VERSIONS = RegistryVersions(VERSION, VERSION)
+V035 = RegistryVersions("0.3.5", "0.3.5")
+
+
+def layout(versions):
+    require(versions in (VERSIONS, V035), "Unsupported published pair")
+    label = "v" + versions.qlirgo
+    names = {"install.sh", "SHA256SUMS", *(bundle_name(t, versions.qlirgo) + ".tar.gz" for t in PREBUILT)}
+    return label, RELEASES + "tags/" + label, ORIGIN + "download/" + label + "/", names
+
+
+TAG, API, DOWNLOAD, NAMES = layout(VERSIONS)
 
 
 def decode(data):
@@ -64,12 +73,13 @@ def archive_identity(data):
     return dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def tag(root, approval):
-    commit, manifest = tagged_release(root, VERSION)
+def tag(root, approval, *, versions=VERSIONS):
+    label = layout(versions)[0]
+    commit, manifest = tagged_release(root, versions.qlirgo)
     obj = subprocess.check_output(
-        ["git", "--no-replace-objects", "rev-parse", "--verify", "refs/tags/" + TAG], cwd=root, text=True).strip()
+        ["git", "--no-replace-objects", "rev-parse", "--verify", "refs/tags/" + label], cwd=root, text=True).strip()
     require(commit == approval["commit"] and approval["tag_object"] == obj
-            and linked_support_version(manifest) == VERSION, "Wrong signed companion tag or support pin")
+            and linked_support_version(manifest) == versions.support, "Wrong signed companion tag or support pin")
     for name in ("LICENSE", "NOTICE", "install.sh"):
         expected = subprocess.check_output(["git", "--no-replace-objects", "show", commit + ":" + name], cwd=root)
         require((root / name).read_bytes() == expected, "Changed companion input after publication")
@@ -88,46 +98,56 @@ def public_read(operation, *args, **kwargs):
     return operation(*args, **kwargs)
 
 
-def anonymous(url, limit):
-    require(url in {API, *(DOWNLOAD + name for name in NAMES)} and 0 < limit <= LIMIT,
+def anonymous(url, limit, *, versions=VERSIONS):
+    _, api, download, names = layout(versions)
+    allowed = {api, *(download + name for name in names)}
+    if versions == V035:
+        allowed.add(RELEASES + "latest")
+    require(url in allowed and 0 < limit <= LIMIT,
             "Unexpected anonymous release request")
     raw = public_read(subprocess.check_output, [
         "/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", "--location",
         "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "4", "--connect-timeout", "20",
-        "--max-time", "270", "--max-filesize", str(limit), "--user-agent", "qlirgo-0.3.4-verification", url],
+        "--max-time", "270", "--max-filesize", str(limit), "--user-agent", f"qlirgo-{versions.qlirgo}-verification", url],
         env={"LC_ALL": "C"}, timeout=280)
     require(0 < len(raw) <= limit, "Bad public download length")
     return raw
 
 
-def release(root, directory, approval):
-    tag(root, approval)
-    metadata = decode(anonymous(API, 2 << 20))
+def release(root, directory, approval, *, versions=VERSIONS):
+    tag(root, approval, versions=versions)
+    label, api, download, names = layout(versions)
+    if versions == V035:
+        latest = decode(anonymous(RELEASES + "latest", 2 << 20, versions=versions))
+        require(latest["id"] == 490308360 and latest["tag_name"] == "v0.3.4"
+                and latest["html_url"] == ORIGIN + "tag/v0.3.4"
+                and latest["draft"] is latest["prerelease"] is False, "Different qlirgo default")
+    metadata = decode(anonymous(api, 2 << 20, versions=versions))
     expected = approval["assets"]
-    require(set(expected) == NAMES and type(approval["id"]) is int and approval["id"] > 0
+    require(set(expected) == names and type(approval["id"]) is int and approval["id"] > 0
             and type(metadata["id"]) is int and metadata["id"] == approval["id"]
-            and metadata["immutable"] is True and metadata["tag_name"] == TAG
+            and metadata["immutable"] is True and metadata["tag_name"] == label
             and metadata["draft"] is metadata["prerelease"] is False
-            and len(metadata["assets"]) == len(NAMES)
-            and {item["name"] for item in metadata["assets"]} == NAMES, "Wrong qlirgo release")
+            and len(metadata["assets"]) == len(names)
+            and {item["name"] for item in metadata["assets"]} == names, "Wrong qlirgo release")
     directory.mkdir(mode=0o700)
     for asset in metadata["assets"]:
         name = asset["name"]
         item = expected[name]
         require(type(item["id"]) is int and item["id"] > 0 and item["id"] == asset["id"]
-                and asset["browser_download_url"] == DOWNLOAD + name, "Wrong companion asset")
+                and asset["browser_download_url"] == download + name, "Wrong companion asset")
         selected = {k: item[k] for k in ("bytes", "sha256")}
         ensure_identity(selected)
-        raw = anonymous(DOWNLOAD + name, selected["bytes"])
+        raw = anonymous(download + name, selected["bytes"], versions=versions)
         compare(raw, selected)
         save(directory / name, raw)
-    verify_downloads(VERSION, metadata, directory, expected["SHA256SUMS"]["sha256"][7:])
-    sums = "".join(expected[n]["sha256"][7:] + "  " + n + "\n" for n in sorted(NAMES - {"SHA256SUMS"}))
+    verify_downloads(versions.qlirgo, metadata, directory, expected["SHA256SUMS"]["sha256"][7:])
+    sums = "".join(expected[n]["sha256"][7:] + "  " + n + "\n" for n in sorted(names - {"SHA256SUMS"}))
     require((directory / "SHA256SUMS").read_bytes() == sums.encode()
             and (directory / "install.sh").read_bytes() == (root / "install.sh").read_bytes(),
             "Wrong checksums or installer")
     return dict(release_id=metadata["id"], tag_object=approval["tag_object"], commit=approval["commit"],
-                tag=TAG, assets=expected, anonymous=True)
+                tag=label, assets=expected, anonymous=True)
 
 
 def producer(meta, artifact, selection, target):
@@ -201,16 +221,16 @@ def materialize(work, files, payload, support, route, *, versions=VERSIONS):
                 companion_asset=identity(payload), support_crate=identity(support))
 
 
-def prepare(root, work, plan, target, selected):
+def prepare(root, work, plan, target, selected, *, versions=VERSIONS):
     approval, route = plan["peer"], plan["route"]
     public = work / "companion-public"
-    observed = release(root, public, approval)
+    observed = release(root, public, approval, versions=versions)
     retained_dir = work / "retained"
     report = decode((retained_dir / REPORT).read_bytes())
-    support, companion, files = registry(retained_dir / TAR, selected, report, target, approval)
+    support, companion, files = registry(retained_dir / TAR, selected, report, target, approval, versions)
     if route == "prebuilt":
         host = "x86_64-unknown-linux-musl" if target == "x86_64-unknown-linux-gnu" else target
-        archive = public / (bundle_name(host, VERSION) + ".tar.gz")
-        files = archive_files(root, archive, host, VERSION)
+        archive = public / (bundle_name(host, versions.qlirgo) + ".tar.gz")
+        files = archive_files(root, archive, host, versions.qlirgo)
         companion = archive.read_bytes()
-    return materialize(work, files, companion, support, route), observed
+    return materialize(work, files, companion, support, route, versions=versions), observed

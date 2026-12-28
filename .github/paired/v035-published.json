@@ -1,0 +1,353 @@
+{
+  "format": "qlirgo.v035-published-inputs",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "apple_team_sha256": "sha256:01857147683656fc39e6b2b2a1de611b92ea4df20b1725b8402e24b168809f58",
+      "artifact": {
+        "attempt": 1,
+        "handoff": {
+          "bytes": 30535680,
+          "sha256": "sha256:84c966a1354bace6869baf1d2a405dad50a56e9f4e52ea956cc7d52375556076"
+        },
+        "head": "76fd038fb35f9ee33919ce30c7fcc9c132c65ac4",
+        "id": 18006137789,
+        "report": {
+          "bytes": 55907,
+          "sha256": "sha256:01dda1e747c44f9ac19d101722fa74f1c41f7f9b1b63e7e7170d100bef38269c"
+        },
+        "run": 52186000099,
+        "zip": {
+          "bytes": 14555313,
+          "sha256": "sha256:ff7b9341fd6f35fa1c75952f6b62dab9f8788a5c435e572fa51ec2e716b3bc57"
+        }
+      },
+      "builds": {
+        "crates_io": {
+          "companion_asset": {
+            "bytes": 1906484,
+            "sha256": "sha256:77615ac75dce57fa2bed01219501e235644db1e2e4c9e8be8b324d7fe1068131"
+          },
+          "files": {
+            ".crates.toml": {
+              "bytes": 139,
+              "sha256": "sha256:25c351a049bf091bdf50963d57047ffc5b4c6ada76152debc02054a9f2d51db4"
+            },
+            ".crates2.json": {
+              "bytes": 481,
+              "sha256": "sha256:66b173ea96af7973de038056be5bd533d0557cbf2af58c5df7381bef869f8613"
+            },
+            "bin/qlidoc": {
+              "bytes": 3417280,
+              "sha256": "sha256:21bb0f259b3dbe207d23f96d62bb8a4a4c98362356ffccf90e01d1c281a805e7"
+            },
+            "bin/qlifmt": {
+              "bytes": 1962816,
+              "sha256": "sha256:04d819c6788a16cd72b657d2d7ebdb34077d76b03fa678f1df54f92ed294e26f"
+            },
+            "bin/qlilint": {
+              "bytes": 7792880,
+              "sha256": "sha256:ce0d1572dda2c15955a4cef890395b279cdf999b315fada2b662352b78017aaf"
+            },
+            "bin/qlirgo": {
+              "bytes": 14214352,
+              "sha256": "sha256:92f2d288ec5a6a97899aa43cae18ab56cabfb0969b6960d253c08b7b2cefa851"
+            }
+          }
+        },
+        "prebuilt": {
+          "companion_asset": {
+            "bytes": 10811890,
+            "sha256": "sha256:fb9b1c26cbdf89ec5dc61b0d67b5ab304513543b0ae91a385a22113be0ec73cf"
+          },
+          "files": {
+            "LICENSE": {
+              "bytes": 11358,
+              "sha256": "sha256:8757120074c78d8b784c6c29847c10d8119d99ce5e2c2f94ad8270465278fbf4"
+            },
+            "NOTICE": {
+              "bytes": 8556,
+              "sha256": "sha256:2e265de3e9789291e3e565e204ee8fffee54ea9e570d91189f4f849f7c1a0e5a"
+            },
+            "bin/qlidoc": {
+              "bytes": 3494192,
+              "sha256": "sha256:0781c735315a17b094648e16712a301b1753bdfbfcd92db4587ac219680a52a8"
+            },
+            "bin/qlifmt": {
+              "bytes": 2046992,
+              "sha256": "sha256:7630abab620b9001e11e13c90eeeba7931a9638063996783d573404a4b6da4d0"
+            },
+            "bin/qlilint": {
+              "bytes": 8100352,
+              "sha256": "sha256:1be320cbf5c6c5c81543878c42dceac4908e2dad9229fafdf1a2e2954c3d7c40"
+            },
+            "bin/qlirgo": {
+              "bytes": 14798544,
+              "sha256": "sha256:a7263218173e9dcaa81f6f54605f258042c0a4d665e4bf2e0228685d3f7bc026"
+            }
+          }
+        }
+      },
+      "os_abi": "macOS 15 arm64",
+      "platform_sha256": "sha256:e6721a71983a44709e78f9aed116e6953055c169fb5c2968f7115bb8480ec4df"
+    },
+    "x86_64-apple-darwin": {
+      "apple_team_sha256": "sha256:01857147683656fc39e6b2b2a1de611b92ea4df20b1725b8402e24b168809f58",
+      "artifact": {
+        "attempt": 1,
+        "handoff": {
+          "bytes": 33587200,
+          "sha256": "sha256:82162c1f42e6728ec9821b47f699c740e905b9a3dc4f00bc62d74ff0c65ed3e4"
+        },
+        "head": "76fd038fb35f9ee33919ce30c7fcc9c132c65ac4",
+        "id": 18005549441,
+        "report": {
+          "bytes": 55905,
+          "sha256": "sha256:4c4a6831896ca22102647923ae896cff6339000e2759e900df1f9ca48f966721"
+        },
+        "run": 52186000099,
+        "zip": {
+          "bytes": 15082815,
+          "sha256": "sha256:119cfae2751ccfc9cf4dd5ebdf7ef56e4a6cfb27a951c8e1066c87e6c8c2f9e2"
+        }
+      },
+      "builds": {
+        "crates_io": {
+          "companion_asset": {
+            "bytes": 1906484,
+            "sha256": "sha256:77615ac75dce57fa2bed01219501e235644db1e2e4c9e8be8b324d7fe1068131"
+          },
+          "files": {
+            ".crates.toml": {
+              "bytes": 139,
+              "sha256": "sha256:25c351a049bf091bdf50963d57047ffc5b4c6ada76152debc02054a9f2d51db4"
+            },
+            ".crates2.json": {
+              "bytes": 479,
+              "sha256": "sha256:08fc700cce47cf62f7ec05f21e761c422ca67eb192e63641df06fa8e6caffdcf"
+            },
+            "bin/qlidoc": {
+              "bytes": 3610356,
+              "sha256": "sha256:fe62a28afc4e842288773a19d7d9bde6923e930b0747455beecad5628e796afb"
+            },
+            "bin/qlifmt": {
+              "bytes": 2091524,
+              "sha256": "sha256:685a4ad108abaf32230c44a6a1eee9c1ccda501ea0a30b3ff4519b1954169e3e"
+            },
+            "bin/qlilint": {
+              "bytes": 8818636,
+              "sha256": "sha256:35108b9f7ef334cbaa79034be3fc984fb047b665bc63732d87f0a519f61dcdd0"
+            },
+            "bin/qlirgo": {
+              "bytes": 15923804,
+              "sha256": "sha256:19e74bbeae8ad2c5877c4d7a7c6ce9ed0cf08d837388199395b4fd570bdb02b1"
+            }
+          }
+        },
+        "prebuilt": {
+          "companion_asset": {
+            "bytes": 11444127,
+            "sha256": "sha256:4f1b6ec61b1797bbe4d5e641dc816306c3c586b381395cd983d5aeaa1a99c857"
+          },
+          "files": {
+            "LICENSE": {
+              "bytes": 11358,
+              "sha256": "sha256:8757120074c78d8b784c6c29847c10d8119d99ce5e2c2f94ad8270465278fbf4"
+            },
+            "NOTICE": {
+              "bytes": 8556,
+              "sha256": "sha256:2e265de3e9789291e3e565e204ee8fffee54ea9e570d91189f4f849f7c1a0e5a"
+            },
+            "bin/qlidoc": {
+              "bytes": 3653840,
+              "sha256": "sha256:f96293d4cfa3dd74041f31674864d99f8c31600015081756309afeefa2adca94"
+            },
+            "bin/qlifmt": {
+              "bytes": 2155864,
+              "sha256": "sha256:5c0aefe2d2ad261e447eed7851349a8faa6d0f7e14ec934bc46dfd89bb4da295"
+            },
+            "bin/qlilint": {
+              "bytes": 8936264,
+              "sha256": "sha256:16642474ac97ae9f99face606f08f385cf69014e18622c2f94a2bb88c9224e59"
+            },
+            "bin/qlirgo": {
+              "bytes": 16289464,
+              "sha256": "sha256:c4c69f022f74f4c08494fa282fc8172b4049d30138be5bd70248c5993eaca4fe"
+            }
+          }
+        }
+      },
+      "os_abi": "macOS 15 x86_64",
+      "platform_sha256": "sha256:66b442f8676ef8432eb095a86f039fcb3a287d91cf81b632e65dafe9045cd7dd"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "artifact": {
+        "attempt": 1,
+        "handoff": {
+          "bytes": 36935680,
+          "sha256": "sha256:d988224c0fd1c518c2933502102bd6d6505ad1e4b476d47b50860d0debab4043"
+        },
+        "head": "76fd038fb35f9ee33919ce30c7fcc9c132c65ac4",
+        "id": 18005732878,
+        "report": {
+          "bytes": 55932,
+          "sha256": "sha256:4236cf65e72a2a14be85412f1dee5c61517dd4edb517c562ecdca3f83fd0ed99"
+        },
+        "run": 52186000099,
+        "zip": {
+          "bytes": 15797599,
+          "sha256": "sha256:1c2e4a60c97e8d9bbbbc39b4dbafc7b793a0f06124b5e1c91c0dd6b0cd941dc0"
+        }
+      },
+      "builds": {
+        "crates_io": {
+          "companion_asset": {
+            "bytes": 1906484,
+            "sha256": "sha256:77615ac75dce57fa2bed01219501e235644db1e2e4c9e8be8b324d7fe1068131"
+          },
+          "files": {
+            ".crates.toml": {
+              "bytes": 139,
+              "sha256": "sha256:25c351a049bf091bdf50963d57047ffc5b4c6ada76152debc02054a9f2d51db4"
+            },
+            ".crates2.json": {
+              "bytes": 489,
+              "sha256": "sha256:df4d50c2edbec5f14fda0cf6b97850385384c134e6bda1b0ad5028cb8d24e383"
+            },
+            "bin/qlidoc": {
+              "bytes": 3995368,
+              "sha256": "sha256:2241f39a409d5c9c3e0f1251ec86d92fbdcc4aae3247e29135d9b46386b25a9f"
+            },
+            "bin/qlifmt": {
+              "bytes": 2303864,
+              "sha256": "sha256:b2bf1c7b43b62218f10440926eb58c6b57737d35f2b3aebcbec5644b3f7ec13c"
+            },
+            "bin/qlilint": {
+              "bytes": 9805544,
+              "sha256": "sha256:a708980578a70505c269e713f2e81650b329efbd9a0a65e570540190d92c91e4"
+            },
+            "bin/qlirgo": {
+              "bytes": 17683088,
+              "sha256": "sha256:8499f388f0969bf285b3653dadc8d9967644937005227a2b6a245dd90e62427d"
+            }
+          }
+        },
+        "prebuilt": {
+          "companion_asset": {
+            "bytes": 12603212,
+            "sha256": "sha256:83c8bb6a4bcbc393063e56d94a3e6c24c43dd75f34d71e502939f05f4456c2e4"
+          },
+          "files": {
+            "LICENSE": {
+              "bytes": 11358,
+              "sha256": "sha256:8757120074c78d8b784c6c29847c10d8119d99ce5e2c2f94ad8270465278fbf4"
+            },
+            "NOTICE": {
+              "bytes": 8556,
+              "sha256": "sha256:2e265de3e9789291e3e565e204ee8fffee54ea9e570d91189f4f849f7c1a0e5a"
+            },
+            "bin/qlidoc": {
+              "bytes": 4141848,
+              "sha256": "sha256:7538944bc914bc2859e0d6ce785365d6bb50049c43bf7bcfc7d7f47641f46803"
+            },
+            "bin/qlifmt": {
+              "bytes": 2470160,
+              "sha256": "sha256:35a84dba7d79dcee887c049d804dcdbd6b06913ab067f5007c39f67eb8ac36b3"
+            },
+            "bin/qlilint": {
+              "bytes": 10071136,
+              "sha256": "sha256:54000181d2d7f5e866420ae4993145a3508dde2fcd648982e377fb89ccfd40d9"
+            },
+            "bin/qlirgo": {
+              "bytes": 18090824,
+              "sha256": "sha256:bf1deff1463f4754bc4f09d61c1381e2c534779d24242ca9530756688b16be8a"
+            }
+          }
+        }
+      },
+      "os_abi": "Ubuntu 24.04 x86_64 glibc 2.39",
+      "platform_sha256": "sha256:c064952850d7caadfb9916b85ae8f23c92f5609f448b8a451ef4fcdfbcc66417"
+    }
+  },
+  "peer": {
+    "assets": {
+      "SHA256SUMS": {
+        "bytes": 402,
+        "id": 954290425,
+        "sha256": "sha256:f82d2247c03e1e130d7e8ed2b3f4897584cfed37857e566b37b49775fafa151b"
+      },
+      "install.sh": {
+        "bytes": 12289,
+        "id": 954287075,
+        "sha256": "sha256:ff134b45e871a032e8a4868d70adc6bd31e904fc906f60033004553cee62b4ba"
+      },
+      "qlirgo-0.3.5-aarch64-apple-darwin.tar.gz": {
+        "bytes": 10811890,
+        "id": 954287309,
+        "sha256": "sha256:fb9b1c26cbdf89ec5dc61b0d67b5ab304513543b0ae91a385a22113be0ec73cf"
+      },
+      "qlirgo-0.3.5-x86_64-apple-darwin.tar.gz": {
+        "bytes": 11444127,
+        "id": 954287695,
+        "sha256": "sha256:4f1b6ec61b1797bbe4d5e641dc816306c3c586b381395cd983d5aeaa1a99c857"
+      },
+      "qlirgo-0.3.5-x86_64-unknown-linux-musl.tar.gz": {
+        "bytes": 12603212,
+        "id": 954288533,
+        "sha256": "sha256:83c8bb6a4bcbc393063e56d94a3e6c24c43dd75f34d71e502939f05f4456c2e4"
+      }
+    },
+    "commit": "76fd038fb35f9ee33919ce30c7fcc9c132c65ac4",
+    "companion": {
+      "bytes": 1906484,
+      "sha256": "sha256:77615ac75dce57fa2bed01219501e235644db1e2e4c9e8be8b324d7fe1068131"
+    },
+    "id": 499974892,
+    "support": {
+      "bytes": 1172051,
+      "sha256": "sha256:b96021617b157feff84ad1f17b3cd935b0d69916fb13b36a1e2a528d91ffa82e"
+    },
+    "tag_object": "f45b0c1e29b7b5a1bf4844133d81dcf79d03bb5d"
+  },
+  "release": {
+    "assets": {
+      "INSTALL.md": {
+        "bytes": 5454,
+        "id": 952914126,
+        "sha256": "sha256:b761f3680bf7160f7ec5b2ababdde71a6cdd9e7b8928e8248a59ec08c44dee13"
+      },
+      "SHA256SUMS": {
+        "bytes": 586,
+        "id": 952918512,
+        "sha256": "sha256:2d5368ca7473e5f06ef31f4abcce0ba62f5efbb85fec64b24f767c12a45f97a2"
+      },
+      "gmp-6.3.0.tar.xz": {
+        "bytes": 2094196,
+        "id": 952914306,
+        "sha256": "sha256:a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+      },
+      "qleisli-0.3.5-aarch64-apple-darwin.pkg": {
+        "bytes": 39289801,
+        "id": 952914584,
+        "sha256": "sha256:2726c6139ecf5c3861be29ea1d1eb588c92174a08ee41c16dea14605a4bf7b93"
+      },
+      "qleisli-0.3.5-source-and-relink.tar.gz": {
+        "bytes": 86704912,
+        "id": 952917263,
+        "sha256": "sha256:e7bf20bb7925be485e9538593e2f612c4e18a1ef8e23dceec2e4410f27de2c5d"
+      },
+      "qleisli-0.3.5-x86_64-apple-darwin.pkg": {
+        "bytes": 43210879,
+        "id": 952916198,
+        "sha256": "sha256:bd7c7f3b4b2a082ffe1167211e4f1896dbd3d2619aadb80ae7b319669ef4e9a1"
+      },
+      "qleisli-0.3.5-x86_64-unknown-linux-gnu.tar.gz": {
+        "bytes": 43277051,
+        "id": 952916705,
+        "sha256": "sha256:bbf0927d8ecbc28d8e7757ac4975c64f5d71cabf839559efecb4b8007a4009b4"
+      }
+    },
+    "id": 499686403,
+    "tag_object": "e17e7609b28e249a68f08205323908d09041c061"
+  },
+  "version": 1
+}
