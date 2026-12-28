@@ -51,7 +51,9 @@ previous version `0.3.4` and `before_promotion` enabled. Supply the reviewed
 commit, both registry archive hashes and the digest of the approved
 `SHA256SUMS`. Check explicit and default selection and the upgrade from
 0.3.4. Retain the Cargo tracking files and verify both the registry and
-prebuilt [pair trials](pair-trials.md) on all three hosts. Require
+prebuilt [pair trials](pair-trials.md) on all three hosts. Follow the
+[v0.3.5 public pair procedure](../.github/paired/v035.md) for the fixed
+download inventory, signed inputs, dispatch and retained observations. Require
 version-specific public records and fresh authorizations for replay and
 [activation](offline-pair-qualification.md). The v0.3.4 pair workflow
 belongs to the prior release. Its private installer still compiles against

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the published v0.3.5 pair on both registry and prebuilt routes.
+  Check the retained Cargo installations and both signed releases before
+  native trials. Keep replay and installed checks separately authorized.
 ## qlirgo 0.3.5 — 2026-12-28
 
 - Pin the bundle and all three tool engines to the published

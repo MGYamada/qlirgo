@@ -1,0 +1,166 @@
+name: Qualify published v0.3.5 pairs
+run-name: Verify v0.3.5 pair ${{ inputs.plan_sha256 }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Base64 public plan for one signed route. Never include credentials or installers.
+        type: string
+        required: true
+      plan_sha256:
+        description: SHA-256 of the decoded operator selection
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'MGYamada/qlirgo' && github.repository_id == '1395987276' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor_id == '26708589' && github.actor == 'MGYamada' &&
+      github.triggering_actor == 'MGYamada' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      phase: ${{ steps.select.outputs.phase }}
+      source: ${{ steps.select.outputs.source }}
+      commit: ${{ steps.select.outputs.commit }}
+      audit: ${{ steps.select.outputs.audit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: 062996d16bd0cd77d6d80b44bbf7828d760998f3
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check protected artifact selection and extracted file controls
+        run: |
+          python3 -I -B peer/.github/paired/test_paired_archives.py
+          python3 -I -B peer/.github/paired/test_pair035.py
+      - name: Verify both tags, the signed plan and all seven Qleisli downloads
+        id: select
+        env:
+          PAIR_PLAN: ${{ inputs.plan }}
+          PLAN_SHA256: ${{ inputs.plan_sha256 }}
+        run: python3 -I -B peer/.github/paired/pair035_inputs.py matrix
+      - name: Retain the upstream download audit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pair-v035-downloads-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/qleisli-downloads.json
+          if-no-files-found: error
+          retention-days: 7
+
+  native:
+    needs: plan
+    name: ${{ matrix.target }} / ${{ matrix.mode }}
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      TARGET: ${{ matrix.target }}
+      MODE: ${{ matrix.mode }}
+      PLAN_SHA256: ${{ inputs.plan_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: 062996d16bd0cd77d6d80b44bbf7828d760998f3
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create a private installation area
+        run: |
+          set -euo pipefail
+          umask 077
+          directory="$HOME/qlirgo-v035-pair"
+          mkdir -m 700 "$directory"
+          printf 'MEASURE=%s\n' "$(cd "$directory" && pwd -P)" >> "$GITHUB_ENV"
+      - name: Read the exact Cargo build artifact in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR_PLAN: ${{ inputs.plan }}
+        run: python3 -I -B peer/.github/paired/pair035_inputs.py retain
+      - name: Select the unchanged upstream package source
+        env:
+          SOURCE: ${{ needs.plan.outputs.source }}
+        run: git --no-replace-objects worktree add --detach "$MEASURE/product" "$SOURCE"
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        if: matrix.target == 'x86_64-apple-darwin'
+        with:
+          lake-package-directory: lean-kernel
+          auto-config: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+          build: 'false'
+          test: 'false'
+      - name: Prepare the Linux native trace
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          set -euo pipefail
+          if ! command -v strace >/dev/null; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y --no-install-recommends strace
+          fi
+      - uses: ./.github/actions/legacy-kernel
+        id: legacy
+        with:
+          target: ${{ matrix.target }}
+          directory: ${{ env.MEASURE }}/legacy
+          report: ${{ env.MEASURE }}/legacy.json
+      - name: Build only the installer against the exact published source
+        if: needs.plan.outputs.phase == 'installed'
+        env:
+          COMPANION_TARGET: ${{ matrix.companion }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          umask 077
+          src="$RUNNER_TEMP/installer-source"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/installer-target"
+          git --no-replace-objects -C peer worktree add --detach "$src" "$COMMIT"
+          test "$(git --no-replace-objects -C "$src" rev-parse HEAD)" = "$COMMIT"
+          cmp "$src/examples/provision_verified_pair.rs" peer/examples/provision_verified_pair.rs
+          test -z "$(git --no-replace-objects -C "$src" status --porcelain)"
+          rustup toolchain install 1.99.1 --profile minimal --target "$COMPANION_TARGET"
+          (cd "$src" && cargo +1.99.1 build --locked --example provision_verified_pair --target "$COMPANION_TARGET")
+          test -z "$(git --no-replace-objects -C "$src" status --porcelain)"
+          cp "$CARGO_TARGET_DIR/$COMPANION_TARGET/debug/examples/provision_verified_pair" "$MEASURE/pair-installer"
+          chmod 700 "$MEASURE/pair-installer"
+      - name: Acquire public bytes and check the installed pair
+        env:
+          PAIR_PLAN: ${{ inputs.plan }}
+          AUDIT_SHA256: ${{ needs.plan.outputs.audit }}
+          LEGACY_KERNEL: ${{ steps.legacy.outputs.checker }}
+          LEGACY_KERNEL_SHA256: ${{ steps.legacy.outputs.sha256 }}
+        run: python3 -I -B peer/.github/paired/pair035_run.py
+      - name: Retain the successful public observation
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pair-v035-${{ matrix.target }}-${{ matrix.mode }}-${{ github.run_id }}-1
+          path: ${{ env.MEASURE }}/observation.json
+          if-no-files-found: error
+          retention-days: 7
