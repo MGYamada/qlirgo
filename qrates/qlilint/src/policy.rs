@@ -293,6 +293,29 @@ impl Policy {
         Ok(())
     }
 
+    /// List explicitly enabled check-only rules across configured scopes.
+    /// An unmatched scope remains a configuration request, tracked separately.
+    pub fn skipped_rules(&self) -> Vec<&'static str> {
+        rules::RULES
+            .iter()
+            .filter(|rule| {
+                rule.requires_check()
+                    && std::iter::once(&self.global)
+                        .chain(
+                            self.modules
+                                .values()
+                                .flat_map(|m| m.module.iter().chain(m.functions.values())),
+                        )
+                        .any(|settings| {
+                            settings
+                                .level(rule)
+                                .is_some_and(|level| level != Level::Allow)
+                        })
+            })
+            .map(|rule| rule.id)
+            .collect()
+    }
+
     pub fn uses_function_scopes(&self, path: &str) -> bool {
         self.modules
             .get(path)

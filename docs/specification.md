@@ -779,7 +779,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 103
+The human rule catalog shows each rule's default level. Catalog 13 has 103
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -792,11 +792,21 @@ left empty and the separating comma if present.
 
 Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Ordinary lint requires compiler acceptance. Syntax-only lint omits rules that require checked identities.
 
+Catalog 13 marks these rules with `requires_check = true`. After a
+successful parse of nonempty syntax-only input, `skipped_rules` lists
+the sorted, unique IDs requested above `allow` by any configured rule or
+group, including scoped settings. Scope matching is reported separately.
+The parent validates the list against its captured policy. The lint status
+covers the evaluated rules. Use `qlirgo lint --review` for checked coverage.
+Syntax-only diagnostics have a 4032 KiB encoded budget, reserving 64 KiB
+of the transport for metadata. An overflow returns a single `limit` error
+and discards the incomplete findings.
+
 The ownership-boundary lints use the captured module's declarations and resolved imports together with the lexical binding scope. A candidate bare primitive spelling must be unbound by both local and module names. Unsupported expression forms remain outside these rules. An attempt to ignore a live quantum owner, including `Q<Unit>`, is handled by ordinary compiler checking before any lint runs.
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (12), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (13), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, requires_check, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlilint --explain ID --format=json` returns a `qlilint.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -984,18 +994,19 @@ the operation and can appear as a relative phase under coherent control.
 
 | Rule | Group | Finding |
 | --- | --- | --- |
-| `mixed_standard_phases` | complexity | Combine a maximal run of distinct adjacent phases modulo eight and report it once if the total has a single name. Equal or inverse neighbors end a mixed run. |
+| `mixed_standard_phases` | complexity | Combine a maximal mixed phase run modulo eight, including equal or inverse neighbors within the run. Totals of three and five eighth turns use two gates when that shortens the run. Pure repetitions and alternating inverse runs use their own rules. |
 | `phase_sandwich` | complexity | D(X(D(q))) equals X(q) multiplied by w. Both phase gates must be the same. |
 | `x_conjugated_phase` | complexity | X(D(X(q))) equals the inverse of D applied to q and multiplied by w. Report the inverse and the scalar. |
 | `x_on_fresh_plus` | resource | X fixes the positive eigenstate prepared by primitive H on a fresh standard zero. |
 | `x_before_z_measurement` | resource | A primitive Z measurement directly consumes X. The result is the complement of measuring its input in Z. |
 | `gate_before_discard` | resource | A primitive discard directly consumes primitive H, X or D. A local unitary on the discarded wire leaves the reduced state of retained wires unchanged. Preserve the discard itself. |
 
-For overlapping three-gate conjugation and sandwich patterns, an enabled
-outer finding takes precedence over inner findings of equal or lower
-policy level. The same rule applies to a repeated H run and a conjugation
-starting at its final H. An allowed outer rule never hides an enabled
-inner finding. A stricter inner rule still reports its own finding.
+Report each maximal alternating inverse run once, including the remaining
+gate for an odd run. For overlapping phase runs, involutions, conjugations
+and sandwiches, select the strongest enabled policy level first. At equal
+levels, prefer the outermost run, then the longest run at that start.
+A run on either side of a three-gate pattern competes only if the two
+share a gate. An allowed rule never hides an enabled finding.
 
 Readout and discard observations apply only at the specified consuming call.
 A basis change or a user-defined operation in between falls outside the rule.

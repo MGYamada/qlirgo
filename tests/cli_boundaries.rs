@@ -909,3 +909,53 @@ fn tracked_installation_allows_graph_syntax_lint_but_refuses_native_lint() {
     assert_eq!(report["result"]["qleisli_check"]["reason"], "syntax_only");
     assert!(report["result"].get("qualification").is_none());
 }
+
+#[test]
+fn syntax_only_reports_configured_checked_rules_and_limits_large_results() {
+    let home = qrate();
+    let app = home.path();
+    fs::write(
+        app.join("Qlirgo.toml"),
+        format!("{MANIFEST}\n[dependencies]\nlib={{path='../lib'}}\n"),
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/lib.qli"),
+        "pub unitary fn f(q: Q<Bit>) -> Q<Bit> { h(h(q)) }",
+    )
+    .unwrap();
+    fs::write(
+        app.join("policy.json"),
+        r#"{"version":1,"settings":[
+        {"kind":"rule","id":"repeated_hadamard","level":"forbid"}],
+        "scopes":[{"module":"lib.qli","function":"f","reason":"required for f","settings":[
+            {"kind":"rule","id":"absolute_paths","level":"deny"}]}]}"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(app)
+            .args(["lint", "--lint-config=policy.json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let report = json(&run(&["--format=json"]));
+    assert_eq!(report["outcome"], "ok", "{report}");
+    assert_eq!(
+        report["result"]["skipped_rules"],
+        serde_json::json!(["absolute_paths", "repeated_hadamard"])
+    );
+    let human = run(&[]);
+    let output = String::from_utf8(human.stdout).unwrap();
+    assert!(
+        output.contains("absolute_paths, repeated_hadamard")
+            && output.contains("qlirgo lint --review"),
+        "{output}"
+    );
+    fs::write(app.join("src/lib.qli"), "use m::a;".repeat(20_000)).unwrap();
+    let report = json(&run(&["--format=json"]));
+    assert_eq!(report["outcome"], "error");
+    assert_eq!(report["diagnostics"][0]["id"], "limit", "{report}");
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+}

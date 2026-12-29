@@ -10,7 +10,10 @@ to select that mode explicitly. The Qleisli step reports
 `not_run/syntax_only` on nonempty inputs. Use `qlirgo check --trial` for
 full graph checking. Ordinary lint still requires the native checker.
 
-`qlilint --list-rules --format=json` returns rule catalog version 12. The
+`qlilint --list-rules --format=json` returns rule catalog version 13.
+Each rule has a `requires_check` flag. Syntax-only results list the enabled
+check-only settings in `skipped_rules`. Use `qlirgo lint --review` to
+evaluate these rules on a checked graph. The
 catalog is available outside a qrate and without a native checker. The default
 warnings are `unused_import`, `redundant_repeat_one`, and `double_inverse`.
 Use an explicit `--lint-config` to enable other rules, including

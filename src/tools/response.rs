@@ -10,7 +10,7 @@ use std::path::Path;
 use super::LintInput;
 use crate::qlilint::LintMode;
 use crate::qlilint_engine::policy::{CapturedPolicy, Policy};
-use crate::report::{Diagnostic, Envelope};
+use crate::report::{Diagnostic, Envelope, SourcePositions};
 use crate::snapshot::{Files, FrozenSources};
 use crate::{PROFILE, QLEISLI_VERSION, VERSION};
 
@@ -82,6 +82,7 @@ struct LintResult {
     qleisli_check: Step,
     tool: Tool,
     lint_config_id: Option<String>,
+    skipped_rules: Option<Vec<String>>,
 }
 
 pub(super) fn closed_object(value: &Value, fields: &[&str]) -> bool {
@@ -218,6 +219,22 @@ fn location_valid_for(
     compiler: bool,
     configuration: Option<&Files>,
 ) -> bool {
+    indexed_location_valid(
+        location,
+        sources,
+        compiler,
+        configuration,
+        &mut BTreeMap::new(),
+    )
+}
+
+fn indexed_location_valid<'a>(
+    location: &'a Value,
+    sources: &'a FrozenSources,
+    compiler: bool,
+    configuration: Option<&'a Files>,
+    positions: &mut BTreeMap<(bool, &'a str), SourcePositions<'a>>,
+) -> bool {
     if location.is_null() {
         return compiler;
     }
@@ -254,23 +271,29 @@ fn location_valid_for(
     if start > end || line == 0 || column == 0 {
         return false;
     }
-    let bytes = if compiler && path.starts_with("std://") {
-        bundled_sources().and_then(|sources| sources.get(path))
-    } else if compiler && crate::support::manifest::is_manifest(Path::new(path)) {
-        configuration.and_then(|files| files.get(path))
-    } else {
-        sources.files().get(path)
-    };
-    let Some(bytes) = bytes else {
-        return false;
-    };
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
+    let key = (compiler, path);
+    if let std::collections::btree_map::Entry::Vacant(entry) = positions.entry(key) {
+        let bytes = if compiler && path.starts_with("std://") {
+            bundled_sources().and_then(|sources| sources.get(path))
+        } else if compiler && crate::support::manifest::is_manifest(Path::new(path)) {
+            configuration.and_then(|files| files.get(path))
+        } else {
+            sources.files().get(path)
+        };
+        let Some(bytes) = bytes else {
+            return false;
+        };
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return false;
+        };
+        entry.insert(SourcePositions::new(text));
+    }
+    let index = &positions[&key];
+    let text = index.source();
     if end > text.len() || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
         return false;
     }
-    let (expected_line, expected_column) = crate::report::coordinates(text, start);
+    let (expected_line, expected_column) = index.coordinates(start);
     line == expected_line && column == expected_column
 }
 
@@ -308,6 +331,7 @@ pub(super) fn lint_response(
     let defaults = Policy::default();
     let policy = configured.map(CapturedPolicy::policy).unwrap_or(&defaults);
     let mut modules = BTreeMap::new();
+    let mut positions = BTreeMap::new();
     let mut compiler_failed = false;
     let mut lint_errors = false;
     let mut warnings = false;
@@ -322,11 +346,12 @@ pub(super) fn lint_response(
         let id = diagnostic["id"].as_str().unwrap_or("");
         let severity = diagnostic["severity"].as_str().unwrap_or("");
         let primary = &diagnostic["primary"];
-        if !location_valid_for(
+        if !indexed_location_valid(
             primary,
             sources,
             category == "compiler",
             Some(configuration),
+            &mut positions,
         ) {
             return Err(transport(
                 "qlilint diagnostic locations do not match the captured source bytes.",
@@ -335,6 +360,11 @@ pub(super) fn lint_response(
         if category == "lint" {
             let rule = crate::rules::find(id)
                 .ok_or_else(|| transport("qlilint returned an unknown lint rule."))?;
+            if mode == LintMode::SyntaxOnly && rule.requires_check() {
+                return Err(transport(
+                    "qlilint reported a checked rule during syntax-only lint.",
+                ));
+            }
             let path = primary["path"].as_str().expect("validated path");
             let span = Span::new(
                 primary["start"].as_u64().expect("validated start") as usize,
@@ -389,6 +419,14 @@ pub(super) fn lint_response(
         ));
     }
     let mut fields = vec!["source_count", "source_id", "qleisli_check", "tool"];
+    if mode == LintMode::SyntaxOnly && sources.count() != 0 && !compiler_failed {
+        fields.push("skipped_rules");
+        if result["skipped_rules"] != serde_json::json!(policy.skipped_rules()) {
+            return Err(transport(
+                "qlilint returned inconsistent syntax-only rule coverage.",
+            ));
+        }
+    }
     if let Some(configured) = configured {
         fields.push("lint_config_id");
         if result["lint_config_id"] != configured.id() {
@@ -624,7 +662,7 @@ mod tests {
                 "format":"qlilint.result", "version":1, "command":"lint",
                 "outcome":"ok", "diagnostics":[],
                 "result":{"source_count":1, "source_id":sources.source_id(),
-                    "qleisli_check":step,
+                    "skipped_rules":[], "qleisli_check":step,
                     "tool":{"name":"qlilint","version":VERSION,"executable_sha256":"digest",
                         "qleisli_version":QLEISLI_VERSION,"profile":PROFILE}}
             });

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mark check-only rules in lint catalog 13 and report configured skips on
+  syntax-only runs. Index source positions and bound syntax-only findings.
+  Combine mixed and alternating phase runs, resolve gate overlap by policy
+  and exclude external inputs from double-inverse highlights.
 - Locate invalid nested graph manifests and avoid repeated spelling checks
   on the same path. Reject lock overlap across directory aliases. Keep
   trials independent of lock contents, name removed bindings and separate

@@ -714,11 +714,14 @@ impl<'a> Visitor<'a> {
         } else {
             format!("one {label} gate")
         };
-        Some(Finding::new(
-            rule,
-            span,
-            format!("These {count} {label} applications give {result}."),
-        ))
+        Some(
+            Finding::new(
+                rule,
+                span,
+                format!("These {count} {label} applications give {result}."),
+            )
+            .before(rest),
+        )
     }
 
     fn phase_scalar(turns: u32) -> Option<&'static str> {
@@ -739,7 +742,7 @@ impl<'a> Visitor<'a> {
         argument: &Expr,
         span: Span,
     ) -> Option<Finding> {
-        let (third, _) = self.unary_call(argument)?;
+        let (third, rest) = self.unary_call(argument)?;
         // For D = diag(1, w), X D X = w D† and D X D = w X.
         let (rule, turns, gate) = if self.standard_function(outer, "std::gate", "x")
             && self.standard_function(third, "std::gate", "x")
@@ -760,11 +763,67 @@ impl<'a> Visitor<'a> {
             (&rules::PHASE_SANDWICH, turns, "x")
         };
         let scalar = Self::phase_scalar(turns)?;
-        Some(Finding::new(
-            rule,
-            span,
-            format!("This sequence equals `std::gate::{gate}` multiplied by the scalar {scalar}."),
-        ))
+        Some(
+            Finding::new(
+                rule,
+                span,
+                format!(
+                    "This sequence equals `std::gate::{gate}` multiplied by the scalar {scalar}."
+                ),
+            )
+            .before(rest),
+        )
+    }
+
+    fn phase_replacement(turns: u32) -> Option<String> {
+        Some(match turns % 8 {
+            3 => "`std::gate::s` followed by `std::gate::t`".to_owned(),
+            5 => "`std::gate::sdg` followed by `std::gate::tdg`".to_owned(),
+            _ => format!("`std::gate::{}`", Self::phase_name(turns)?),
+        })
+    }
+
+    pub(super) fn mixed_phases(&self, expression: &Expr, parent: Option<&str>) -> Option<Finding> {
+        if parent.and_then(|name| self.standard_phase(name)).is_some() {
+            return None;
+        }
+        let (outer, mut rest) = self.unary_call(expression)?;
+        let first = self.standard_phase(outer)?;
+        let mut turns = first;
+        let mut last = first;
+        let mut count = 1;
+        let mut repeated = true;
+        let mut alternating = true;
+        let mut inner = outer;
+        while let Some((name, next)) = self.unary_call(rest) {
+            let Some(phase) = self.standard_phase(name) else {
+                break;
+            };
+            repeated &= phase == first;
+            alternating &= phase + last == 8;
+            turns = (turns + phase) % 8;
+            count += 1;
+            last = phase;
+            inner = name;
+            rest = next;
+        }
+        if repeated || alternating || (count == 2 && matches!(turns, 3 | 5)) {
+            return None;
+        }
+        let replacement = Self::phase_replacement(turns)?;
+        let gates = if count == 2 {
+            format!("The phase gates `{inner}` and `{outer}`")
+        } else {
+            format!("These {count} phase gates")
+        };
+        Some(
+            Finding::new(
+                &rules::MIXED_STANDARD_PHASES,
+                expression.span,
+                format!("{gates} combine to {replacement}."),
+            )
+            .before(rest),
+        )
     }
 
     pub(super) fn nested_gates(&self, expression: &Expr, parent: Option<&str>) -> Option<Finding> {
@@ -795,17 +854,14 @@ impl<'a> Visitor<'a> {
                 return self.repeated_involution(gate, argument, parent, span);
             }
             if gate == "h" {
-                if parent.and_then(|name| self.involution_call(name)) == Some("h")
-                    && self.gate_level(&rules::REPEATED_HADAMARD, span)
-                        >= self.gate_level(&rules::HADAMARD_CONJUGATION, span)
-                {
-                    return None;
-                }
                 let conjugate = match self.standard_involution(inner)? {
                     "x" => "z",
                     _ => "x",
                 };
-                return matches!(self.primitive_call(argument, "h"), Some([_])).then(|| {
+                let [rest] = self.primitive_call(argument, "h")? else {
+                    return None;
+                };
+                return Some(
                     Finding::new(
                         &rules::HADAMARD_CONJUGATION,
                         span,
@@ -813,7 +869,8 @@ impl<'a> Visitor<'a> {
                             "Conjugating `{inner}` by Hadamards gives `std::gate::{conjugate}`."
                         ),
                     )
-                });
+                    .before(rest),
+                );
             }
             if gate == "x" && self.involution_call(inner) == Some("h") && self.fresh_bit(argument) {
                 return Some(Finding::new(
@@ -828,75 +885,53 @@ impl<'a> Visitor<'a> {
         }
         let a = self.standard_phase(outer)?;
         let b = self.standard_phase(inner)?;
-        if a + b == 8 {
-            Some(Finding::new(
-                &rules::INVERSE_STANDARD_PHASES,
-                span,
-                format!("The phase gates `{inner}` and `{outer}` cancel exactly."),
-            ))
-        } else if a == b {
-            // Only the outermost call scans the run. Still visit each inner
-            // argument for other rules, import usage and source locations.
-            if parent.and_then(|name| self.standard_phase(name)) == Some(a) {
-                return None;
-            }
-            let mut count = 2;
-            let mut rest = argument;
-            while let Some((name, next)) = self.unary_call(rest) {
-                if self.standard_phase(name) != Some(a) {
-                    break;
-                }
-                count += 1;
-                rest = next;
-            }
-            let turns = (a * (count % 8)) % 8;
-            let replacement = match turns {
-                3 => "`std::gate::s` followed by `std::gate::t`".to_owned(),
-                5 => "`std::gate::sdg` followed by `std::gate::tdg`".to_owned(),
-                _ => format!("`std::gate::{}`", Self::phase_name(turns)?),
-            };
-            Some(Finding::new(
-                &rules::REPEATED_STANDARD_PHASE,
-                span,
-                format!("These {count} applications of `{outer}` give {replacement}."),
-            ))
-        } else {
-            // Only the outermost pair scans a mixed run. Repetitions
-            // and exact inverse pairs are handled by their own rules.
-            if parent
-                .and_then(|name| self.standard_phase(name))
-                .is_some_and(|p| p != a && p + a != 8)
-            {
-                return None;
-            }
-            let mut turns = a + b;
-            let mut last = b;
-            let mut count = 2;
-            let mut rest = argument;
-            while let Some((name, next)) = self.unary_call(rest) {
-                let Some(phase) = self.standard_phase(name) else {
-                    break;
-                };
-                if phase == last || phase + last == 8 {
-                    break;
-                }
-                turns = (turns + phase) % 8;
-                count += 1;
-                last = phase;
-                rest = next;
-            }
-            let gate = Self::phase_name(turns)?;
-            let gates = if count == 2 {
-                format!("The phase gates `{inner}` and `{outer}`")
-            } else {
-                format!("These {count} phase gates")
-            };
-            Some(Finding::new(
-                &rules::MIXED_STANDARD_PHASES,
-                span,
-                format!("{gates} combine to `std::gate::{gate}`."),
-            ))
+        let inverse = a + b == 8;
+        if !inverse && a != b {
+            return None;
         }
+        let follows = |prev, phase| {
+            if inverse {
+                prev + phase == 8
+            } else {
+                prev == phase
+            }
+        };
+        if parent
+            .and_then(|name| self.standard_phase(name))
+            .is_some_and(|p| follows(p, a))
+        {
+            return None;
+        }
+        let mut count = 2;
+        let mut last = b;
+        let mut rest = argument;
+        while let Some((name, next)) = self.unary_call(rest) {
+            let Some(phase) = self.standard_phase(name) else {
+                break;
+            };
+            if !follows(last, phase) {
+                break;
+            }
+            last = phase;
+            count += 1;
+            rest = next;
+        }
+        let (rule, message) = if inverse {
+            let message = if count == 2 {
+                format!("The phase gates `{inner}` and `{outer}` cancel exactly.")
+            } else {
+                let result = Self::phase_replacement(a * (count % 2))?;
+                format!("These {count} alternating phase gates give {result}.")
+            };
+            (&rules::INVERSE_STANDARD_PHASES, message)
+        } else {
+            let result = Self::phase_replacement(a * (count % 8))?;
+            (
+                &rules::REPEATED_STANDARD_PHASE,
+                format!("These {count} applications of `{outer}` give {result}."),
+            )
+        };
+        Some(Finding::new(rule, span, message).before(rest))
     }
 
     fn fresh_bit(&self, expression: &Expr) -> bool {
