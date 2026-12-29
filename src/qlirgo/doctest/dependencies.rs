@@ -15,10 +15,10 @@ pub(super) fn referenced_modules(source: &str) -> BTreeSet<String> {
         // Leave the original parse diagnostic to the linked loader.
         return BTreeSet::new();
     };
-    let mut owners = Owners(BTreeSet::new());
+    let mut owners = Owners::default();
     for import in &syntax.uses {
         if let Some((_, prefix)) = import.path.split_last() {
-            owners.0.insert(
+            owners.modules.insert(
                 prefix
                     .iter()
                     .map(|part| part.text.as_str())
@@ -81,17 +81,35 @@ pub(super) fn referenced_modules(source: &str) -> BTreeSet<String> {
             FnBody::Quantum(body) => owners.block(body),
         }
     }
-    owners.0
+    owners.modules
 }
 
-struct Owners(BTreeSet<String>);
+// The linked compiler may stop in a bundled module without providing a
+// source span for the caller. Show a bounded sample of actual entry calls.
+// This is syntax context, not a reconstructed expansion stack.
+pub(super) fn entry_calls(body: &FnBody) -> Vec<(String, usize)> {
+    let mut owners = Owners {
+        calls: Some(Vec::new()),
+        ..Owners::default()
+    };
+    if let FnBody::Quantum(block) = body {
+        owners.block(block);
+    }
+    owners.calls.unwrap_or_default()
+}
+
+#[derive(Default)]
+struct Owners {
+    modules: BTreeSet<String>,
+    calls: Option<Vec<(String, usize)>>,
+}
 
 impl Owners {
     // The parser splits a variant into a type identifier and a member.
     // References to the type use exactly the same rule as function names.
     fn name(&mut self, ident: &Ident) {
         if let Some((module, _)) = ident.text.rsplit_once("::") {
-            self.0.insert(module.to_owned());
+            self.modules.insert(module.to_owned());
         }
     }
 
@@ -154,6 +172,11 @@ impl Owners {
 
     fn callee(&mut self, name: &Ident, arguments: &[StaticOp]) {
         self.name(name);
+        if let Some(calls) = &mut self.calls {
+            if calls.len() < 4 && !calls.iter().any(|(text, _)| text == &name.text) {
+                calls.push((name.text.clone(), name.span.start));
+            }
+        }
         for argument in arguments {
             self.operation(argument);
         }

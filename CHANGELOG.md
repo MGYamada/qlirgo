@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report named-entry expansion limits with example call sites on both
+  compilation paths. Check discarded bits as ignored measurements within
+  the exact-zero bounds and explain when classification is unavailable.
+
 - Compare the release verifier's selected example lines with qlidoc's
   Markdown parser, including annotations inside raw HTML and nested lists.
 - Preserve multiline TeX and typeset complete formulas in the declaration

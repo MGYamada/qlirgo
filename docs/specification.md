@@ -526,17 +526,25 @@ does not change the recorded observations.
 The exact-zero profile requires a closed pure circuit with complete Z readout,
 at most six quantum axes, six output bits and 2,048 original Raw operations.
 The linked classifier also imposes its gate, work and arithmetic limits.
-Classical constants, `not`, `xor` and `and` may combine readouts. For these
-operations, the same native checker must first accept a separate circuit
-exposing every measurement. An output is exactly zero only when every
-readout word producing it is exactly zero. Classical branches, feedback,
-discard and reset are outside this profile. Ordinary simulation and its
+Classical constants, `not`, `xor` and `and` may combine readouts. A consumed
+single bit may be discarded. The comparison replaces each such discard
+with a Z measurement whose result is ignored, counting it toward the same
+six-axis bound. The projection may express a checked one-bit X contract as
+a primitive permutation if the exact matrix, including phase, agrees. Any
+controls remain attached. For these operations, the same native checker must first
+accept a separate circuit exposing every measurement. An output is exactly
+zero only when every readout word producing it is exactly zero. Classical
+branches, feedback and reset are outside this profile. Ordinary simulation and its
 recorded observations always use the original accepted program.
 
 The implementation accepts up to 64 runnable examples per invocation, up to
 256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
 64 modules including bundled modules, 64 KiB per module, and 1 MiB for the
 combined selected source and manifest inputs including bundled sources.
+Named-entry preparation allows a depth of 16 and up to 1,024 calls.
+Enclosing expressions and calls within bundled library functions count
+toward these bounds. Expansion failures use `doc_test_limit` and show the
+entry and a sample of its direct calls when available.
 Managed examples therefore allow smaller modules and source sets than
 `check` or `build`. Limit errors identify the selected module or input
 total and the applicable limit. Simulation

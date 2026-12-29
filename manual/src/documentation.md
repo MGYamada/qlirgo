@@ -230,6 +230,11 @@ If you adapt the example to call `lib::identity`, use the managed form.
 The `entry` must name a public function in an example file, with no
 arguments or static parameters and a closed classical return value.
 
+Named-entry preparation allows a depth of 16 and up to 1,024 calls.
+Enclosing expressions and library calls count too. Branches on measurements
+can consume depth quickly. If you see `doc_test_limit`, look at the calls
+listed for the entry and simplify nested feedback.
+
 Why does the annotation list two outcomes? The Hadamard gate prepares
 an equal superposition. Squaring the magnitude of each amplitude gives
 the probabilities that `doc --test` compares.
@@ -247,6 +252,12 @@ For a deterministic example, use `"bits":"0"` in place of
 mismatch. Restore the probability distribution before moving on. Use
 `--format=json` to inspect the observed distribution and the separate
 verification, execution and comparison statuses.
+
+Small unexpected probabilities still need an exact zero check. For up to
+six axes, a discarded bit can be treated like an ignored Z measurement.
+Both `discard(b)` and `let _ = measure_z(b)` count that axis. A reset or
+classical branch can leave the check unavailable. In that case a small
+unexpected probability gives `doc_test_uncertain`.
 
 ## Link to a guide section
 
