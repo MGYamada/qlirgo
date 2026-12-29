@@ -473,12 +473,18 @@ fn hidden() -> Bit { 0 }
 #[test]
 fn display_delimiters_preserve_markdown_like_tex_and_do_not_consume_code() {
     for line in ["+ y", "- y", "1. y", "> y", "# y", "=", "", "α & β"] {
-        let source = format!("/// $$\n/// x\n/// {line}\n/// z\n/// $$\n///\n/// + outside\n///\n/// ```text\n/// $$\n/// + code\n/// $$\n/// ```\npub fn sample(b: Bit) -> Bit {{ b }}");
+        let source = format!(
+            "/// $$\n/// x\n/// {line}\n/// z\n/// $$\n///\n/// + outside\n///\n/// ```text\n/// $$\n/// + code\n/// $$\n/// ```\npub fn sample(b: Bit) -> Bit {{ b }}"
+        );
         let files = sources("api.qli", &source);
         let output = render_files_with_format(&files, false, OutputFormat::Both).unwrap();
         let module = page(&output, "modules/api.html");
         let expected = format!("x\n{}\nz", line.replace('&', "&amp;").replace('>', "&gt;"));
-        assert_eq!(module.matches("class=\"math math-display\"").count(), 1, "{line} {module}");
+        assert_eq!(
+            module.matches("class=\"math math-display\"").count(),
+            1,
+            "{line} {module}"
+        );
         assert!(module.contains(&expected), "{line} {module}");
         assert!(module.contains("<li>outside</li>"));
         assert!(module.contains("$$\n+ code\n$$"));

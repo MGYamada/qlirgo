@@ -2985,16 +2985,32 @@ fn explanation_examples_exercise_every_catalogued_rule() {
         let config = syntax_root.path().join("lint.json");
         fs::write(&config, policy.to_string()).unwrap();
         let syntax = qlilint::run(&[
-            syntax_root.path().into(), "--syntax-only".into(), "--lint-config".into(), config.into_os_string()
+            syntax_root.path().into(),
+            "--syntax-only".into(),
+            "--lint-config".into(),
+            config.into_os_string(),
         ]);
         assert_eq!(syntax.exit_code, 0, "{:?}", syntax.envelope);
         for (path, source, id, should_warn) in input {
             let checked_only = qlilint_engine::rules::find(id).unwrap().requires_check();
-            assert_eq!(syntax.envelope.diagnostics.iter().any(|d| {
-                d.id == id && d.primary.as_ref().is_some_and(|p| p.path == path)
-            }), should_warn && !checked_only, "syntax-only coverage for {path}");
-            assert_eq!(syntax.envelope.result.as_ref().unwrap()["skipped_rules"].as_array().unwrap()
-                .iter().any(|skipped| skipped == id), checked_only, "{id}");
+            assert_eq!(
+                syntax
+                    .envelope
+                    .diagnostics
+                    .iter()
+                    .any(|d| { d.id == id && d.primary.as_ref().is_some_and(|p| p.path == path) }),
+                should_warn && !checked_only,
+                "syntax-only coverage for {path}"
+            );
+            assert_eq!(
+                syntax.envelope.result.as_ref().unwrap()["skipped_rules"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|skipped| skipped == id),
+                checked_only,
+                "{id}"
+            );
             let findings: Vec<_> = report
                 .envelope
                 .diagnostics
@@ -3164,27 +3180,58 @@ fn maximal_mixed_phase_and_overlapping_gate_windows() {
 
 #[test]
 fn phase_totals_and_gate_precedence_are_symmetric() {
-    let rules = ["mixed_standard_phases", "repeated_standard_phase", "inverse_standard_phases",
-        "repeated_standard_involution", "repeated_hadamard", "hadamard_conjugation",
-        "x_conjugated_phase", "phase_sandwich"];
+    let rules = [
+        "mixed_standard_phases",
+        "repeated_standard_phase",
+        "inverse_standard_phases",
+        "repeated_standard_involution",
+        "repeated_hadamard",
+        "hadamard_conjugation",
+        "x_conjugated_phase",
+        "phase_sandwich",
+    ];
     let policy = serde_json::json!({"version":1,"settings":rules.map(|id| {
         serde_json::json!({"kind":"rule","id":id,"level":"deny"})
-    })}).to_string();
+    })})
+    .to_string();
     for (expr, id, text) in [
-        ("z(sdg(t(q)))", "mixed_standard_phases", "`std::gate::s` followed by `std::gate::t`"),
-        ("t(sdg(z(s(q))))", "mixed_standard_phases", "`std::gate::sdg` followed by `std::gate::tdg`"),
+        (
+            "z(sdg(t(q)))",
+            "mixed_standard_phases",
+            "`std::gate::s` followed by `std::gate::t`",
+        ),
+        (
+            "t(sdg(z(s(q))))",
+            "mixed_standard_phases",
+            "`std::gate::sdg` followed by `std::gate::tdg`",
+        ),
         ("s(tdg(tdg(q)))", "mixed_standard_phases", "std::gate::id"),
-        ("t(tdg(t(tdg(q))))", "inverse_standard_phases", "std::gate::id"),
-        ("tdg(t(tdg(q)))", "inverse_standard_phases", "std::gate::tdg"),
+        (
+            "t(tdg(t(tdg(q))))",
+            "inverse_standard_phases",
+            "std::gate::id",
+        ),
+        (
+            "tdg(t(tdg(q)))",
+            "inverse_standard_phases",
+            "std::gate::tdg",
+        ),
         ("h(x(h(h(q))))", "hadamard_conjugation", "std::gate::z"),
         ("x(x(t(x(q))))", "repeated_standard_involution", "identity"),
         ("t(t(x(t(q))))", "repeated_standard_phase", "std::gate::s"),
         ("x(t(x(x(q))))", "x_conjugated_phase", "std::gate::tdg"),
         ("t(x(t(t(q))))", "phase_sandwich", "std::gate::x"),
     ] {
-        let source = format!("use std::gate::{{s, sdg, tdg}};\npub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}");
+        let source = format!(
+            "use std::gate::{{s, sdg, tdg}};\npub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}"
+        );
         let result = lint_with_policy(&[("lib.qli", &source)], &policy);
-        let errors: Vec<_> = result.envelope.diagnostics.iter().filter(|d| d.severity == "error").collect();
+        let errors: Vec<_> = result
+            .envelope
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == "error")
+            .collect();
         assert_eq!(result.exit_code, 1, "{expr}");
         assert_eq!(errors.len(), 1, "{expr} {:?}", result.envelope.diagnostics);
         assert_eq!(errors[0].id, id, "{expr}");
@@ -3194,10 +3241,16 @@ fn phase_totals_and_gate_precedence_are_symmetric() {
 
 #[test]
 fn external_input_is_outside_the_double_inverse_span() {
-    let source = "unitary fn f(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(t))(@lib::lib::identity(q)) }";
+    let source =
+        "unitary fn f(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(t))(@lib::lib::identity(q)) }";
     let root = root(&[("lib.qli", source)]);
     let report = qlilint::run(&[root.path().into(), "--syntax-only".into()]);
-    let finding = report.envelope.diagnostics.iter().find(|d| d.id == "double_inverse").unwrap();
+    let finding = report
+        .envelope
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "double_inverse")
+        .unwrap();
     let location = finding.primary.as_ref().unwrap();
     assert_eq!(&source[location.start..location.end], "adjoint(adjoint(t))");
 }
@@ -3208,7 +3261,11 @@ fn overlapping_gates_respect_the_effective_policy() {
         ("x(t(x(t(q))))", "x_conjugated_phase", "phase_sandwich"),
         ("h(h(x(h(q))))", "repeated_hadamard", "hadamard_conjugation"),
         ("h(x(h(h(q))))", "hadamard_conjugation", "repeated_hadamard"),
-        ("x(x(t(x(q))))", "repeated_standard_involution", "x_conjugated_phase"),
+        (
+            "x(x(t(x(q))))",
+            "repeated_standard_involution",
+            "x_conjugated_phase",
+        ),
     ] {
         let source = format!("pub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}");
         for (outer_level, inner_level) in [("allow", "warn"), ("allow", "deny"), ("warn", "forbid")]
