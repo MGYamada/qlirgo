@@ -1356,13 +1356,15 @@ unavailable.
 #### Equations in source documentation and guides
 
 HTML prose uses pulldown-cmark's math extension for `$...$` (inline)
-and `$$...$$` (display). A fenced block whose first info word is `math`
+and `$$...$$` (display). Between standalone `$$` delimiter lines, keep
+TeX lines including blank lines, list-like prefixes and heading markers.
+A fenced block whose first info word is `math`
 also supplies a display equation. This applies to module previews,
 module and declaration comments, documented members and Markdown guides.
 Code spans, other code fences and source listings preserve literal text.
 Authors can escape dollars with `\$`. Guide fragment assignment keeps
-the original Markdown heading rules. Search summaries use plain text,
-including the TeX of inline and display math.
+the original Markdown heading rules. Search summaries typeset complete
+math spans after indexing the plain text, including the TeX.
 
 When a generated page contains math, the site includes KaTeX and its
 WOFF2 fonts in the existing local script and stylesheet. These bytes
@@ -1370,7 +1372,13 @@ count against the output limits and appear in the asset digests.
 HTML stores escaped TeX. The browser renders the marked spans to HTML
 and MathML with external resources disabled for math. Each equation has
 a fresh set of `\ket`, `\bra`, `\braket`, `\proj`, `\adj` and `\Tr`
-macros. Without JavaScript, or for a formula that fails to render, the
+macros. The browser processes up to eight formulas per task with at most
+128 macro expansions per equation. It limits rendering to the first 256
+spans, 4096 UTF-16 code units per formula and 65536 per page. Oversized
+or unsupported formulas, author macro definitions and commands requiring
+trust retain their complete source. Static SVG widths are applied through
+the CSS object model under the existing content security policy.
+Without JavaScript, or for a formula that fails to render, the
 reader sees its source. Generation makes no claim about mathematical
 validity and leaves the executable example protocol unchanged.
 

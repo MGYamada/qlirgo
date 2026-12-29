@@ -86,7 +86,9 @@ and find the equation under `identity`. Open `modules/lib.md` to see the same
 TeX in the Markdown output.
 
 Use `$...$` within a sentence and `$$...$$` for a separate equation.
-A fenced block labelled `math` also displays an equation. The same
+Put `$$` on its own lines for a multiline derivation. Lines starting with
+`+`, `-` or `=` then stay inside the formula. A fenced block labelled
+`math` also displays an equation. The same
 notation works in `//!` module comments and Markdown guides. Use a
 code span to show literal syntax or `\$` to print a dollar sign.
 
@@ -101,7 +103,10 @@ code span to show literal syntax or `\$` to print a dollar sign.
 The HTML site carries KaTeX and its fonts in the local assets. Keep
 the `assets` directory with the pages when copying them. With JavaScript
 disabled you can read the TeX directly. If one equation cannot be
-rendered, the page shows its source with a dotted underline. Rendering
+rendered, the page shows its source with a dotted underline. This also
+applies to custom macro definitions, external links and equations beyond
+the size or rendering budget. The search page displays complete formulas
+in item summaries and matches their TeX spelling. Rendering
 does not check the mathematical claim.
 
 ## Publish project documentation

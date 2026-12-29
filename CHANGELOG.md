@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve multiline TeX and typeset complete formulas in the declaration
+  list. Render vector arrows under the existing content security policy.
+  Limit equation work per page and show the full source for rejected commands.
 - Keep layout-only changes comparable in checked lint reviews, separate
   branch occurrences and add `--root-only` with dependency counts.
   Allow incremental repairs with unchanged denials and disappearing
