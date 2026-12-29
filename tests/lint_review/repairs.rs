@@ -323,11 +323,23 @@ fn a_hard_link_or_read_only_source_cannot_be_replaced() {
     let id = proposals(&plan)[0]["finding_id"].as_str().unwrap();
     let link = path.join("alias.qli");
     fs::hard_link(&file, &link).unwrap();
-    apply(path, &plan, &[id], 1);
+    let linked = apply(path, &plan, &[id], 1);
+    assert!(
+        linked["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("one hard link")
+    );
     assert_eq!(fs::read_to_string(&link).unwrap(), BIT);
     fs::remove_file(link).unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
-    apply(path, &plan, &[id], 1);
+    let readonly = apply(path, &plan, &[id], 1);
+    assert!(
+        readonly["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("writable")
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), BIT);
     fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
     apply(path, &plan, &[id], 0);
@@ -337,7 +349,7 @@ fn a_hard_link_or_read_only_source_cannot_be_replaced() {
     );
 }
 #[test]
-fn an_unresolved_denial_invalidates_the_trial_before_an_edit() {
+fn an_unchanged_denial_remains_visible_after_a_selected_repair() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();
     let source = format!("use std::gate::z;\n{BIT}");
@@ -353,11 +365,13 @@ fn an_unresolved_denial_invalidates_the_trial_before_an_edit() {
     .unwrap();
     let plan = review(path, &[CONFIG, "--preview"], 1);
     let id = proposals(&plan)[1]["finding_id"].as_str().unwrap();
-    let refused = apply(path, &plan, &[id], 1);
-    assert_eq!(refused["diagnostics"][0]["id"], "lint_recheck");
+    let applied = apply(path, &plan, &[id], 1);
+    assert_eq!(applied["diagnostics"][0]["id"], "unused_import");
+    assert_eq!(applied["result"]["repair"]["status"], "applied");
+    assert_eq!(applied["result"]["repair"]["relint"], "failed");
     assert_eq!(
         fs::read_to_string(path.join("app/src/lib.qli")).unwrap(),
-        source
+        source.replace("not not ", "")
     );
 }
 
@@ -459,4 +473,204 @@ fn disjoint_repairs_relocate_a_surviving_import_and_call_independently() {
     };
     let (import, call, declaration) = sites(&plan);
     assert_eq!(sites(&after), (import - 17, call - 34, declaration));
+}
+
+#[test]
+fn unrelated_denials_can_be_repaired_one_file_at_a_time() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", BIT, "");
+    fs::write(path.join("app/src/second.qli"), BIT).unwrap();
+    fs::write(
+        path.join("app/rules.json"),
+        r#"{"version":1,"settings":[{"kind":"rule","id":"double_negation","level":"deny"}]}"#,
+    )
+    .unwrap();
+    for remaining in [1, 0] {
+        let plan = review(path, &[CONFIG, "--preview"], 1);
+        let id = proposals(&plan)[0]["finding_id"].as_str().unwrap();
+        let applied = apply(path, &plan, &[id], remaining);
+        assert_eq!(applied["result"]["repair"]["status"], "applied");
+        assert_eq!(applied["result"]["repair"]["remaining_findings"], remaining);
+    }
+}
+
+#[test]
+fn removing_an_import_can_also_resolve_its_merge_advice() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(
+        path,
+        "app",
+        "use std::gate::s;\nuse std::gate::t;\nunitary fn f(q: Q<Bit>) -> Q<Bit> { t(q) }",
+        "",
+    );
+    policy(path, &["merge_adjacent_imports"]);
+    let plan = preview(path);
+    assert_eq!(proposals(&plan).len(), 2);
+    let id = proposals(&plan)
+        .iter()
+        .find(|p| p["applicability"] == "machine_applicable")
+        .unwrap()["finding_id"]
+        .as_str()
+        .unwrap();
+    let result = apply(path, &plan, &[id], 0);
+    assert_eq!(result["result"]["repair"]["remaining_findings"], 0);
+}
+
+#[test]
+fn import_repair_distinguishes_module_docs_and_detached_headers_from_attached_comments() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", "", "");
+    policy(path, &[]);
+    for (before, after, manual) in [
+        ("", "", false),
+        ("//! Module.\n", "", false),
+        ("//! Module.\n\n", "", false),
+        ("// License.\r\n\r\n", "", false),
+        ("// Keep.\n", "", true),
+        ("", " // Keep.", true),
+        ("/* Keep. */ ", "", true),
+    ] {
+        let source = format!(
+            "{before}use std::gate::s;{after}\npub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ q }}\n"
+        );
+        fs::write(path.join("app/src/lib.qli"), &source).unwrap();
+        let plan = preview(path);
+        let proposal = &proposals(&plan)[0];
+        assert_eq!(
+            proposal["applicability"] == "review_only",
+            manual,
+            "{source} {proposal}"
+        );
+        if manual {
+            assert!(proposal["reason"].as_str().unwrap().contains("comment"));
+        }
+    }
+}
+
+#[test]
+fn preview_errors_identify_the_file_or_unknown_finding() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", BIT, "");
+    policy(path, &["double_negation"]);
+    let unknown = format!("sha256:{}", "0".repeat(64));
+    let missing = review(
+        path,
+        &[CONFIG, "--apply=absent.json", "--finding", &unknown],
+        1,
+    );
+    let message = missing["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("absent.json") && message.contains("No such file"),
+        "{message}"
+    );
+    let plan = preview(path);
+    let result = apply(path, &plan, &[&unknown], 1);
+    assert!(
+        result["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not in this preview")
+    );
+    assert_eq!(
+        fs::read_to_string(path.join("app/src/lib.qli")).unwrap(),
+        BIT
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn replacement_preserves_a_different_source_group() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", BIT, "");
+    policy(path, &["double_negation"]);
+    let file = path.join("app/src/lib.qli");
+    let original = fs::metadata(&file).unwrap().gid();
+    let group = rustix::process::getgroups()
+        .unwrap()
+        .into_iter()
+        .map(|g| g.as_raw())
+        .find(|&g| g != original);
+    let Some(group) = group else { return };
+    chown(&file, None, Some(group)).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+    let plan = preview(path);
+    let id = proposals(&plan)[0]["finding_id"].as_str().unwrap();
+    apply(path, &plan, &[id], 0);
+    let metadata = fs::metadata(&file).unwrap();
+    assert_eq!(metadata.gid(), group);
+    assert_eq!(metadata.mode() & 0o777, 0o640);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn first_interrupt_during_a_staged_repair_cleans_up_without_installing() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", BIT, "");
+    policy(path, &["double_negation"]);
+    let app = path.join("app");
+    // Give the parent time to observe the stage while the graph is recaptured.
+    for i in 0..4 {
+        fs::write(app.join(format!("docs/{i}")), vec![0; 1 << 20]).unwrap();
+    }
+    let plan = preview(path);
+    let id = proposals(&plan)[0]["finding_id"].as_str().unwrap();
+    fs::write(app.join("preview.json"), plan.to_string()).unwrap();
+    let stage = || {
+        fs::read_dir(&app).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".qlirgo-stage-")
+        })
+    };
+    for signal in [Signal::INT, Signal::TERM] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+            .current_dir(&app)
+            .args([
+                "lint",
+                "--review",
+                CONFIG,
+                "--apply=preview.json",
+                "--finding",
+                id,
+                "--format=json",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        while !stage() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "repair finished before interruption"
+            );
+            if start.elapsed() > Duration::from_secs(90) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("missing repair stage");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        kill_process(Pid::from_child(&child), signal).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("interrupted")
+        );
+        assert!(!stage());
+        assert_eq!(fs::read_to_string(app.join("src/lib.qli")).unwrap(), BIT);
+    }
 }

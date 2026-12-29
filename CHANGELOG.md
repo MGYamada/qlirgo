@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep layout-only changes comparable in checked lint reviews, separate
+  branch occurrences and add `--root-only` with dependency counts.
+  Allow incremental repairs with unchanged denials and disappearing
+  related findings. Explain manual-only edits and file errors, preserve
+  the source group and clean up interrupted repairs and lock writes.
 - Mark check-only rules in lint catalog 13 and report configured skips on
   syntax-only runs. Index source positions and bound syntax-only findings.
   Combine mixed and alternating phase runs, resolve gate overlap by policy

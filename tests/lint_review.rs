@@ -381,3 +381,68 @@ fn review_distinguishes_a_graph_failure_from_an_empty_graph_and_rejects_ambiguou
     );
     assert!(rejected["result"].get("review").is_none());
 }
+
+#[test]
+fn root_only_checks_every_dependency_and_scopes_the_gate_and_baseline() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let body = "pub unitary fn id(q: Q<Bit>) -> Q<Bit> { h(h(q)) }";
+    qrate(path, "kit", body, "");
+    qrate(
+        path,
+        "app",
+        "pub unitary fn f(q: Q<Bit>) -> Q<Bit> { @kit::lib::id(q) }",
+        "[dependencies]\nkit={path='../kit'}",
+    );
+    policy(path, &["repeated_hadamard"]);
+    let flags = ["--lint-config=rules.json", "--deny-warnings"];
+    let all = review(path, &flags, 1);
+    assert_eq!(all["result"]["review"]["findings"][0]["owner"], "kit");
+    let scoped = review(path, &[flags[0], flags[1], "--root-only", "--preview"], 0);
+    let detail = &scoped["result"]["review"];
+    assert_eq!(detail["omitted_dependency_findings"], 1);
+    assert_eq!(detail["findings"], json!([]));
+    assert_eq!(detail["repair_plan"]["proposals"], json!([]));
+    assert_eq!(scoped["result"]["qleisli_check"]["status"], "passed");
+    fs::write(path.join("app/baseline.json"), scoped.to_string()).unwrap();
+    let baseline = "--baseline=baseline.json";
+    let same = review(path, &[flags[0], flags[1], "--root-only", baseline], 0);
+    assert_eq!(same["result"]["review"]["comparison"]["status"], "compared");
+    let other = review(path, &[flags[0], flags[1], baseline], 1);
+    assert_eq!(
+        other["result"]["review"]["comparison"]["status"],
+        "incompatible_scope"
+    );
+    assert_eq!(cli(path, &["--root-only"]).status.code(), Some(2));
+    assert_eq!(
+        cli(path, &["--review", "--root-only", "--root-only"])
+            .status
+            .code(),
+        Some(2)
+    );
+    fs::write(path.join("app/src/lib.qli"), body).unwrap();
+    let root = review(path, &[flags[0], flags[1], "--root-only"], 1);
+    assert_eq!(root["result"]["review"]["findings"][0]["owner"], "app");
+    fs::write(
+        path.join("kit/src/lib.qli"),
+        "fn broken(b: Bit) -> Bit { absent }",
+    )
+    .unwrap();
+    let broken = review(path, &["--root-only"], 1);
+    assert!(broken["result"]["review"].is_null(), "{broken}");
+}
+
+#[test]
+fn checked_review_excludes_external_operand_from_double_inverse() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let text = "pub unitary fn f(q:Q<Bit>)->Q<Bit>{adjoint(adjoint(t))(@kit::lib::id(q))}";
+    qrate(path, "kit", "pub unitary fn id(q:Q<Bit>)->Q<Bit>{q}", "");
+    qrate(path, "app", text, "[dependencies]\nkit={path='../kit'}");
+    let report = review(path, &[], 0);
+    let p = &report["diagnostics"][0]["primary"];
+    assert_eq!(
+        &text[p["start"].as_u64().unwrap() as usize..p["end"].as_u64().unwrap() as usize],
+        "adjoint(adjoint(t))"
+    );
+}

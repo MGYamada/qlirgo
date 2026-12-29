@@ -156,7 +156,7 @@ Managed qrate commands report all missing root tables together and suggest the t
 
 ### Checked lint review
 
-`qlirgo lint --review [--manifest-path PATH] [--lint-config PATH]
+`qlirgo lint --review [--root-only] [--manifest-path PATH] [--lint-config PATH]
 [--baseline PATH] [--deny-warnings|--deny-new-warnings] [--format=json]`
 selects one managed qrate. It checks
 the complete captured local graph as in `check --trial`, without reading
@@ -174,7 +174,11 @@ version 1 record. It identifies the embedded engine, catalog, explicit
 policy (or null), and CI warning policy. The enclosing result binds the
 actual executable, checked instances, inputs, native checker and std.
 
-Review each reachable qrate once, including the root. Global settings
+Review each reachable qrate once, including the root. With `--root-only`,
+keep full resolution and ordinary checking, then restrict findings,
+suppressions, gates, baselines and proposals to the root. The review
+records `root_only` and the count of active `omitted_dependency_findings`.
+Root-only and whole-graph comparisons have different scopes. Global settings
 apply throughout. Module and function selectors are relative to the
 selected root's source directory and never suppress namesakes in another
 qrate. Each entry in `findings` corresponds, in order, to one lint
@@ -214,10 +218,12 @@ or toolchain, or changed policy, exits 1 with an explicit comparison
 status and leaves every finding `uncompared`.
 
 For compatible inputs, retain every finding. Match only within an owner,
-module, file, enclosing declaration, rule, matched spelling, diagnostic
+module, file, enclosing declaration, rule, matched tokens, diagnostic
 message, next action and related declaration chain. Prefer exact IDs,
-then positions within an unchanged
-declaration, then unique line context. Each match consumes one previous
+then positions within an unchanged declaration, then a unique token
+position in an otherwise identical declaration token sequence. Ignore
+layout and a leading visibility modifier for the last comparison.
+Outside declarations the token sequence covers the file. Each match consumes one previous
 occurrence. Unmatched findings with no remaining candidate are `new`.
 Uncertain matches remain `ambiguous`. The summary counts previous
 occurrences left unmatched and gives a lower bound on new occurrences.
@@ -250,11 +256,15 @@ imports, public reexports and dependency files require manual review.
 
 Application checks the original graph again and regenerates its plan.
 It checks the proposed bytes with Qleisli and qlilint before installation.
-Reject failed checks and newly introduced advisories. Under a source
+Reject failed checks and newly introduced or changed advisories. Match
+each survivor to a distinct unselected original at its relocated span
+with the same message, advice, related declarations and severity. Other
+findings can disappear. A surviving denial keeps exit status 1 with
+`repair.status = "applied"` and a failed lint status. Under a source
 directory lock, verify the actual tool, policy, graph, file identity and
 contents immediately before replacing one file atomically. Require an
 editable root, regular writable file, effective ownership and one hard
-link. Preserve ordinary permission bits. Recheck the resulting graph and
+link. Preserve the owning group and ordinary permission bits. Recheck the resulting graph and
 report the application and verification outcome. Reporting a failure
 after replacement must distinguish it from refusing a write.
 

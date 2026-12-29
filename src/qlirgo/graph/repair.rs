@@ -85,43 +85,66 @@ impl<'a> Target<'a> {
             )
         })?;
         let parent = self.parent.held_file()?;
+        let requirement = |reason: &str| {
+            error(
+                "stale_lint_repair",
+                "qlirgo",
+                format!("Cannot repair {:?}. {reason}", self.name),
+            )
+        };
         let writable = openat(
             &parent,
             self.name,
             OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
             Mode::empty(),
         )
-        .map_err(|_| changed())?;
+        .map_err(|e| requirement(&format!("The source must be writable. {e}")))?;
         let stat = fstat(&writable).map_err(|_| changed())?;
         #[allow(clippy::unnecessary_cast)] // Unix device and inode types differ.
         let identity = (stat.st_dev as u64, stat.st_ino as u64);
         if !matches!(FileType::from_raw_mode(stat.st_mode), FileType::RegularFile)
             || identity != self.original.1
-            || stat.st_uid != rustix::process::geteuid().as_raw()
-            || stat.st_nlink != 1
-            || stat.st_mode & 0o222 == 0
         {
             return Err(changed());
         }
+        if stat.st_uid != rustix::process::geteuid().as_raw() {
+            return Err(requirement("The effective user must own the source file."));
+        }
+        if stat.st_nlink != 1 {
+            return Err(requirement("The source must have exactly one hard link."));
+        }
+        if stat.st_mode & 0o222 == 0 {
+            return Err(requirement("The source must be writable."));
+        }
         #[allow(clippy::unnecessary_cast)] // Hosts use different mode types.
         let mode = (stat.st_mode & 0o777) as u32;
-        replace_file_from(self.staging, &self.parent, self.name, bytes, mode, || {
-            confirm()?;
-            let current =
-                statat(&parent, self.name, AtFlags::SYMLINK_NOFOLLOW).map_err(|_| changed())?;
-            if current.st_mode != stat.st_mode
-                || current.st_uid != stat.st_uid
-                || current.st_gid != stat.st_gid
-                || current.st_nlink != 1
-                || self
-                    .parent
-                    .read_regular_with_identity(OsStr::new(self.name))?
-                    != self.original
-            {
-                return Err(changed());
-            }
-            Ok(())
-        })
+        let _scope = crate::tools::ToolScope::enter()?;
+        replace_file_from(
+            self.staging,
+            &self.parent,
+            self.name,
+            bytes,
+            mode,
+            stat.st_gid,
+            || {
+                crate::tools::check_interruption()?;
+                confirm()?;
+                let current =
+                    statat(&parent, self.name, AtFlags::SYMLINK_NOFOLLOW).map_err(|_| changed())?;
+                if current.st_mode != stat.st_mode
+                    || current.st_uid != stat.st_uid
+                    || current.st_gid != stat.st_gid
+                    || current.st_nlink != 1
+                    || self
+                        .parent
+                        .read_regular_with_identity(OsStr::new(self.name))?
+                        != self.original
+                {
+                    return Err(changed());
+                }
+                crate::tools::check_interruption()
+            },
+        )
         .map_err(|failure| match failure {
             FileInstallError::BeforeInstall(diagnostic) => diagnostic,
             FileInstallError::Publication(failure) => {
@@ -185,9 +208,9 @@ pub(super) fn apply(
             "original_findings":original.findings.len(),
             "remaining_findings":next.findings.len(),
             "candidate_check":"passed",
-            "candidate_lint":"passed",
+            "candidate_lint":if next.denied() { "failed" } else { "passed" },
             "recheck":"passed",
-            "relint":"passed"
+            "relint":if report.exit_code == 0 { "passed" } else { "failed" }
         });
         super::bound_review(report)
     };

@@ -34,7 +34,7 @@ fn invalid_candidate() -> Diagnostic {
     Diagnostic::error(
         "lint_recheck",
         "lint",
-        "The proposed input must pass checking and linting and resolve the selected findings without new or ambiguous findings.",
+        "The proposed input must pass checking and resolve the selected findings without new or changed findings.",
     )
 }
 
@@ -159,33 +159,38 @@ fn bit_binding<'a>(source: &'a Source<'_>, span: Span) -> Option<&'a str> {
     (binding.text == parameter.text).then_some(&binding.text)
 }
 
+fn attached_comment(source: &Source<'_>, finding: &Finding) -> bool {
+    let start = finding.primary.start;
+    let end = finding.primary.end;
+    let comment = |text: &str| text.contains("//") || text.contains("/*") || text.contains("*/");
+    if comment(&source.text[start..end]) {
+        return true;
+    }
+    if finding.rule != "unused_import" {
+        return false;
+    }
+    let before = source.text[..start].trim_end_matches([' ', '\t']);
+    let after = source.text[end..].split(['\r', '\n']).next().unwrap_or("");
+    let previous = before
+        .strip_suffix("\r\n")
+        .or_else(|| before.strip_suffix(['\r', '\n']));
+    let leading = previous
+        .unwrap_or(before)
+        .rsplit(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .trim_start();
+    comment(after) || (comment(leading) && !leading.starts_with("//!"))
+}
+
 fn replacement(source: &Source<'_>, finding: &Finding) -> Option<String> {
     let span = Span::new(finding.primary.start, finding.primary.end);
     let text = source.text.get(span.start..span.end)?;
-    if text.contains("//") || text.contains("/*") || text.contains("*/") {
-        return None;
-    }
     match finding.rule {
         "unused_import" => {
             let mut imports = source.ast.uses.iter().filter(|u| u.span == span);
             let import = imports.next()?;
-            let trailing = source.text[span.end..]
-                .split(['\r', '\n'])
-                .next()?
-                .trim_start();
-            let leading = source.text[..span.start]
-                .trim_end()
-                .lines()
-                .next_back()
-                .unwrap_or("");
-            if import.public
-                || imports.next().is_some()
-                || text.contains(['{', '}'])
-                || trailing.starts_with("//")
-                || trailing.starts_with("/*")
-                || leading.contains("//")
-                || leading.ends_with("*/")
-            {
+            if import.public || imports.next().is_some() || text.contains(['{', '}']) {
                 return None;
             }
             Some(String::new())
@@ -265,6 +270,8 @@ impl Plan {
             };
             let proposal = if source.owner != graph.root {
                 manual("Review dependency sources in their own qrate.")
+            } else if attached_comment(source, finding) {
+                manual("An attached comment requires manual review.")
             } else if !canonical(&source.path)
                 || qualified.contains(&(&finding.owner, &finding.module, primary.start))
             {
@@ -316,7 +323,13 @@ impl Plan {
         struct Preview {
             repair_plan: JsonObject<Plan>,
         }
-        let bytes = read_record(path).map_err(|_| rejected())?;
+        let bytes = read_record(path).map_err(|e| {
+            Diagnostic::error(
+                "invalid_lint_repair",
+                "lint_config",
+                format!("Cannot read repair preview {path:?}. {}", e.message),
+            )
+        })?;
         let baseline = Baseline::parse(&bytes).map_err(|_| rejected())?;
         let JsonObject(saved): JsonObject<Saved> =
             serde_json::from_slice(&bytes).map_err(|_| rejected())?;
@@ -348,7 +361,14 @@ impl Plan {
             .collect::<BTreeMap<_, _>>();
         let mut edits = Vec::new();
         for id in selected {
-            let Some(Proposal::MachineApplicable { edit, .. }) = proposals.get(id.as_str()) else {
+            let proposal = proposals.get(id.as_str()).ok_or_else(|| {
+                Diagnostic::error(
+                    "invalid_lint_repair",
+                    "lint_config",
+                    format!("Finding {id} is not in this preview."),
+                )
+            })?;
+            let Proposal::MachineApplicable { edit, .. } = proposal else {
                 return Err(rejected());
             };
             edits.push(&edit.0);
@@ -394,22 +414,17 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// Check the one-to-one result of the ordinary trial and the fresh lint pass.
+    /// Every surviving finding must consume an unselected original with
+    /// identical advice, severity and position after the known disjoint edits.
     pub fn verify(&self, original: &Review, next: &Review) -> Result<(), Diagnostic> {
-        if next.denied()
-            || next.findings.len() + self.selected.len() != original.findings.len()
-            || next.baseline.compatibility(&original.baseline) != "compared"
-        {
+        if next.baseline.compatibility(&original.baseline) != "compared" {
             return Err(invalid_candidate());
         }
-        // With known disjoint edits every unselected occurrence has an
-        // exact position. Two imports can share a line without ambiguity.
-        let mut current = next.findings.iter().enumerate();
+        let mut available = BTreeSet::new();
         for (prior, finding) in original.findings.iter().enumerate() {
             if self.selected.contains(&finding.finding_id) {
                 continue;
             }
-            let (now, actual) = current.next().ok_or_else(invalid_candidate)?;
             let location = &finding.primary;
             let mut removed = 0;
             if finding.owner == self.owner && location.path == self.path {
@@ -421,7 +436,9 @@ impl Candidate {
                     .get(count)
                     .is_some_and(|change| change.start < location.end)
                 {
-                    return Err(invalid_candidate());
+                    // A companion finding can disappear with the edit. Its
+                    // old span cannot justify any finding in the new file.
+                    continue;
                 }
                 if count != 0 {
                     removed = self.shifts[count - 1].removed;
@@ -431,15 +448,28 @@ impl Candidate {
                 .baseline
                 .anchor(prior)
                 .ok_or_else(invalid_candidate)?;
-            if Some(anchor) != next.baseline.anchor(now)
-                || location.start.checked_sub(removed) != Some(actual.primary.start)
-                || location.end.checked_sub(removed) != Some(actual.primary.end)
-            {
+            let start = location
+                .start
+                .checked_sub(removed)
+                .ok_or_else(invalid_candidate)?;
+            let end = location
+                .end
+                .checked_sub(removed)
+                .ok_or_else(invalid_candidate)?;
+            if !available.insert((anchor, &finding.severity, start, end)) {
                 return Err(invalid_candidate());
             }
         }
-        if current.next().is_some() {
-            return Err(invalid_candidate());
+        for (index, finding) in next.findings.iter().enumerate() {
+            let anchor = next.baseline.anchor(index).ok_or_else(invalid_candidate)?;
+            if !available.remove(&(
+                anchor,
+                &finding.severity,
+                finding.primary.start,
+                finding.primary.end,
+            )) {
+                return Err(invalid_candidate());
+            }
         }
         Ok(())
     }

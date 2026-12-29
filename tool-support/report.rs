@@ -399,6 +399,13 @@ fn review_location(output: &mut impl Write, location: &Value) -> io::Result<()> 
 
 fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
     let text = |value: &Value| diagnostic_text(value.as_str().unwrap_or(""));
+    if review["root_only"] == true {
+        writeln!(
+            output,
+            "  Root only. Omitted {} dependency findings.",
+            review["omitted_dependency_findings"]
+        )?;
+    }
     let comparison = &review["comparison"];
     if comparison.is_object() {
         writeln!(
@@ -708,8 +715,13 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 if let Some(path) = result["repair"]["path"].as_str() {
                     writeln!(
                         output,
-                        "  Applied repairs to {}. Ordinary checking and linting passed again.",
-                        TerminalText::field(path)
+                        "  Applied repairs to {}. {}",
+                        TerminalText::field(path),
+                        if result["repair"]["relint"] == "failed" {
+                            "Ordinary checking passed. Unselected findings still fail the lint policy."
+                        } else {
+                            "Ordinary checking and linting passed again."
+                        }
                     )?;
                 }
             }

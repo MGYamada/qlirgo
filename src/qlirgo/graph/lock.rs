@@ -288,6 +288,7 @@ pub(super) fn install(
     if expected.is_some() != before.is_some() {
         return Err(problem(format!("{NAME} changed during capture.")));
     }
+    let _scope = crate::tools::ToolScope::enter()?;
     install_file_at(root, NAME, bytes, expected.map(|s| s.2), || {
         for node in graph.nodes.values() {
             node.qrate.held_directory().verify()?;
@@ -295,7 +296,8 @@ pub(super) fn install(
         if state()? != expected || previous(root)?.as_deref() != before {
             return Err(problem(format!("{NAME} changed during capture.")));
         }
-        verify()
+        verify()?;
+        crate::tools::check_interruption()
     })
     .map_err(|failure| match failure {
         FileInstallError::BeforeInstall(d) => d,

@@ -21,3 +21,14 @@ stale directory and its contents, for example with `rm -r -- "$stage"`.
 Host identities on Linux and Android hash an opened `/proc/self/exe`, which identifies the running executable object even after its original pathname is renamed or unlinked. macOS uses the safe `libproc` API for `PROC_PIDREGIONPATHINFO` on an address in the linked executable, then checks the opened image file's device/inode against that kernel-provided vnode. It additionally rejects any vnode status change after process creation, including rename, chmod and in-place writes. Changed, deleted or inaccessible macOS images fail with `tool_identity` instead of reporting a replacement file's digest. The macOS implementation uses the 64-bit Darwin ABI supported by the standard x86_64 and ARM64 bundle, available before the macOS 11 deployment target. Other operating systems fail explicitly until an object identity implementation is provided.
 
 Executable digests remain provenance metadata. Product version, Qleisli version, finite profile and matching source identities retain their separate meanings and do not certify arbitrary selected tools.
+
+## Staged repairs and locks
+
+On Unix, the CLI defers the first SIGINT or SIGTERM while a lint repair
+or lock owns a staging directory. It checks for interruption before the
+atomic rename and removes the private stage on exit. If an interrupt races
+with the rename, inspect the destination before retrying. A second signal,
+SIGKILL or a crash can leave a private `.qlirgo-stage-*` directory in the
+qrate root. After all writers have stopped, inspect its ownership and
+contents. Remove only the abandoned directory you identified. Later runs
+never assume an existing stage belongs to them.

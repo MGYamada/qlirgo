@@ -166,6 +166,7 @@ pub fn replace_file_from<E>(
     name: &str,
     bytes: &[u8],
     mode: u32,
+    group: u32,
     before_install: impl FnOnce() -> Result<(), E>,
 ) -> Result<(), FileInstallError<E>> {
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
@@ -175,14 +176,22 @@ pub fn replace_file_from<E>(
             destination,
             name,
             bytes,
-            Some(mode),
+            Some((mode, Some(group))),
             before_install,
             |_, _| unreachable!("Replacement never uses the no-replace probe"),
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
     {
-        let _ = (staging, destination, name, bytes, mode, before_install);
+        let _ = (
+            staging,
+            destination,
+            name,
+            bytes,
+            mode,
+            group,
+            before_install,
+        );
         Err(output_error("Atomic file installation is unavailable on this platform.").into())
     }
 }
@@ -615,7 +624,7 @@ mod unix {
             root,
             name,
             bytes,
-            replace_mode,
+            replace_mode.map(|mode| (mode, None)),
             before_install,
             |stage, name| fs::renameat_with(stage, name, stage, "complete", RenameFlags::NOREPLACE),
         )
@@ -626,7 +635,7 @@ mod unix {
         root: &InputDirectory,
         name: &str,
         bytes: &[u8],
-        replace_mode: Option<u32>,
+        replace_mode: Option<(u32, Option<u32>)>,
         before_install: impl FnOnce() -> Result<(), E>,
         probe: impl FnOnce(&OwnedFd, &str) -> rustix::io::Result<()>,
     ) -> Result<(), FileInstallError<E>> {
@@ -659,7 +668,25 @@ mod unix {
         candidate
             .write_all(bytes)
             .map_err(|error| write_error(&error))?;
-        if let Some(mode) = replace_mode {
+        if let Some((mode, group)) = replace_mode {
+            if let Some(gid) = group {
+                let current = || {
+                    fs::fstat(&candidate)
+                        .map(|s| s.st_gid)
+                        .map_err(|e| write_error(&e))
+                };
+                if current()? != gid {
+                    if gid == u32::MAX {
+                        return Err(write_error(&"Cannot preserve an invalid source group.").into());
+                    }
+                    fs::fchown(&candidate, None, Some(fs::Gid::from_raw(gid))).map_err(|e| {
+                        write_error(&format!("Cannot preserve source group {gid}. {e}"))
+                    })?;
+                    if current()? != gid {
+                        return Err(write_error(&"The staged file group changed.").into());
+                    }
+                }
+            }
             candidate
                 .set_permissions(Permissions::from_mode(mode))
                 .map_err(|error| write_error(&error))?;

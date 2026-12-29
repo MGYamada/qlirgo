@@ -90,6 +90,10 @@ pub fn run_cli(args: &[OsString]) -> Report {
         if matches!(
             request,
             request::Request::Doctor
+                | request::Request::Qrate {
+                    operation: request::QrateOperation::Lock { .. },
+                    ..
+                }
                 | request::Request::Lint { .. }
                 | request::Request::Format { .. }
                 | request::Request::Document { .. }
