@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exercise the published provisioning helper with signed test inputs.
+  Compare independently verified Cargo handoffs and rehearse interrupted
+  reads and partial coverage offline without changing live approvals.
+
 - Compare published installers and legal files with the signed product
   selected in the pair plan, including historical v0.3.4 inputs.
 

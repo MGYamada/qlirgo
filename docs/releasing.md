@@ -729,7 +729,14 @@ python3 scripts/registry_handoff.py --archive "$handoff" \
   --sha256 "$approved_handoff_sha256" --target "$native_target"
 ```
 
-The command validates the full archive digest, inventory, file modes, sizes
+To investigate reproducibility, pass `--compare-with "$second_handoff"`
+and `--compare-sha256 "$second_approved_sha256"` to the same command.
+It verifies both archives separately and reports package, compiler,
+tracking and executable equality. Neither build receives an installed
+qualification from this comparison. See the
+[offline recovery rehearsal](../.github/paired/recovery.md) for an example.
+
+With a single archive the command validates the full digest, inventory, file modes, sizes
 and individual hashes, and prints the embedded build record. Use the original
 `.crate` files and the exact `bin/` contents in the `crates_io` qualification.
 The archive serves only as internal evidence for this route. Qualify the same

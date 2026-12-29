@@ -28,6 +28,16 @@ jobs:
         run: |
           python3 -I -B peer/.github/paired/test_paired_archives.py
           python3 -I -B peer/.github/paired/test_pair035.py
+          python3 -I -B peer/.github/paired/test_recovery.py
+          python3 -I -B peer/.github/paired/rehearse_recovery.py
+      - name: Compare signed workflow fixtures with the tagged v0.3.5 authorization function
+        env:
+          RUSTUP_TOOLCHAIN: "1.99.1"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo fetch --locked --manifest-path peer/Cargo.toml
+          python3 -I -B peer/.github/paired/check_tagged_installer.py
 
   agent-guidelines:
     name: Check agent guidelines

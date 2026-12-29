@@ -638,6 +638,32 @@ class SupportRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "SHA-256 differs"):
             check_handoff(output, "a" * 64, receipt["target"])
 
+    def test_handoff_comparison_keeps_package_build_and_installation_distinct(self):
+        work, receipt = self.verified_build()
+        cache = (work / "cargo" / "registry" / "cache")
+        cache, = cache.iterdir()
+        binaries = work / "installed/bin"
+        archives = [work.parent / (name + ".tar") for name in ("first", "second")]
+        first = retain_handoff(archives[0], receipt, cache, binaries)
+        tool = binaries / "qlirgo"
+        changed = tool.read_bytes() + b"other build directory"
+        tool.write_bytes(changed)
+        receipt["installed"]["qlirgo"] = dict(sha256=sha256(changed), size=len(changed))
+        second = retain_handoff(archives[1], receipt, cache, binaries)
+        args = ["registry_handoff.py", "--target", receipt["target"], "--archive", str(archives[0]),
+                "--sha256", first["sha256"], "--compare-with", str(archives[1]), "--compare-sha256", second["sha256"]]
+        with patch("sys.argv", args), patch("builtins.print") as emit:
+            handoff_main()
+        result = json.loads(emit.call_args.args[0])
+        self.assertTrue(all(result["packages"].values()))
+        self.assertTrue(result["executables"]["qlidoc"]["identical"])
+        self.assertFalse(result["executables"]["qlirgo"]["identical"])
+        self.assertFalse(result["receipt_transfer"])
+        self.assertEqual(result["installed_qualification"], "not_assessed")
+        for bad in (args[:-2], args[:-1] + [first["sha256"]]):
+            with patch("sys.argv", bad), patch("sys.stderr"), self.assertRaises(SystemExit):
+                handoff_main()
+
     def test_actual_tracking_bytes_are_checked_before_and_after_transfer(self):
         work, receipt = self.verified_build()
         target, rustc = receipt["target"], receipt["rustc"]
