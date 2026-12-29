@@ -17,6 +17,13 @@ stops the job. This retry never runs an installer or repeats a trial.
 
 ## Inputs
 
+The controller verifies the signed tag object in the plan and reads
+`LICENSE`, `NOTICE` and `install.sh` from that commit. Differences in
+the controller's own copies do not affect archive verification. The
+[v0.3.5 workflow](v035.md) shares the archive verifier and enforces its
+own signed inputs. A historical replay still requires an applicable
+approval, retained artifacts and the reviewed default release.
+
 Select the protected main controller separately from both signed release
 commits. The [workflow](../workflows/v034-pair.yml) checks out a pinned
 Qleisli controller and the qlirgo workflow revision. The owner dispatches

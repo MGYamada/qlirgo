@@ -56,8 +56,12 @@ prebuilt [pair trials](pair-trials.md) on all three hosts. Follow the
 download inventory, signed inputs, dispatch and retained observations. Require
 version-specific public records and fresh authorizations for replay and
 [activation](offline-pair-qualification.md). The v0.3.4 pair workflow
-belongs to the prior release. Its private installer still compiles against
-the 0.3.4 tag. For 0.3.5, build the example already in the selected tag.
+builds the private installer against the 0.3.4 tag. Both public pair
+workflows select the reviewed tag object from their plans, bind it to
+the workflow version and compare the installer and bundle legal files
+with that signed commit. Historical trials still require the reviewed
+default, retained artifacts and valid authorization. For 0.3.5, build
+the example already in the selected tag.
 Each installer accepts only its own compiled version and matching paths.
 After separate promotion, repeat verification with `before_promotion` disabled.
 

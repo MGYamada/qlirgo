@@ -206,6 +206,16 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.bundle(TARGETS[0], self.root / "first")
 
+    def test_published_archive_uses_selected_tag_documents(self):
+        archive = self.bundle(TARGETS[0])
+        tagged = {name: (self.source / name).read_bytes() for name in ("LICENSE", "NOTICE")}
+        for name in tagged:
+            (self.source / name).write_bytes(b"later controller")
+            with self.assertRaisesRegex(RuntimeError, "Incorrect " + name):
+                archive_files(self.source, archive, TARGETS[0], documents={**tagged, name: b"different"})
+        files = archive_files(self.source, archive, TARGETS[0], documents=tagged)
+        self.assertEqual({name: files[name] for name in tagged}, tagged)
+
     def test_archive_rejects_duplicate_path_symlink_permissions_and_wrong_license(self):
         original = self.bundle(TARGETS[0])
         with tarfile.open(original) as archive:

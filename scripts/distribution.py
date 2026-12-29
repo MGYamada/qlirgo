@@ -97,7 +97,7 @@ def binary_platform(content, target):
         require(minimum == 11 << 16, "macOS deployment target must be 11.0")
 
 
-def archive_files(source_root, archive_path, target, version=PRODUCT_VERSION):
+def archive_files(source_root, archive_path, target, version=PRODUCT_VERSION, *, documents=None):
     root = bundle_name(target, version)
     expected = {f"{root}/bin/{tool}": 0o755 for tool in TOOLS}
     expected.update({f"{root}/{name}": 0o644 for name in ("LICENSE", "NOTICE")})
@@ -112,7 +112,8 @@ def archive_files(source_root, archive_path, target, version=PRODUCT_VERSION):
             files[label] = archive.extractfile(entry).read()
     require(len(files) == len(expected), "Incomplete binary bundle")
     for name in ("LICENSE", "NOTICE"):
-        require(files[name] == (source_root / name).read_bytes(), "Incorrect " + name)
+        expected_text = (source_root / name).read_bytes() if documents is None else documents[name]
+        require(files[name] == expected_text, "Incorrect " + name)
     for tool in TOOLS:
         binary_platform(files["bin/" + tool], target)
     return files

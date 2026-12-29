@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare published installers and legal files with the signed product
+  selected in the pair plan, including historical v0.3.4 inputs.
+
 - Verify the elan 4.5.0 archive before running its installer on all three
   pair rehearsal hosts, using the same pins as kernel and Lean CI.
 

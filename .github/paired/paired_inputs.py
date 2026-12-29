@@ -210,7 +210,7 @@ def main():
     if sys.argv[1:] == ["matrix"]:
         plan, rows = inputs()
         approval()
-        assets.tag(PEER, plan["peer"])
+        assets.tag(PEER, plan["peer"], versions=assets.VERSIONS)
         assets.public_read(upstream.preflight, plan["release"], SOURCE)
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("matrix=" + encode(dict(include=rows)).decode().strip(), file=out)
