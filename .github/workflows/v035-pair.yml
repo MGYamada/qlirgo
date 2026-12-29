@@ -105,15 +105,10 @@ jobs:
         env:
           SOURCE: ${{ needs.plan.outputs.source }}
         run: git --no-replace-objects worktree add --detach "$MEASURE/product" "$SOURCE"
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+      - uses: ./peer/.github/actions/pinned-elan
         if: matrix.target == 'x86_64-apple-darwin'
         with:
-          lake-package-directory: lean-kernel
-          auto-config: 'false'
-          use-github-cache: 'false'
-          use-mathlib-cache: 'false'
-          build: 'false'
-          test: 'false'
+          toolchain: lean-kernel/lean-toolchain
       - name: Prepare the Linux native trace
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |

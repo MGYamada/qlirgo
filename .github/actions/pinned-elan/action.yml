@@ -1,0 +1,13 @@
+name: Install checksum-pinned elan
+description: Select the elan 4.5.0 asset for this runner before installing the declared Lean toolchain
+inputs:
+  toolchain:
+    description: Path to the reviewed lean-toolchain file
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LEAN_TOOLCHAIN_FILE: ${{ inputs.toolchain }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh" "$LEAN_TOOLCHAIN_FILE"

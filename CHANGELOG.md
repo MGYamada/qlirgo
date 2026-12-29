@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the elan 4.5.0 archive before running its installer on all three
+  pair rehearsal hosts, using the same pins as kernel and Lean CI.
+
 - Verify release tags with prior signed inventories and keep versioned
   signer pins for historical checks and key transitions.
 

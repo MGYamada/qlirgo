@@ -121,15 +121,14 @@ jobs:
             printf 'CARGO_HOME=%s/cargo\n' "$work"
             printf 'QLEISLI_SOURCE_ROOT=%s/support\n' "$work"
           } >> "$GITHUB_ENV"
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          lake-package-directory: upstream/lean-kernel
-          auto-config: 'false'
-          build: 'false'
-          test: 'false'
-          lint: 'false'
-          use-github-cache: 'false'
-          use-mathlib-cache: 'false'
+          path: controller
+          sparse-checkout: .github/actions/pinned-elan
+          persist-credentials: false
+      - uses: ./controller/.github/actions/pinned-elan
+        with:
+          toolchain: upstream/lean-kernel/lean-toolchain
       - name: Build and check the matching native kernel
         working-directory: upstream/lean-kernel
         shell: bash
