@@ -25,6 +25,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "qlidoc.result";
 const HELP: &str = "\
 qlidoc <file.qli|file.md|source-root|--stdlib> [--output=PATH] [--output-format=markdown|html|both] [--document-private-items] [--include-source] [--proofs=PATH] [--format=json]\n\
+qlidoc --example-lines FILE.md --format=json\n\
 qlidoc deploy SITE --target=github-pages --report=PATH --output=PATH [--format=json]\n\
 qlidoc --help\n\
 qlidoc --version\n\
@@ -401,6 +402,30 @@ fn run_with_verifier(
     verify: impl FnOnce(&ToolIdentity) -> Result<(), Diagnostic>,
 ) -> Report {
     let special: Vec<_> = args.iter().filter(|arg| *arg != "--format=json").collect();
+    if special.first().is_some_and(|arg| *arg == "--example-lines") {
+        if special.len() != 2 || args.len() != 3 || !support::report::json_requested(args) {
+            return usage("Use qlidoc --example-lines FILE.md --format=json.");
+        }
+        let capture = || -> Result<Value, Diagnostic> {
+            let tool = ToolIdentity::capture("qlidoc", VERSION)?;
+            let files = capture_markdown(Path::new(special[1]))?;
+            let bytes = files
+                .values()
+                .next()
+                .ok_or_else(|| output_error("Missing Markdown input."))?;
+            let source = std::str::from_utf8(bytes)
+                .map_err(|_| output_error("Markdown input must be UTF-8."))?;
+            let lines = examples::annotation_lines(source);
+            verify(&tool)?;
+            Ok(
+                json!({"tool":tool.to_value(), "lines":lines, "markdown_id":digest_files("qlidoc.markdown.v1", &files)}),
+            )
+        };
+        return match capture() {
+            Ok(result) => Report::ok(FORMAT, "example-lines", result),
+            Err(error) => Report::fail(FORMAT, "example-lines", error, 1),
+        };
+    }
     if special.first().is_some_and(|arg| *arg == "deploy")
         && (!Path::new("deploy").exists()
             || special[1..].iter().any(|arg| {

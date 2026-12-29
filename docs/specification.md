@@ -393,7 +393,14 @@ configuration that was absent from the captured source inputs.
 Developers explicitly select Markdown files and already built tools with
 `python3 scripts/verify_doc_examples.py --root DIR --document PATH --bin-dir DIR --output PATH`.
 Repeat `--document` to include handwritten or generated artifacts. Paths are
-relative to the selected root. The verifier accepts ordinary Markdown files and
+relative to the selected root. The verifier invokes the selected
+`qlidoc --example-lines FILE.md --format=json` for each document. This
+read-only command returns `qlidoc.result` version 1 with command
+`example-lines`, its tool identity, a `qlidoc.markdown.v1` digest of the
+captured file and the ordered one-based annotation lines. The verifier
+requires that the selected lines, including `run` annotations delegated
+to `doc --test`, match exactly before checking examples. It accepts
+ordinary Markdown files and
 rejects links and traversal through the selected root. Unmarked Markdown is
 outside the check. An annotated example starts with a whole-line
 `<!-- qlirgo-example {…} -->` comment and one or more following

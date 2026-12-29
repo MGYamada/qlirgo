@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare the release verifier's selected example lines with qlidoc's
+  Markdown parser, including annotations inside raw HTML and nested lists.
 - Preserve multiline TeX and typeset complete formulas in the declaration
   list. Render vector arrows under the existing content security policy.
   Limit equation work per page and show the full source for rejected commands.
