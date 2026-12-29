@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify release tags with prior signed inventories and keep versioned
+  signer pins for historical checks and key transitions.
+
 - Report named-entry expansion limits with example call sites on both
   compilation paths. Check discarded bits as ignored measurements within
   the exact-zero bounds and explain when classification is unavailable.

@@ -516,11 +516,21 @@ the `gh release view` output carries its SHA-256 `digest`. Compare it with
 For tags from v0.3.3, configure Git for SSH signing with the approved
 release key. The published-release verifier checks the annotated tag's
 embedded name, direct target and signature against
-[the pinned signer](../scripts/release-signers). The verifier checks the
-inventory in both the dispatched checkout and the tagged commit against
-the SHA-256 pin for the v0.3.4 signer file. Review the dispatched verifier
-independently and approve any rotation before changing the pin. Git object
+the preceding signed release's [signer inventory](../scripts/release-signers).
+Starting at v0.3.4, `scripts/verify_publication.py` checks each inventory
+against the SHA-256 for its version range. It walks the reviewed tag objects
+in `SIGNED_RELEASES` using the initial key below. The upgrade-test selection
+and the caller's working copy cannot supply a signing key. Git object
 replacement is disabled during release selection and archiving.
+
+Review the dispatched verifier independently, including the complete list
+of fingerprints in `scripts/test_verify_publication.py`. After publication
+record the reviewed tag object in `SIGNED_RELEASES` before the next release.
+For a rotation, approve the complete replacement inventory and add its
+first version and digest to `SIGNER_INVENTORIES`. Sign the transition tag
+with a previously authorized key. Only after that tag has been verified
+and recorded can the new key sign a subsequent release. Keep earlier
+ranges and tag records for replay and upgrade checks.
 
 The initial key is the
 one that verified the official v0.3.3 tag, object

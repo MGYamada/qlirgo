@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from distribution import TARGETS, bundle_name
+from release_version import release_order
 from verify_publication import (
     HISTORICAL_COMMITS, REVIEWED_032, bind_tag, linked_support_version, tagged_release, verify_downloads,
     verify_latest, verify_signature,
@@ -18,14 +19,19 @@ from verify_publication import (
 
 class PublicationTests(unittest.TestCase):
     def test_signer_inventory_matches_the_reviewed_fingerprint(self):
-        from verify_publication import RELEASE_SIGNERS, SIGNER_INVENTORY
+        from verify_publication import BOOTSTRAP_SIGNERS, SIGNER_INVENTORIES, signer_digest
         import base64
-        data = RELEASE_SIGNERS.read_bytes()
-        self.assertEqual(hashlib.sha256(data).hexdigest(), SIGNER_INVENTORY)
-        fields = data.split()
-        key = base64.b64decode(fields[fields.index(b"ssh-ed25519") + 1], validate=True)
-        fingerprint = base64.b64encode(hashlib.sha256(key).digest()).decode().rstrip("=")
-        self.assertEqual(fingerprint, "TV6bemSJekDGwb/TZfM4uh7ZKWwoqh9x6Pxz+rJAwj0")
+        data = Path(__file__).with_name("release-signers").read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), signer_digest(max(SIGNER_INVENTORIES, key=release_order)))
+        for inventory in (BOOTSTRAP_SIGNERS, data):
+            fingerprints = []
+            for line in inventory.splitlines():
+                principal, scope, algorithm, encoded = line.split()
+                self.assertEqual((principal, scope, algorithm),
+                                 (b"qlirgo-release", b'namespaces="git"', b"ssh-ed25519"))
+                key = base64.b64decode(encoded, validate=True)
+                fingerprints.append(base64.b64encode(hashlib.sha256(key).digest()).decode().rstrip("="))
+            self.assertEqual(fingerprints, ["TV6bemSJekDGwb/TZfM4uh7ZKWwoqh9x6Pxz+rJAwj0"])
 
     def test_only_a_matching_tag_in_verifier_history_is_accepted(self):
         with tempfile.TemporaryDirectory() as work:
@@ -72,7 +78,8 @@ class PublicationTests(unittest.TestCase):
                     tagged_release(root, "0.3.3")
                 signers = Path(keys) / "allowed"
                 signers.write_text("fixture " + key.with_suffix(".pub").read_text())
-                with patch("verify_publication.RELEASE_SIGNERS", signers):
+                with patch("verify_publication.BOOTSTRAP_SIGNERS", signers.read_bytes()), \
+                     patch("verify_publication.SIGNED_RELEASES", {}):
                     git("replace", first, head)
                     try:
                         commit, tagged = tagged_release(root, "0.3.3")
@@ -95,6 +102,62 @@ class PublicationTests(unittest.TestCase):
                     tagged_release(root, version)
             self.assertEqual(git("rev-parse", "HEAD"), head)
             self.assertEqual(git("status", "--porcelain"), "")
+
+    def test_rotation_requires_the_old_key_and_preserves_historical_tags(self):
+        import verify_publication as publication
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", *args,
+                ], cwd=root, text=True).strip()
+
+            def key(name):
+                path = root / name
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(path)], check=True)
+                return path, b"fixture " + path.with_suffix(".pub").read_bytes()
+
+            def sign(version, key):
+                git("-c", "gpg.format=ssh", "-c", f"user.signingkey={key}",
+                    "tag", "-s", "v" + version, "-m", "release")
+                return git("rev-parse", "v" + version)
+
+            def release(version, signers, key):
+                (root / "Cargo.toml").write_text(f'[package]\nname = "qlirgo"\nversion = "{version}"\n')
+                (root / "scripts/release-signers").write_bytes(signers)
+                git("add", "Cargo.toml", "scripts/release-signers")
+                git("commit", "-qm", "release " + version)
+                return sign(version, key)
+
+            git("init", "-q")
+            (root / "scripts").mkdir()
+            old, before = key("old")
+            new, after = key("next")
+            pins = {"0.3.4": hashlib.sha256(before).hexdigest()}
+            tags = {}
+            with patch.object(publication, "BOOTSTRAP_SIGNERS", before), \
+                 patch.object(publication, "SIGNER_INVENTORIES", pins), \
+                 patch.object(publication, "SIGNED_RELEASES", tags):
+                for v in ("0.3.4", "0.3.5"):
+                    tags[v] = release(v, before, old)
+                release("0.3.6", after, new)
+                pins["0.3.6"] = hashlib.sha256(after).hexdigest()
+                with self.assertRaisesRegex(ValueError, "pinned signers"):
+                    tagged_release(root, "0.3.6")
+                git("tag", "-d", "v0.3.6")
+                tags["0.3.6"] = sign("0.3.6", old)
+                with patch.dict(pins, {"0.3.6": pins["0.3.4"]}):
+                    with self.assertRaisesRegex(ValueError, "reviewed pin"):
+                        tagged_release(root, "0.3.6")
+                release("0.3.7", after, new)
+                for v in ("0.3.7", "0.3.6", "0.3.5", "0.3.4"):
+                    self.assertEqual(tagged_release(root, v)[0], git("rev-parse", "v" + v + "^{commit}"))
+                git("update-ref", "refs/tags/v0.3.6", "refs/tags/v0.3.5")
+                with self.assertRaisesRegex(ValueError, "object differs"):
+                    tagged_release(root, "0.3.7")
 
     def test_release_and_upgrade_share_the_reviewed_tag(self):
         commit = REVIEWED_032["qlirgo_commit"]
