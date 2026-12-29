@@ -97,12 +97,94 @@ class GraphCLI(unittest.TestCase):
         self.cli(app, "check", "--locked")
         self.assertEqual(lock.read_bytes(), full)
         module.unlink()
-        self.rejected(app, "check", code="lock_drift")
+        diagnostic = self.rejected(app, "check", code="lock_drift")
+        self.assertIn("(native-checker)", diagnostic["message"])
         self.cli(app, "check", "--trial")
         self.assertEqual(lock.read_bytes(), full)
         self.cli(app, "lock", "--update")
         self.assertEqual(lock.read_bytes(), empty)
         self.cli(app, "check")
+
+    def test_trial_with_unusable_lock_and_no_dependencies(self):
+        app = self.empty_qrate("solo", "solo")
+        lock = app / "Qlirgo.lock"
+        lock.write_bytes(bytes(1_100_000))
+        self.assertIn("graph", self.cli(app, "check", "--trial")["result"])
+        self.assertEqual(lock.stat().st_size, 1_100_000)
+        self.rejected(app, "check", code="limit")
+        lock.unlink()
+        lock.symlink_to("absent")
+        self.cli(app, "check", "--trial")
+        self.assertTrue(lock.is_symlink())
+        self.rejected(app, "check", code="input")
+        lock.unlink()
+        lock.mkdir()
+        self.cli(app, "check", "--trial")
+        self.assertTrue(lock.is_dir())
+        self.rejected(app, "check", code="input")
+
+    def test_upgraded_frontend_and_local_edits(self):
+        app = self.empty_qrate("app", "app", '[dependencies]\nalpha={path="../alpha"}\nbeta={path="../beta"}\n')
+        alpha = self.empty_qrate("alpha", "alpha")
+        self.empty_qrate("beta", "beta")
+        self.cli(app, "lock")
+        lock = app / "Qlirgo.lock"
+        text = lock.read_text()
+        data = tomllib.loads(text)
+        for row in data["qrate"]:
+            if "instance-id" in row:
+                text = text.replace(row["instance-id"], "sha256:" + "1" * 64)
+        lock.write_text(text)
+        self.rejected(app, "check", code="lock_drift")
+        old = text.replace(f'frontend = "{data["frontend"]}"', 'frontend = "0.3.4"')
+        old = old.replace(data["std-content-id"], "sha256:" + "2" * 64)
+        lock.write_text(old)
+        d = self.rejected(app, "check", code="lock_toolchain")
+        self.assertIn(f'Recorded with 0.3.4, checking with {data["frontend"]}', d["message"])
+        for name in ("alpha", "beta"):
+            self.assertNotIn(name, d["message"])
+        for malformed in (old + old[old.rfind("[[qrate]]"):],
+                          old.replace("instance-id", "unknown-id")):
+            lock.write_text(malformed)
+            self.rejected(app, "check", code="lock_drift")
+        lock.write_text(old)
+        (alpha / "docs/note").write_text("edited")
+        d = self.rejected(app, "check", code="lock_drift")
+        self.assertIn("alpha", d["message"])
+        self.assertNotIn("beta", d["message"])
+        self.assertEqual(lock.read_text(), old)
+
+    def test_nested_manifest_context(self):
+        app = self.empty_qrate("app", "app", '[dependencies]\nlib={path="../lib"}\n')
+        lib = self.empty_qrate("lib", "lib")
+        valid = 'schema-version=2\n[qrate]\nedition="2026"\n'
+        for directory, label in (("tests", "Qlirgo.toml"), ("docs", "Qargo.toml"), ("src", "Qlirgo.toml")):
+            fixture = lib / directory / "fixture" / label
+            fixture.parent.mkdir()
+            fixture.write_text(valid)
+            self.cli(app, "check", "--trial")
+            for text, line in [("# old fixture\nnot toml", 2), ("schema-version=1", 1),
+                               (valid.replace("2026", "2027"), 3), (valid + "[dependencies]\n", 4)]:
+                with self.subTest(text=text, fixture=fixture):
+                    fixture.write_text(text)
+                    d = self.rejected(app, "check", "--trial", code="invalid_graph")
+                    self.assertIn("app -> lib", d["message"])
+                    self.assertEqual(d["primary"]["path"], f"../lib/{directory}/fixture/{label}")
+                    self.assertEqual(d["primary"]["line"], line)
+                    self.assertTrue(d["suggestion"])
+            fixture.unlink()
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS firmlink")
+    def test_lock_overlap_across_firmlink(self):
+        lib = self.empty_qrate("lib", "lib").resolve()
+        alias = Path("/System/Volumes/Data") / lib.relative_to("/")
+        if not alias.exists() or not alias.samefile(lib) or alias.resolve() == lib:
+            self.skipTest("test directory has no distinct data volume spelling")
+        app = lib / "tests/app"
+        via_data = os.path.relpath(alias, app)
+        self.empty_qrate("lib/tests/app", "app", f'[dependencies]\nlib={{path="{via_data}"}}\n')
+        (app / "Qlirgo.toml").rename(app / "Example.toml")
+        self.assert_lock_overlap(app, "lib", "--manifest-path=Example.toml")
 
     def test_alias_package_hint(self):
         self.empty_qrate("my-gates", "my-gates")

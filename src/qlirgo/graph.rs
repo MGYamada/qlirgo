@@ -1,5 +1,6 @@
 //! Offline qrate selection, lock effects and the bound ordinary graph report.
 mod lock;
+mod nested;
 mod repair;
 mod resolve;
 
@@ -182,6 +183,19 @@ fn coverage(graph: &Graph, binding: &Binding) -> Result<Value, Diagnostic> {
 }
 
 pub(super) fn has_lock(qrate: &CapturedQrate) -> Result<bool, Diagnostic> {
+    // Selecting the graph path must never open the lock, even for a trial
+    // after removing the final dependency.
+    #[cfg(unix)]
+    {
+        use rustix::fs::{AtFlags, statat};
+        let held = qrate.held_directory().held_file()?;
+        match statat(&held, lock::NAME, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(true),
+            Err(rustix::io::Errno::NOENT) => Ok(false),
+            Err(e) => Err(error("input", "qlirgo", e.to_string())),
+        }
+    }
+    #[cfg(not(unix))]
     Ok(lock::previous(qrate.held_directory())?.is_some())
 }
 

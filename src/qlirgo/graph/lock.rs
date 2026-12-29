@@ -87,11 +87,107 @@ pub(super) fn previous(dir: &InputDirectory) -> Result<Option<Vec<u8>>, Diagnost
     dir.read_regular_if_exists(OsStr::new(NAME))
 }
 
-fn tool_only(changed: &[&str]) -> bool {
-    !changed.is_empty()
-        && changed
-            .iter()
-            .all(|k| *k == "frontend-image" || *k == "native-checker" || *k == "route")
+// Only the diagnostic compares a normalized view. Acceptance always checks
+// the complete canonical lock bytes, including every derived instance ID.
+fn changes(graph: &Graph, old: &toml::Table, new: &toml::Table) -> Result<String, Diagnostic> {
+    let mut changed: Vec<_> = new
+        .keys()
+        .chain(old.keys().filter(|key| !new.contains_key(*key)))
+        .filter(|key| *key != "qrate" && old.get(*key) != new.get(*key))
+        .map(|k| k.to_owned())
+        .collect();
+    let semantic_change = changed
+        .iter()
+        .any(|key| matches!(key.as_str(), "frontend" | "std-content-id"));
+    let tool_only = !changed.is_empty()
+        && changed.iter().all(|key| {
+            matches!(
+                key.as_str(),
+                "frontend" | "frontend-image" | "std-content-id" | "native-checker" | "route"
+            ) && old.get(key).is_some_and(toml::Value::is_str)
+                && new.get(key).is_some_and(toml::Value::is_str)
+        });
+    let previous = old.get("qrate").and_then(toml::Value::as_array);
+    let rows = new.get("qrate").and_then(toml::Value::as_array);
+    let same = |a: &toml::Value, b: &toml::Value| {
+        if a == b {
+            return true;
+        }
+        if !semantic_change || b.get("instance-id").is_none() {
+            return false;
+        }
+        let valid_id = a
+            .get("instance-id")
+            .and_then(toml::Value::as_str)
+            .and_then(|s| s.strip_prefix("sha256:"))
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()));
+        valid_id
+            && a.as_table().zip(b.as_table()).is_some_and(|(old, new)| {
+                old.len() == new.len()
+                    && new
+                        .iter()
+                        .all(|(key, value)| key == "instance-id" || old.get(key) == Some(value))
+            })
+    };
+    if tool_only
+        && previous.zip(rows).is_some_and(|(before, after)| {
+            before.len() == after.len() && before.iter().zip(after).all(|(a, b)| same(a, b))
+        })
+    {
+        let version = if old.get("frontend") != new.get("frontend") {
+            format!(
+                " Recorded with {}, checking with {}.",
+                old["frontend"].as_str().unwrap_or_default().escape_debug(),
+                new["frontend"].as_str().unwrap_or_default()
+            )
+        } else {
+            String::new()
+        };
+        let mut diagnostic = error(
+            "lock_toolchain",
+            "qlirgo",
+            format!(
+                "{NAME} records the same graph with different checking tools ({}).{version} No locked local input changed.",
+                changed.join(", ")
+            ),
+        );
+        diagnostic.suggestion = Some("Use qlirgo check --trial to inspect this toolchain. Review it before running qlirgo lock --update.".into());
+        return Err(diagnostic);
+    }
+    for node in rows.into_iter().flatten() {
+        let before =
+            previous.and_then(|rows| rows.iter().find(|row| row.get("name") == node.get("name")));
+        if before.is_some_and(|a| same(a, node)) {
+            continue;
+        }
+        let name = node["name"].as_str().unwrap_or("qrate");
+        changed.push(name.into());
+        // The lock has one digest per dependency, no historical file list.
+        // Report candidates only for dependencies with changed content.
+        if before.is_some_and(|row| row.get("content-id") != node.get("content-id"))
+            && name != graph.root
+        {
+            let candidates = graph.nodes[name]
+                .qrate
+                .files()
+                .keys()
+                .filter(|label| editor_artifact(label))
+                .take(3)
+                .map(|label| format!("{label:?}"))
+                .collect::<Vec<_>>();
+            if !candidates.is_empty() {
+                changed.push(format!(
+                    "check captured artifacts in {name}: {}",
+                    candidates.join(", ")
+                ));
+            }
+        }
+    }
+    if changed.is_empty() {
+        Ok("noncanonical lock or inventory".into())
+    } else {
+        Ok(changed.join(", "))
+    }
 }
 
 pub(super) fn drift(graph: &Graph, previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {
@@ -104,78 +200,10 @@ pub(super) fn drift(graph: &Graph, previous: Option<&[u8]>, expected: &[u8]) -> 
             text.parse::<toml::Table>().ok()
         };
         let reason = match (parse(bytes), parse(expected)) {
-            (Some(old), Some(new)) => {
-                let keys: Vec<_> = new
-                    .iter()
-                    .filter(|(key, value)| old.get(*key) != Some(*value))
-                    .map(|(key, _)| key.as_str())
-                    .collect();
-                if old.len() == new.len()
-                    && new.keys().all(|k| old.contains_key(k))
-                    && tool_only(&keys)
-                {
-                    let mut diagnostic = error(
-                        "lock_toolchain",
-                        "qlirgo",
-                        format!(
-                            "{NAME} records the same graph with different checking tools ({}).",
-                            keys.join(", ")
-                        ),
-                    );
-                    diagnostic.suggestion = Some("Use qlirgo check --trial to inspect this toolchain. Review it before running qlirgo lock --update.".into());
-                    return diagnostic;
-                }
-                let mut changed = Vec::new();
-                for (key, value) in &new {
-                    if key != "qrate" && old.get(key) != Some(value) {
-                        changed.push(key.to_owned());
-                    }
-                }
-                if let Some(nodes) = new.get("qrate").and_then(toml::Value::as_array) {
-                    for node in nodes {
-                        if !old
-                            .get("qrate")
-                            .and_then(toml::Value::as_array)
-                            .is_some_and(|rows| rows.contains(node))
-                        {
-                            let name = node["name"].as_str().unwrap_or("qrate");
-                            changed.push(name.into());
-                            // The lock has one digest per dependency, no historical file list.
-                            // Report candidates only for dependencies with changed content.
-                            let previous = old
-                                .get("qrate")
-                                .and_then(toml::Value::as_array)
-                                .and_then(|rows| {
-                                    rows.iter().find(|row| row.get("name") == node.get("name"))
-                                });
-                            if previous
-                                .is_some_and(|row| row.get("content-id") != node.get("content-id"))
-                                && name != graph.root
-                            {
-                                let candidates = graph.nodes[name]
-                                    .qrate
-                                    .files()
-                                    .keys()
-                                    .filter(|label| editor_artifact(label))
-                                    .take(3)
-                                    .map(|label| format!("{label:?}"))
-                                    .collect::<Vec<_>>();
-                                if !candidates.is_empty() {
-                                    changed.push(format!(
-                                        "check captured artifacts in {name}: {}",
-                                        candidates.join(", ")
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                }
-                if changed.is_empty() {
-                    "noncanonical lock or inventory".into()
-                } else {
-                    changed.join(", ")
-                }
-            }
+            (Some(old), Some(new)) => match changes(graph, &old, &new) {
+                Ok(reason) => reason,
+                Err(diagnostic) => return diagnostic,
+            },
             _ => "invalid lock".into(),
         };
         error(

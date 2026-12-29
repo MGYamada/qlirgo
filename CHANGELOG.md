@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Locate invalid nested graph manifests and avoid repeated spelling checks
+  on the same path. Reject lock overlap across directory aliases. Keep
+  trials independent of lock contents, name removed bindings and separate
+  toolchain upgrades from concurrent dependency changes.
 - Guard formatter files and overrides against excessive TOML nesting.
   Report dependency manifest locations relative to the starting qrate,
   locate invalid control characters and scope dependency suggestions.

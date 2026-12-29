@@ -1,6 +1,6 @@
 //! Resolve each declared path relative to its owner. The filesystem is used
 //! only in this capture phase. No lockfile or ancestor can redirect an edge.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use super::super::{
@@ -24,7 +24,8 @@ pub(super) struct Graph {
     directories: BTreeMap<(u64, u64), String>,
     root_path: PathBuf,
     pub(super) lock_overlap: Option<String>,
-    source_path: PathBuf,
+    root_ancestors: BTreeSet<(u64, u64)>,
+    source_id: (u64, u64),
     pub(super) nested_dependency: bool,
     total: usize,
 }
@@ -35,10 +36,16 @@ fn invalid(detail: impl Into<String>) -> Diagnostic {
 
 fn directory(base: &Path, path: &str) -> Result<PathBuf, Diagnostic> {
     let mut result = base.to_owned();
+    // Cache only within this one declared path, including prefixes later
+    // cancelled by `..`. A different edge or capture gets a fresh check.
+    let mut verified = BTreeSet::new();
     for part in Path::new(path).components() {
         match part {
             Component::Normal(name) => {
                 result.push(name);
+                if verified.contains(result.as_os_str()) {
+                    continue;
+                }
                 if !std::fs::symlink_metadata(&result).is_ok_and(|m| m.is_dir()) {
                     return Err(invalid(format!(
                         "Missing or indirect dependency directory {path:?}"
@@ -49,6 +56,7 @@ fn directory(base: &Path, path: &str) -> Result<PathBuf, Diagnostic> {
                         "Use the on-disk spelling of dependency directory {path:?}."
                     )));
                 }
+                verified.insert(result.as_os_str().to_owned());
             }
             Component::ParentDir if result.pop() => {}
             Component::CurDir => {}
@@ -56,6 +64,23 @@ fn directory(base: &Path, path: &str) -> Result<PathBuf, Diagnostic> {
         }
     }
     Ok(result)
+}
+
+// Firmlinks and bind mounts can give an ancestor multiple canonical names.
+fn ancestor_identities(path: &Path) -> Result<BTreeSet<(u64, u64)>, Diagnostic> {
+    path.ancestors()
+        .map(|ancestor| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let m = std::fs::metadata(ancestor)
+                    .map_err(|e| invalid(format!("Cannot inspect ancestor {ancestor:?}: {e}")))?;
+                Ok((m.dev(), m.ino()))
+            }
+            #[cfg(not(unix))]
+            InputDirectory::open(ancestor)?.identity()
+        })
+        .collect()
 }
 
 fn require_target(
@@ -91,7 +116,8 @@ impl Graph {
             nodes: BTreeMap::new(),
             directories: BTreeMap::new(),
             root_path: root.directory().to_owned(),
-            source_path: root.directory().join(&root.manifest().source.root),
+            root_ancestors: ancestor_identities(root.directory())?,
+            source_id: root.held_source().identity()?,
             nested_dependency: false,
             lock_overlap: None,
             total: 0,
@@ -135,19 +161,18 @@ impl Graph {
             }
         }
         // Check every physical copy, even if equal logical nodes are coalesced.
-        if !stack.is_empty() && qrate.directory().starts_with(&self.source_path) {
-            self.nested_dependency = true;
-        }
-        if !stack.is_empty() && self.root_path.starts_with(qrate.directory()) {
-            let m = qrate.manifest();
-            for root in [&m.source, &m.tests, &m.docs] {
-                let input = std::fs::canonicalize(qrate.directory().join(&root.root))
-                    .map_err(|e| invalid(format!("Cannot resolve {name} input directory: {e}")))?;
-                if self.root_path.starts_with(input) {
-                    self.lock_overlap = Some(name.clone());
-                }
+        if !stack.is_empty() {
+            self.nested_dependency |=
+                ancestor_identities(qrate.directory())?.contains(&self.source_id);
+            if qrate
+                .input_identities
+                .iter()
+                .any(|id| self.root_ancestors.contains(id))
+            {
+                self.lock_overlap = Some(name.clone());
             }
         }
+        super::nested::validate(&qrate, &self.root_path, &route)?;
         self.directories
             .insert(qrate.held_directory().identity()?, name.clone());
         stack.push(name.clone());

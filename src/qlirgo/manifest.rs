@@ -73,6 +73,7 @@ pub(super) struct CapturedQrate {
     sources: FrozenSources,
     held_directory: InputDirectory,
     held_source: InputDirectory,
+    pub(super) input_identities: Vec<(u64, u64)>,
     proofs: Option<Files>,
 }
 
@@ -625,6 +626,10 @@ fn capture_inputs(
             sources,
             held_directory: held_directory.clone(),
             held_source: held_roots[0].clone(),
+            input_identities: held_roots
+                .iter()
+                .map(InputDirectory::identity)
+                .collect::<Result<_, _>>()?,
             proofs,
         })
     })
