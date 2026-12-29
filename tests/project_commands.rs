@@ -568,6 +568,7 @@ fn doctor_distinguishes_incompatible_version_json_from_a_failed_probe() {
         let output = Command::new(&isolated)
             .current_dir(home.path())
             .env_remove("QLEISLI_KERNEL")
+            .env_remove("PATH")
             .args(["doctor", "--format=json"])
             .output()
             .unwrap();
@@ -898,10 +899,48 @@ fn human_diff_keeps_source_tabs_but_escapes_path_tabs_and_bidi() {
 }
 
 #[test]
+fn dependency_manifest_locations_are_relative_to_the_starting_qrate() {
+    let home = tempfile::tempdir().unwrap();
+    for name in ["app", "kit", "lib"] {
+        report(home.path(), &["new", name], 0);
+    }
+    for (name, dep) in [("app", "kit"), ("kit", "lib")] {
+        let file = home.path().join(name).join("Qlirgo.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(
+            &file,
+            format!("{text}\n[dependencies]\n{dep} = {{path='../{dep}'}}\n"),
+        )
+        .unwrap();
+    }
+    let app = home.path().join("app");
+    fs::write(
+        home.path().join("lib/Qlirgo.toml"),
+        "schema-version = 2\nbad = ]\n",
+    )
+    .unwrap();
+    let d = &report(&app, &["check", "--trial"], 1)["diagnostics"][0];
+    assert_eq!(d["primary"]["path"], "../lib/Qlirgo.toml");
+    assert_eq!(d["primary"]["line"], 2);
+    assert_eq!(d["primary"]["column"], 7);
+    let human = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
+        .current_dir(app)
+        .args(["check", "--trial"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8(human.stderr)
+            .unwrap()
+            .starts_with("../lib/Qlirgo.toml:2:7:")
+    );
+}
+
+#[test]
 fn init_reports_loose_sources_without_moving_them() {
     let home = tempfile::tempdir().unwrap();
     let main = home.path().join("main.qli");
     fs::write(&main, "unfinished").unwrap();
+    fs::write(home.path().join("._main.qli"), "metadata").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_qlirgo"))
         .current_dir(home.path())
         .args(["init", "--name=legacy"])
@@ -914,6 +953,7 @@ fn init_reports_loose_sources_without_moving_them() {
         "{text}"
     );
     assert!(!text.contains("Set [source].root"));
+    assert!(!text.contains("._main.qli"));
     assert_eq!(fs::read_to_string(main).unwrap(), "unfinished");
     assert!(!home.path().join("src/main.qli").exists());
 }

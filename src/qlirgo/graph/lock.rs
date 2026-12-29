@@ -1,6 +1,9 @@
 //! Canonical, portable lock bytes. Reading a lock can only detect drift.
 //! The checker never consumes a lock as a source or as prior evidence.
-use super::super::{error, manifest::Dependency};
+use super::super::{
+    error,
+    manifest::{Dependency, editor_artifact},
+};
 use super::resolve::Graph;
 use crate::report::Diagnostic;
 use crate::snapshot::{Files, InputDirectory, digest_files};
@@ -89,24 +92,6 @@ fn tool_only(changed: &[&str]) -> bool {
         && changed
             .iter()
             .all(|k| *k == "frontend-image" || *k == "native-checker" || *k == "route")
-}
-
-fn editor_artifact(s: &str) -> bool {
-    let name = match s.rfind('/') {
-        Some(idx) => &s[idx + 1..],
-        None => s,
-    };
-    if name == ".DS_Store" || name == "Thumbs.db" {
-        return true;
-    }
-    if name.starts_with("._") {
-        return true;
-    }
-    if name.ends_with('~') {
-        return true;
-    }
-    name.strip_prefix('.')
-        .is_some_and(|rest| rest.ends_with(".swp"))
 }
 
 pub(super) fn drift(graph: &Graph, previous: Option<&[u8]>, expected: &[u8]) -> Diagnostic {

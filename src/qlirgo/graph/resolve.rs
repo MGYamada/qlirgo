@@ -184,6 +184,12 @@ impl Graph {
                     _ => canonical,
                 };
                 let child = manifest::capture_graph(Some(&label)).map_err(|mut d| {
+                    if let Some(location) = &mut d.primary {
+                        location.path =
+                            super::relative_source(&self.root_path, &path.join(&location.path))
+                                .to_string_lossy()
+                                .into_owned();
+                    }
                     d.message = format!("{next}. {}", d.message);
                     d
                 })?;

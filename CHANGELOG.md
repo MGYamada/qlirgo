@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Guard formatter files and overrides against excessive TOML nesting.
+  Report dependency manifest locations relative to the starting qrate,
+  locate invalid control characters and scope dependency suggestions.
+  Explain directory arguments to `--manifest-path` and avoid editor
+  artifacts in `init` hints. Update the 0.3.5 installation instructions.
+
 - Verify the published v0.3.5 pair on both registry and prebuilt routes.
   Check the retained Cargo installations and both signed releases before
   native trials. Keep replay and installed checks separately authorized.

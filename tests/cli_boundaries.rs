@@ -529,6 +529,95 @@ fn manifest_errors_and_suggestions_have_readable_locations_and_lines() {
 }
 
 #[test]
+fn manifest_hints_follow_the_offending_field_or_argument() {
+    let root = qrate();
+    let path = root.path().join("Qlirgo.toml");
+    let args = ["metadata", "--manifest-path", path.to_str().unwrap()];
+    for control in ['\x01', '\r'] {
+        fs::write(&path, format!("{MANIFEST}# a{control}b\n")).unwrap();
+        let d = &json(&qlirgo(&args))["diagnostics"][0];
+        assert_eq!(d["id"], "invalid_manifest");
+        assert_eq!(d["primary"]["column"], 4);
+        assert!(
+            d["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("U+{:04X}", u32::from(control))),
+            "{d}"
+        );
+    }
+    for (src, hint) in [
+        (
+            format!(
+                "{}\n[dependencies]\nlib={{path='../lib'}}\n",
+                MANIFEST.replace("[qrate]", "[qrate]\nauthors=['a']")
+            ),
+            false,
+        ),
+        (
+            format!("{MANIFEST}\n[dependencies]\nlib = {{path=false}}\n"),
+            true,
+        ),
+        (
+            format!("{MANIFEST}\n[dependencies.lib]\nversion='0.1.0'\n"),
+            true,
+        ),
+    ] {
+        fs::write(&path, src).unwrap();
+        let d = &json(&qlirgo(&args))["diagnostics"][0];
+        assert_eq!(d["id"], "invalid_manifest");
+        assert_eq!(
+            d["suggestion"]
+                .as_str()
+                .is_some_and(|s| s.contains("[dependencies]")),
+            hint,
+            "{d}"
+        );
+    }
+    let out = qlirgo(&["check", "--manifest-path", root.path().to_str().unwrap()]);
+    let msg = json(&out)["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        msg.contains("--manifest-path") && msg.contains("Qlirgo.toml") && !msg.contains("symlink"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn nested_formatter_options_fail_before_toml_decoding() {
+    let root = qrate();
+    let key = vec!["a"; 79].join(".");
+    let value = (0..79).fold("1".to_owned(), |v, _| format!("{{{key}={v}}}"));
+    let assignment = format!("x={value}");
+    let config = root.path().join("src/qlifmt.toml");
+    for file in [false, true] {
+        if file {
+            fs::write(&config, &assignment).unwrap();
+        }
+        for (bin, args) in [
+            (env!("CARGO_BIN_EXE_qlirgo"), ["fmt", "--check"]),
+            (env!("CARGO_BIN_EXE_qlifmt"), ["--check", "src"]),
+        ] {
+            let mut cmd = Command::new(bin);
+            cmd.current_dir(root.path()).args(args).arg("--format=json");
+            if !file {
+                cmd.arg(format!("--config-option={assignment}"));
+            }
+            let out = cmd.output().unwrap();
+            let d = &json(&out)["diagnostics"][0];
+            assert_eq!(d["id"], "invalid_format_config", "{bin}: {d}");
+            assert!(
+                d["message"].as_str().unwrap().contains("nesting limit"),
+                "{d}"
+            );
+            assert!(out.status.code().is_some_and(|v| v != 0));
+        }
+    }
+}
+
+#[test]
 fn dependencies_diagnose_the_failed_rule() {
     let root = qrate();
     let path = root.path().join("Qlirgo.toml");

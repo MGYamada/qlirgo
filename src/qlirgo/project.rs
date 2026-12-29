@@ -191,7 +191,8 @@ fn direct_source(root: &InputDirectory) -> Option<String> {
         let Ok(name) = entry.file_name().to_str() else {
             continue;
         };
-        if Path::new(name).extension().is_some_and(|ext| ext == "qli")
+        if !manifest::editor_artifact(name)
+            && Path::new(name).extension().is_some_and(|ext| ext == "qli")
             && first.as_deref().is_none_or(|old| name < old)
             && statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)
                 .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)

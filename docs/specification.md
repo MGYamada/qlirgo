@@ -104,7 +104,7 @@ The [ecosystem policy](ecosystem-policy.md) adopts a curated stdlib center with 
 
 Qlirgo starts from one local Qleisli qrate. The check and lock operations also capture its local dependencies. Cargo builds, packages, and installs the Rust executables outside qlirgo operations; no qlirgo command invokes it. crates.io distribution does not add a qlirgo registry or Cargo-backed qrate operations. Qlirgo has no Rust target, version solver, registry, downloads, publishing or shell hooks. Zero .qli or .qlt files are supported. Each standard qrate includes src/smoke.qli, a minimal unitary identity operation used to exercise qrate management, and no .qlt files. Each complete Rust engine, CLI, and Rust test sources belong to its qrate and are captured as raw inputs. Each engine builds from its own qrate and Rust workspace plus the neutral modules in `tool-support/`. These modules belong to each Rust project snapshot. A tool has no build or runtime dependency on either peer. Developer Cargo configuration lives outside the qrates in the repository root and rust/<tool>/Cargo.toml. Capturing .rs files does not authorize qlirgo to compile or run them.
 
-Before TOML decoding, manifest inputs use the Qleisli nesting limit of 64. A syntax or field decoding error identifies the captured manifest and its original TOML location.
+Before TOML decoding, manifest inputs use the Qleisli nesting limit of 64. A syntax or field decoding error identifies the captured manifest and its original TOML location. Dependency advice applies to errors in the dependency entries. A path in a dependency diagnostic is relative to the starting qrate.
 
 A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, a QLT test root, a documentation root, and deterministic local identity/build metadata. All three roots must exist as directories, may be empty, are UTF-8 qrate-relative paths, and must not escape the qrate, traverse symlinks, overlap each other, or include the reserved target directory. Directory identity and ancestors are checked using the actual filesystem semantics: differently spelled aliases cannot select the same directory, overlap another declared root, or include generated target output. Distinct case-sensitive directories are not rejected merely because their names differ only in case. Unsupported schema versions and unknown fields are rejected.
 
@@ -1118,6 +1118,9 @@ always uses the JSON envelope when `--format=json` is supplied.
 ### Formatter configuration
 
 Use `--config=PATH` to select an explicit UTF-8 TOML file up to 64 KiB.
+Both configuration files and `--config-option` assignments use the manifest
+nesting limit of 64 before TOML decoding. Deeper input produces
+`invalid_format_config`.
 Without it, `qlifmt` looks for `qlifmt.toml` or `.qlifmt.toml` in the
 selected directory, a single file's parent, or the common parent of
 explicit inputs. `qlirgo fmt` discovers settings at its selected source

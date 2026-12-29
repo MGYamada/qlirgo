@@ -49,7 +49,7 @@ It names `qleisli_version`, `qlirgo_version`, `edition`, `qrate_schema`, `profil
 for ordinary verification. `rinfty.format` is `rinfty-sparse-v1`.
 For 0.3.2 through 0.3.5, `rinfty.read` lists `word_u64` and `wide_gmp` in that order and
 `rinfty.write` is `wide_gmp`. The 0.3.1 rehearsal reads and writes `word_u64`.
-All four declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
+All declare `max_wire_bytes` of 262144, `max_terms` of 4096 and
 `max_exponent` of 1000000 in `rinfty`.
 Each declaration describes a reviewed profile. The separate wide fixture and
 package tests establish the behavior of the exact runtime on each host.

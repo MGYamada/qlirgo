@@ -40,8 +40,8 @@ the distributor. A checker override cannot repair missing or expired records.
 The tracked Cargo installation currently limits qualified native operations
 to `qlirgo doctor` and `qlirgo check`. Qlirgo 0.3.5 also binds
 [offline graph locks](https://github.com/MGYamada/qlirgo/blob/v0.3.5/docs/qrate-graph-contract.md)
-to this selected pair. It refuses `qlirgo lint`, `qlirgo build`
-and `qlirgo doc --test`. Standalone `qlilint` checks nonempty sources with
+to this selected pair. It refuses native `qlirgo lint`, `qlirgo build`
+and `qlirgo doc --test`. Syntax-only linting of a graph root is available. Standalone `qlilint` checks nonempty sources with
 the matching native checker you select through `QLEISLI_KERNEL`. It operates
 outside installed-pair qualification and does not verify the registry
 records or authenticate that executable. Select a trusted checker yourself.
