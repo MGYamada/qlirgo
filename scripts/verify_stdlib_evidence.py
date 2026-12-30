@@ -19,7 +19,7 @@ from verify_release import QLEISLI_VERSION, expected_std, input_id, require, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "qrates/qlidoc/src/evidence"
-ALIGNED_RELEASES = ("0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5")
+ALIGNED_RELEASES = ("0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6")
 OUTPUT_LIMIT = 1 << 20
 SOURCE_LIMIT = 1 << 20
 MANIFEST = (b'schema-version = 2\n[qrate]\nname = "stdlib-example"\nversion = "0.1.0"\n'
@@ -314,6 +314,28 @@ def stage_evidence(args):
     return stage_v032.stage(ROOT, args.stage_v032, replay=replay)
 
 
+def stage_v036_evidence(args):
+    import stage_v036
+
+    source, upstream = args.stage_v036
+    require(args.plan is None and args.proof_source is None and args.qleisli_version == stage_v036.VERSION,
+            "Use the built-in plan with the same 0.3.6 source and proof checkout")
+    require(args.qlirgo_sha256 is not None, "Supply the reviewed 0.3.6 bootstrap executable digest")
+
+    def replay(path, expected_driver):
+        require(digest(EVIDENCE / "Docproof.lean") == expected_driver, "Different proof driver")
+        selected = argparse.Namespace(**vars(args))
+        selected.plan = path
+        result = verify(selected)
+        require(result["tools"] == {key: getattr(args, key + "_sha256")
+                                    for key in ("qlirgo", "checker", "qleisli")}
+                and digest(EVIDENCE / "Docproof.lean") == expected_driver,
+                "Replay differs from selected 0.3.6 tools or driver")
+        return record_bytes(result)
+
+    return stage_v036.stage(ROOT, source, upstream=upstream, replay=replay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("qleisli-source", "qleisli", "checker", "qlirgo", "lean-bin"):
@@ -332,8 +354,13 @@ def main():
     destination.add_argument("--check", type=Path)
     destination.add_argument("--stage-v032", metavar="QLIRGO_COMMIT",
                              help="Replay and print a local 0.3.2 child commit without updating refs")
+    destination.add_argument("--stage-v036", nargs=2, metavar=("QLIRGO_COMMIT", "QLEISLI_COMMIT"),
+                             help="Bind a fresh stdlib replay to an unpublished 0.3.6 source companion")
     args = parser.parse_args()
     try:
+        if args.stage_v036 is not None:
+            print(stage_v036_evidence(args))
+            return
         if args.stage_v032 is not None:
             print(stage_evidence(args))
             return

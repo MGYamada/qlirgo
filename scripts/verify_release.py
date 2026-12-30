@@ -698,8 +698,13 @@ def verify(source_root, bin_dir, qleisli_source_root=None, versions=DEFAULT_VERS
 
 
 def verify_source_pair(source_root, bin_dir, qleisli_source_root):
-    """Exercise the same runtime checks on the unpublished 0.3.5 companion."""
-    from stage_v035 import LOCKS, VERSION
+    """Exercise the same runtime checks on a pinned, unpublished companion."""
+    version = tomllib.loads((source_root / "Cargo.toml").read_text())["package"]["version"]
+    if version == "0.3.6":
+        from stage_v036 import LOCKS, VERSION
+    else:
+        require(version == "0.3.5", "Unsupported rehearsal version")
+        from stage_v035 import LOCKS, VERSION
     for workspace, digest in LOCKS.items():
         lock = source_root / workspace / "Cargo.lock"
         require(hashlib.sha256(lock.read_bytes()).hexdigest() == digest, "Source pair lock drift: " + workspace)

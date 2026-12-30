@@ -14,6 +14,18 @@ pub(super) struct LineRange {
 }
 
 impl LineRange {
+    pub fn expand(mut self, units: &[Self]) -> Self {
+        let first = units.partition_point(|u| u.end < self.start);
+        for unit in &units[first..] {
+            if unit.start > self.end {
+                break;
+            }
+            self.start = self.start.min(unit.start);
+            self.end = self.end.max(unit.end);
+        }
+        self
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         let number = |text: &str| {
             text.bytes()
@@ -59,11 +71,7 @@ impl SourceLines {
         Ok(())
     }
 
-    pub fn expand(
-        &self,
-        mut requested: LineRange,
-        units: impl IntoIterator<Item = Span>,
-    ) -> LineRange {
+    pub fn units(&self, units: impl IntoIterator<Item = Span>) -> Vec<LineRange> {
         let mut ranges: Vec<_> = units
             .into_iter()
             .map(|span| LineRange {
@@ -75,20 +83,15 @@ impl SourceLines {
 
         // Merge units sharing a physical line before testing intersection.
         // Selecting the end of a chain also includes its earlier units.
-        let mut ranges = ranges.into_iter().peekable();
-        while let Some(mut range) = ranges.next() {
-            while let Some(next) = ranges.next_if(|next| next.start <= range.end) {
-                range.end = range.end.max(next.end);
-            }
-            if range.start > requested.end {
-                break;
-            }
-            if range.end >= requested.start {
-                requested.start = requested.start.min(range.start);
-                requested.end = requested.end.max(range.end);
+        let mut merged: Vec<LineRange> = Vec::new();
+        for r in ranges {
+            if let Some(last) = merged.last_mut().filter(|l| l.end >= r.start) {
+                last.end = last.end.max(r.end);
+            } else {
+                merged.push(r);
             }
         }
-        requested
+        merged
     }
 
     pub fn bytes(&self, range: LineRange) -> Range<usize> {

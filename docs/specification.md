@@ -375,7 +375,7 @@ accept a successfully verified signature.
 - `qlilint <source-root> [--syntax-only] [--lint-config=PATH] [--report-unmatched-scopes|--deny-unmatched-scopes] [--deny-warnings]` freezes .qli sources and lints local ASTs. Outside [syntax-only mode](#local-dependency-graphs), the linked Qleisli ordinary check API and selected native kernel must first accept nonempty input. Compiler failures prevent lint evaluation.
 - qlilint --list-rules: enumerate rule groups and promotion policies without reading sources or calling Qleisli. Accept --format=json for the rule catalog described below; do not combine with source arguments, --deny-warnings, --help, or --version.
 - qlilint --explain ID (also --explain=ID): explain an exact, case-sensitive qlilint rule ID from the catalog. This command does not read source or manifest files and works without the Qleisli native checker. Accept --format=json. Use the command separately from source arguments, --deny-warnings, --list-rules, --help, and --version. A missing, empty, non-UTF-8, or option-shaped ID is a usage error with `invalid_arguments`. An unknown ID returns `unknown_rule` and exit 2.
-- qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts `--line-range=START:END`, `--expect-source-id=ID`, and `--edits` with `--format=json`.
+- qlifmt <file...|source-root|-> [--style=legacy|standard] [--check]: parse captured .qli sources, generate validated formatting candidates, and write them by default. The formatting and configuration options are defined below. The single input `-` selects standard input and emits the candidate to standard output. A single file or buffer also accepts repeated `--line-range=START:END`, `--expect-source-id=ID`, `--check --summary` with a selection, and `--edits` with `--format=json`. To apply a file preview, repeat the selections with `--apply-preview=ID`.
 - `qlidoc <file-or-source-root|--stdlib> [--output=PATH] [--document-private-items] [--output-format=markdown|html|both] [--include-source] [--proofs=PATH]` parses documented modules and publishes the requested formats. The default output is `target/qlidoc/<source-id>/<tool-id>/<output-leaf>/` under the current working directory. An explicit `--output` selects a complete output directory. Use it to write outside the selected source root when the default is inside it. Select `--stdlib` to document the standard library embedded in the linked Qleisli build.
 - --version on each executable: report engine version, actual executable SHA-256, linked Qleisli version, and finite-v0 profile.
 
@@ -602,11 +602,11 @@ settings. `qlifmt --print-config` uses command `fmt-config` with `toml`,
 
 The `qlifmt - --format=json` response uses command `fmt-buffer` with the formatting fields, the effective `style`, and `formatted` containing the complete UTF-8 candidate. If formatting fails after capture, `formatted` and `formatted_source_id` are null. For `--check` with differences, the validated candidate and diff remain available with exit 1 and `formatting_required`. The input and candidate identities treat the buffer as one source named `stdin.qli`; this is also the label for diagnostics and changes. `updated_files` is always empty. Input capture failures have a null result.
 
-With `--line-range`, a bound result adds `line_range` with exactly
+With one `--line-range`, a bound result adds `line_range` with exactly
 `requested` and `expanded`. Each line range is an object with integer
 `start` and `end` in the original source. An unavailable expansion is
-`null`. With `--edits`, a bound result adds `edits` with zero or one object
-with exactly `start`, `end`, and `replacement`. The offsets are zero-based
+`null`. With `--edits`, a bound result adds `edits` with at most one object per disjoint expanded region (one region for the entire file).
+Each object has exactly `start`, `end`, and `replacement`. The offsets are zero-based
 UTF-8 byte offsets with an exclusive end. They never split a Unicode scalar
 or a CRLF pair. The replacement is UTF-8 text. The changed slice is trimmed
 at its common prefix and suffix where those boundaries allow. Applying it to
@@ -1262,12 +1262,12 @@ diagnostic. The candidate must reparse with the same attached documentation.
 
 ### Editor selections and byte edits
 
-`qlifmt` accepts one `--line-range=START:END` (also `--line-range START:END`)
+`qlifmt` accepts up to 64 disjoint occurrences of `--line-range=START:END` (also `--line-range START:END`)
 for a single .qli file or stdin. A directory with any single-source option
 is a usage error before its contents are read. Both endpoints are inclusive,
 one-based physical line numbers. LF and CRLF each advance one line. Empty
 input has one empty line, and a final newline starts an empty last line.
-Reversed, zero, malformed, and repeated ranges are usage errors. A range
+Reversed, zero, malformed, duplicate and overlapping ranges are usage errors. Input order is immaterial. A range
 beyond the captured line count fails with `invalid_line_range` before syntax
 parsing.
 
@@ -1281,13 +1281,41 @@ all bytes outside the expanded lines, including mixed line endings on
 untouched lines. It validates the complete resulting source for syntax,
 token and comment preservation, and documentation attachment.
 
+A successful selection records `selection_file` and `selection.requests` in
+ascending source order. Each request has `requested` and `expanded` line
+ranges and a structural `reason`. The values are `complete_statement`,
+`attached_documentation`, `complete_comment`, `whitespace` and
+`complete_syntax_unit`. Intersecting expansions merge, including a later
+request that expands backwards. `selection.regions` records each resulting
+`lines` range and its `original` and `formatted` half-open UTF-8 byte
+ranges with `start` and `end`. All regions use one syntax tree and one layout.
+Apply edits from highest original offset to lowest. Select the mapped
+regions in the new text for the next check.
+
+`selection_summary` counts `requests`, `regions`, `edits`, `requested_lines`
+and `extra_lines` covered by expansion. Extra lines may already match.
+`--check --summary` prints these counts for CI. It keeps the check exit
+status. `--emit=diff` produces the complete unified patch from the same
+candidate and can accompany `--edits --format=json`.
+
+A fully parsed file selection returns `preview_id`. Its domain
+`qlifmt.preview.v1` binds the selected path, parent directory identity,
+captured source ID, tool identity, raw configuration ID, resolved settings,
+origins and sorted ranges. Use `--apply-preview=ID` with the same file,
+settings and ranges to recompute the candidate and explicitly write it.
+This option is required for writes with multiple ranges. A changed request
+returns `stale_preview` and instructions to preview the file again. Config
+and source checks run again before replacement. Buffer IDs do not authorize
+file writes. A recovered selection cannot issue an apply ID. The formatter
+only accepts individual source paths here and never follows qrate references.
+
 `--edits --format=json` previews a single file or buffer and leaves
 `updated_files` empty. It can be used with a selected line range or for the
 whole file. Combining it with `--check` retains the validated edits on exit 1
 when formatting is needed. A file range without either preview flag uses
 the existing atomic file replacement and stale-input checks.
 
-With `--line-range` and `--edits`, a preview can recover when a complete
+With one `--line-range` and `--edits`, a preview can recover when a complete
 selected declaration belongs to a syntactically valid prefix and the parse
 error belongs to a later item beginning on a separate physical line. The
 whole input must lex successfully. The formatter validates the prefix's

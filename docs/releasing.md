@@ -1,5 +1,109 @@
 # Release checklist
 
+## Preparing the v0.3.6 candidate
+
+Review the [pre-signing rehearsal](../.github/paired/rehearsal-v036.md)
+before freezing either product. Compare both routes and all three host
+families. The v0.3.6 lifetime is 24 hours in each phase. Verify package,
+build and installed identities separately and retain the original receipts.
+The preflight uses test keys. The v0.3.5 public procedure below remains
+specific to its original version.
+
+### Local link and documentation replay
+
+Keep the published 0.3.5 manifests and locks in the development checkout
+until registry migration. For this experiment use a clean qlirgo checkout,
+the reviewed Qleisli 0.3.6 source revision, Python 3.11 or newer, Git,
+Cargo 1.99.1 and provisioned caches. Use absolute paths for `qroot` and
+the new external work directories. All test revisions below are local.
+No branch, tag or current index is updated by the staging commands.
+
+1. Stage the source companion from the reviewed qlirgo commit.
+   The [stager](../scripts/stage_v036.py) checks the reviewed input tree
+   including installer and evidence inputs. It changes exactly 19 files
+   and leaves all four packages unpublished. Inspect the diff and locks.
+
+   ```sh
+   bootstrap=$(python3 -B scripts/stage_v036.py "$source")
+   git diff "$source" "$bootstrap"
+   python3 -B scripts/stage_v036.py "$source" --verify "$bootstrap" --json
+   ```
+
+2. In a disposable child of the synchronized Qleisli commit `product`,
+   add the reported `version`, `commit`, `linter` and `locks` as
+   `[support-pair."0.3.6"]` and `[support-pair."0.3.6".locks]` in
+   `.github/ci/qleisli-companion.toml`. Keep every prior entry.
+   Use Qleisli's `scripts/stage_qlirgo_support.py` to stage, package
+   and verify the support crate from that **child**. Run
+   `scripts/check_qlirgo_support.py` against the same child and bootstrap
+   commit. Review `receipt.json` and retain the matching
+   `target/debug/qlirgo` as `bootstrap_bin`. Do not reuse a support
+   archive from a different source revision.
+
+3. Verify the two stdlib examples and replay `Qleisli.QftGraph.check_fourier`
+   at `product`. Supply all executable digests as `sha256:` followed by 64
+   lowercase hex digits. The proof checkout must have the locked dependencies.
+   The second child changes only the plan and the verified record.
+
+   ```sh
+   replay_std() {
+     python3 -B scripts/verify_stdlib_evidence.py --qleisli-version 0.3.6 \
+       --qleisli-source "$qroot" --lean-bin "$lean_bin" --qleisli "$cli" \
+       --checker "$QLEISLI_KERNEL" --qlirgo "$bootstrap_bin" \
+       --qleisli-sha256 "$cli_id" --checker-sha256 "$checker_id" \
+       --qlirgo-sha256 "$bootstrap_id" "$@"
+   }
+   companion=$(replay_std --stage-v036 "$source" "$product")
+   test "$(git rev-parse "$companion^")" = "$bootstrap"
+   git worktree add --detach "$candidate" "$companion"
+   evidence="$candidate/qrates/qlidoc/src/evidence"
+   replay_std --plan "$evidence/stdlib-plan.json" --check "$evidence/stdlib-record.json"
+   ```
+
+4. Select `companion` instead of `bootstrap` in a new child of `product`.
+   Use the same four original locks. Call the resulting Qleisli commit
+   `upstream`. Repeat the upstream package and test steps in new directories.
+   Retain `crate` and the second test directory `work`. In the clean staged
+   qlirgo checkout, build the release binaries with a command-local Cargo
+   patch for `$work/support` and frozen locks. On macOS set
+   `MACOSX_DEPLOYMENT_TARGET=11.0`. Set `target` to the actual supported host.
+
+   ```sh
+   (
+     cd "$candidate" || exit 1
+     cargo --config "patch.crates-io.qleisli-tooling.path=\"$work/support\"" \
+       build --frozen --release --bins --examples --target-dir "$build"
+     python3 -B - "$build/release" "$target" "$artifacts" <<'PY'
+   import sys
+   from pathlib import Path
+   sys.path.insert(0, "scripts")
+   from distribution import write_archive
+   write_archive(Path.cwd(), Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]))
+   PY
+   )
+   ```
+
+5. Review the archive and its unprefixed SHA-256. From the controller,
+   check the original, unpacked and temporarily installed executables.
+   The installer sees local fixture responses. The development and
+   optimized builds have separate executable identities.
+
+   ```sh
+   python3 -B scripts/rehearse_v036.py \
+     --source-root "$candidate" --companion "$companion" \
+     --qleisli-root "$qroot" --upstream "$upstream" \
+     --receipt "$work/receipt.json" --crate "$crate" \
+     --target "$target" --bin-dir "$build/release" \
+     --archive "$archive" --archive-sha256 "$archive_sha256"
+   ```
+
+The local Apple Silicon trial checked 311 support files, all four lockfiles,
+and 846 passing tests across four workspaces. Five native tests are separate
+from that count. The replayed evidence matched on a second execution.
+The macOS archive passed platform and system-library checks, local installation
+and repeat installation. This rehearsal grants no registry, signing,
+installation or publication authority. Repeat it at the frozen inputs.
+
 ## Preparing the v0.3.5 official pair
 
 ### Registry support crate for 0.3.5

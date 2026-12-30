@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-// The 0.3.4 workflow compiles this example in the verified 0.3.4 tag.
+// The workflow compiles this example in the selected, verified source.
 // Only the selected source package can determine the installation layout.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -60,7 +60,7 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
     if format!("sha256:{:x}", Sha256::digest(bytes)) != pin {
         return Err("unapproved provisioning request".into());
     }
-    if !matches!(VERSION, "0.3.4" | "0.3.5") {
+    if !matches!(VERSION, "0.3.4" | "0.3.5" | "0.3.6") {
         return Err("unreviewed installer version".into());
     }
     let request: Request = serde_json::from_slice(bytes)?;
@@ -77,7 +77,12 @@ fn authorize(work: &Path, bytes: &[u8], pin: &str, now: u64) -> Result<Request> 
         Route::Prebuilt => work.join("bundle/lib/qlirgo/paired/bin"),
         Route::Candidate => return Err("a candidate cannot be activated".into()),
     };
+    let companion = match (r.target.as_str(), &r.route) {
+        ("x86_64-unknown-linux-gnu", Route::Prebuilt) => "x86_64-unknown-linux-musl",
+        (target, _) => target,
+    };
     if !work.is_absolute()
+        || r.companion_target != companion
         || request.stage != "installed"
         || request.product_version != VERSION
         || request.package != format!("qleisli-{VERSION}-{}{suffix}", r.target)
@@ -209,6 +214,8 @@ mod tests {
             ("route", json!("candidate")),
             ("route", json!("prebuilt")),
             ("target", json!("not-supported")),
+            ("companion_target", json!("x86_64-unknown-linux-musl")),
+            ("max_offline_seconds", json!(3_600)),
             ("companion_bin", json!("/x/bin")),
             ("upstream_prefix", json!("/tmp")),
             ("max_offline_seconds", json!(86_401)),

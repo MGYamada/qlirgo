@@ -99,3 +99,41 @@ when measuring the next release.
 Supply `--nightly-rustfmt /absolute/path/to/nightly/rustfmt` to also record
 the selected file ranges, JSON changes, and stdout candidate from a nightly
 binary. Both comparison executables are identified by version and SHA-256.
+
+## Two disjoint selections
+
+[Issue #180](https://github.com/MGYamada/qlirgo/issues/180) adds an editor
+and CI comparison. On Apple Silicon the pinned stable rustfmt above
+rejected `--file-lines` with exit 1. We ran its full stdin formatter with
+both editions set to 2024 and `newline_style=Windows` so that CRLF conversion
+alone would not count as a change. Both tools received UTF-8 comments,
+two selected functions and dirty unselected siblings. The separate quantum
+case has `requires`, operation access, nested control and adjoint expressions,
+a coherent `qmatch`, an inline comment and an external import.
+
+| Task | Requested original lines | Replaced or deleted original lines | Of those, outside the request | Second pass |
+| --- | --- | --- | --- | --- |
+| Rust, stable full file | 3, 7 | 1, 3, 4, 5, 7, 8 | 1, 4, 5, 8 | Identical |
+| Qleisli, two ranges | 3, 7 | 3, 4, 7 | 4 | Identical |
+| Quantum, two ranges | 2, 9 | 2, 3, 4, 8, 9 | 3, 4, 8 | Identical |
+
+The [script](../scripts/compare_qlifmt_ranges.py) counts original lines
+using a byte-line comparison. Insertions have no original line. In the
+quantum case the expansions include five extra lines. Two are unchanged
+documentation comments. The editor edits, CI edits, applied patch and
+explicit file write agree. No native checker is needed.
+
+To retain only the requested Rust changes with this stable binary, review
+the full diff and manually discard the other changes. For qlifmt, supply
+the original ranges, review the two byte edits and pass the preview ID to
+write. Use the returned formatted offsets for the second pass. The comparison
+covers these examples only.
+
+```sh
+python3 -I -B scripts/compare_qlifmt_ranges.py \
+  --rustfmt /absolute/path/to/pinned/rustfmt --qlifmt target/debug/qlifmt
+```
+
+The measured development qlifmt (Rust 1.99.1, independent engine) had SHA-256
+`fbe0c823cf012c86b61171257921f4be65fa7a6d9614f87135be9c65a0c12faa`.
+The script prints the binary and candidate digests for each replay.

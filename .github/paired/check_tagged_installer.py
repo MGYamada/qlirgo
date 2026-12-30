@@ -3,6 +3,7 @@
 Run from the pair CI checkout with the pinned upstream scripts next to peer/.
 The harness never calls the installer entry point or prepares an installation.
 """
+import ast
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_pair035 as workflow
 from pair035_inputs import COMPANION, PEER, assets, encode, operation, pair, pin, publication, require
 from v034_pair_use import FIELDS, tools_path
+
+
+def original_limit():
+    """Read the pre-#406 conjunct without executing the old workflow."""
+    source = subprocess.check_output(
+        ["git", "--no-replace-objects", "show",
+         "fbca38ebc2b1ca7c4c2fb3c987f609b5c165d606:.github/paired/pair035_inputs.py"], cwd=PEER)
+    bind, = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "bind"]
+    check = bind.body[1].value.args[0]
+    require(isinstance(check, ast.BoolOp) and isinstance(check.op, ast.And), "Missing historical conditions")
+    rule, = [v for v in check.values if isinstance(v, ast.Compare)
+             and ast.unparse(v.left) == "policy['max_offline_seconds']"]
+    require(len(rule.ops) == 1 and isinstance(rule.ops[0], ast.Eq), "Unexpected historical limit")
+    limit = ast.literal_eval(rule.comparators[0])
+    require(limit == 3600, "Wrong historical controller")
+    return limit
 
 
 def requests(target, route, phase):
@@ -38,7 +55,7 @@ def requests(target, route, phase):
             cases += [
                 (request | {"stage": "pair"}, now, False),
                 (request | {"product_version": "0.3.4"}, now, False),
-                (request | {"handoff": handoff | {"max_offline_seconds": 3_600}}, now, False),
+                (request | {"handoff": handoff | {"max_offline_seconds": original_limit()}}, now, False),
                 (request | {"handoff": handoff | {"route": "prebuilt" if route == "crates_io" else "crates_io"}},
                  now, False),
                 (request | {"handoff": handoff | {"target": "unexpected"}}, now, False),

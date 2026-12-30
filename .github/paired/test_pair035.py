@@ -163,9 +163,14 @@ class PublishedInputs(unittest.TestCase):
                         companion = shared.MUSL if target == GNU and route == "prebuilt" else target
                         self.assertTrue(all(r["companion"] == companion and r["target"] == target for r in rows))
 
+    def historical_helper(self):
+        # Exercise the published subject even after the next installer changes.
+        helper = selected.git(selected.PEER, "show", selected.COMPANION + ":examples/provision_verified_pair.rs")
+        self.assertEqual(pin(helper), pair.INSTALLER)
+        return helper
+
     def test_signed_lifetimes_match_the_pinned_installer_only_for_installed(self):
-        helper = selected.PEER / "examples/provision_verified_pair.rs"
-        self.assertEqual(pin(helper.read_bytes()), pair.INSTALLER)
+        self.historical_helper()
         for phase, expected, wrong in (("pair_initial", 3600, 86_400), ("pair_replay", 3600, 86_400),
                                        ("installed", 86_400, 3600)):
             with self.subTest(phase=phase):
@@ -240,24 +245,31 @@ class PublishedInputs(unittest.TestCase):
             report = dict(selected.operation(plan, GNU), acquisition={}, format=pair.FORMAT, version=1,
                           mode=rows[0]["mode"], release_authority=False, source=public.SOURCE, public=download,
                           requirements_sha256=pair.REQUIREMENTS, build=build, package=name)
-            for changed in (False, True):
+            for change in (("none", "asset", "helper") if phase == "installed" else ("none", "asset")):
                 with tempfile.TemporaryDirectory() as tmp, patch.object(native.clock, "reference", return_value=ref), \
                         patch.object(native.clock, "sample", return_value=sample), patch.object(native, "launch") as launch, \
                         patch.object(common.trial, "private"):
                     work = Path(tmp)
                     for path, data in ((ARCHIVE, b"companion"), (SUPPORT, b"support"), (name, b"upstream")):
                         (work / path).write_bytes(data)
-                    if phase == "installed" or changed:
+                    if phase == "installed" or change == "asset":
                         (work / "pair-installer").write_bytes(b"fixture")
-                    if phase == "installed" and changed:
+                    if phase == "installed" and change == "asset":
                         (work / SUPPORT).write_bytes(b"changed")
-                    if changed:
-                        with self.assertRaises(ValueError):
-                            native.installation(work, deepcopy(report), plan, host)
-                        launch.assert_not_called()
-                    else:
-                        native.installation(work, report, plan, host)
-                        launch.assert_called_once_with(work, report, f.snap)
+                    peer = work / "peer"
+                    source = peer / "examples/provision_verified_pair.rs"
+                    source.parent.mkdir(parents=True)
+                    source.write_bytes(self.historical_helper() + (b"\n" if change == "helper" else b""))
+                    with patch.object(native, "PEER", peer):
+                        if change == "none":
+                            native.installation(work, report, plan, host)
+                            launch.assert_called_once_with(work, report, f.snap)
+                        else:
+                            with self.assertRaises(ValueError) as refusal:
+                                native.installation(work, deepcopy(report), plan, host)
+                            if change == "helper":
+                                self.assertIn("wrong installed helper", str(refusal.exception))
+                            launch.assert_not_called()
 
 
 if __name__ == "__main__":

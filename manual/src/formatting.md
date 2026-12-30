@@ -88,5 +88,31 @@ stdout. The editor can decide whether to apply it.
 qlifmt - < src/flip.qli
 ```
 
+## Format two changed regions
+
+Select the original lines in a single file. For example, in a longer
+`src/main.qli`, review lines 3 and 7 together.
+
+```sh
+qlifmt src/main.qli --line-range=3:3 --line-range=7:7 --emit=diff
+qlifmt src/main.qli --line-range=3:3 --line-range=7:7 --check --summary
+qlifmt src/main.qli --line-range=3:3 --line-range=7:7 --edits --format=json
+```
+
+Review `result.selection.requests` for the reasons the ranges expanded.
+The summary counts additional lines in those regions. The edit list uses
+byte offsets into the original file. An editor applies the last edit first.
+
+To write the reviewed change, set `preview` to `result.preview_id` and run
+the following command with the same file and settings.
+
+```sh
+qlifmt src/main.qli --line-range=3:3 --line-range=7:7 --apply-preview="$preview"
+```
+
+If the file, settings or executable changed, get a new preview. For a
+buffer, use `-` as the input and pass the same `--config` path as CI.
+Check the buffer ID before editing. File application requires a file preview.
+
 Use `qlirgo check` after source changes to run type, ownership and contract
 checks through the ordinary Qleisli checker.

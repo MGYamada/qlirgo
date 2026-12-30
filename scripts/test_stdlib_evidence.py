@@ -45,13 +45,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(distribution(current, "0.3.3"), {"0": 1})
         self.assertEqual(distribution(current, "0.3.4"), {"0": 1})
         self.assertEqual(distribution(current, "0.3.5"), {"0": 1})
+        self.assertEqual(distribution(current, "0.3.6"), {"0": 1})
         for payload, version in [(current, "0.3.0"), (legacy, "0.3.1"),
                                  ({**current, "coefficient_paradigm": "other"}, "0.3.1"),
                                  ({**current, "extra": None}, "0.3.2"), (legacy, "0.3.3"),
                                  ({**current, "coefficient_paradigm": "other"}, "0.3.3"),
                                  (legacy, "0.3.4"), (legacy, "0.3.5"),
                                  ({**current, "coefficient_paradigm": "other"}, "0.3.5"),
-                                 (current, "0.3.6")]:
+                                 (legacy, "0.3.6"), ({**current, "extra": None}, "0.3.6"),
+                                 ({**current, "coefficient_paradigm": "other"}, "0.3.6"),
+                                 (current, "0.3.7")]:
             with self.subTest(payload=payload, version=version):
                 with self.assertRaisesRegex(RuntimeError, "distribution schema"):
                     distribution(payload, version)
@@ -59,7 +62,7 @@ class EvidenceTests(unittest.TestCase):
     def test_aligned_replay_requires_the_reviewed_qlirgo_before_running_tools(self):
         tool = Path(__file__)
         plan = tool.resolve().parents[1] / "qrates/qlidoc/src/evidence/stdlib-plan.json"
-        for version in ("0.3.2", "0.3.3", "0.3.4", "0.3.5"):
+        for version in ("0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6"):
             for supplied in (None, "sha256:" + "0" * 64):
                 args = SimpleNamespace(plan=plan, lean_bin=tool.parent, checker=tool, qleisli=tool,
                                        qlirgo=tool, qleisli_version=version, checker_sha256=digest(tool),
