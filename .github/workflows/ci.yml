@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MGYamada/Qleisli
-          ref: 9e7b9bd6db51cd1495089b1141c311071ef2d177
+          ref: 018b7c8eedd43e6ae072703d771383599d7f1a18
           sparse-checkout: scripts
           path: upstream
           persist-credentials: false
@@ -66,14 +66,29 @@ jobs:
       - name: Rehearse signed inputs and interruption recovery offline
         run: |
           test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C upstream rev-parse HEAD)" = "018b7c8eedd43e6ae072703d771383599d7f1a18"
           python3 -I -B peer/.github/paired/test_pair036.py upstream
-      - name: Check the selected helper before signing
+      - name: Check the selected helper before signing and after each simulated interruption
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           cargo fetch --locked --manifest-path peer/Cargo.toml
-          python3 -I -B peer/.github/paired/check_installer036.py upstream "$GITHUB_SHA"
+          mkdir pair-review
+          python3 -I -B peer/.github/paired/check_installer036.py upstream "$GITHUB_SHA" \
+            --with-recovery pair-review/recovery.json --output pair-review/installer.json
       - name: Compare clean builds before and after path remapping
-        run: python3 -I -B peer/.github/paired/compare_builds036.py "$GITHUB_SHA" --also-remap
+        run: |
+          python3 -I -B peer/.github/paired/compare_builds036.py "$GITHUB_SHA" \
+            --also-remap --output pair-review/builds.json
+      - name: Retain the pre-signing rehearsal without build products
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pair-preflight-036-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            pair-review/installer.json
+            pair-review/recovery.json
+            pair-review/builds.json
+          if-no-files-found: error
+          retention-days: 14
 
   agent-guidelines:
     name: Check agent guidelines

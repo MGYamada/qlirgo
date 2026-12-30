@@ -27,7 +27,7 @@ fn reviewed_workflow_requests() {
 '''
 
 
-def requests(fixture, target):
+def requests(fixture, target, sealed=None):
     import verify_v036_acquisition as auth
     from v034_pair_use import FIELDS, tools_path
     from v036_review import DAY, ROUTES, TARGETS, digest, encode, require
@@ -52,6 +52,13 @@ def requests(fixture, target):
         raise ValueError("workflow accepted an expired record")
     finally:
         fixture.clock.return_value = start
+    if sealed is not None:
+        # Recompute the intersection from the newly authenticated acquisition
+        # and the independently checked owner grant, then test the actual handoff.
+        grant = fixture.grant(fixture.state.approval)
+        end = min(end, grant["expires_at"])
+        require(start < end and sealed == dict(acquired, expires_at=end), "different sealed handoff")
+        acquired = sealed
     work = Path("/work")
     suffix = ".tar.gz" if target == GNU else ".pkg"
     prefix = work / "installed" if target == GNU else Path("/Library/Qleisli") / VERSION
@@ -88,10 +95,13 @@ def main():
     parser.add_argument("upstream", type=Path)
     parser.add_argument("commit")
     parser.add_argument("--tag-object")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--with-recovery", type=Path, metavar="REPORT",
+                        help="include all 30 interrupted jobs and write their rehearsal report")
     options = parser.parse_args()
     sys.path.insert(0, str(options.upstream.resolve() / "scripts"))
     from test_v036_review import Fixture
-    from v036_review import PHASES, ROUTES, TARGETS, encode
+    from v036_review import PHASES, ROUTES, TARGETS, encode, identity, require
 
     cases = []
     for phase in PHASES:
@@ -99,6 +109,11 @@ def main():
             with Fixture(phase, route) as fixture:
                 for target in TARGETS:
                     cases.extend(requests(fixture, target))
+    require(len(cases) == 306 and sum(c[-1] for c in cases) == 12, "incomplete ordinary request set")
+    if options.with_recovery:
+        from rehearse_pair036 import rehearse
+        recovery = rehearse(lambda fx, target, sealed: cases.extend(requests(fx, target, sealed)))
+        require(len(cases) == 816 and sum(c[-1] for c in cases) == 36, "incomplete recovery request set")
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "source"
         selected = extract(source, options.commit, options.tag_object)
@@ -107,8 +122,16 @@ def main():
         with helper.open("a") as out:
             out.write(HARNESS)
         subprocess.run(["cargo", "test", "--frozen", "--example", "provision_verified_pair"], cwd=source, check=True)
-    print(json.dumps(dict(selection=selected, requests=len(cases), authorized=sum(c[-1] for c in cases),
-                          installed_qualified=False), sort_keys=True))
+    result = dict(selection=selected, requests=len(cases), authorized=sum(c[-1] for c in cases),
+                  request_set=identity(cases), installed_qualified=False)
+    if options.with_recovery:
+        with options.with_recovery.open("xb") as out:
+            out.write(encode(recovery))
+        result["recovery"] = identity(recovery)
+    if options.output:
+        with options.output.open("xb") as out:
+            out.write(encode(result))
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":
