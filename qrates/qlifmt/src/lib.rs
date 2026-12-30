@@ -14,7 +14,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use editor::{LineRange, SourceLines, byte_edit};
+use editor::{LineRange, byte_edit};
 use serde_json::json;
 use settings::Resolved;
 use settings::Settings;
@@ -34,7 +34,7 @@ const FORMAT: &str = "qlifmt.result";
 const BUFFER_COMMAND: &str = "fmt-buffer";
 const HELP: &str = "\
 qlifmt <file...|source-root|-> [--style=standard|legacy] [--check] [--format=json]\n\
-qlifmt <file|-> [--line-range=START:END] [--expect-source-id=SHA256] [--edits --format=json]\n\
+qlifmt <file|-> [--line-range=START:END]... [--expect-source-id=SHA256] [--edits --format=json] [--apply-preview=ID] [--check --summary]\n\
 qlifmt [file-or-source-root] --print-config=default|minimal|current [--format=json]\n\
 qlifmt --version [--format=json]\n\
 qlifmt --help [--format=json]\n\n\
@@ -44,7 +44,9 @@ Use --config=PATH and --config-option=KEY=VALUE to select and override TOML sett
 Use --emit=files|stdout|diff, --files-with-diff, --backup, --quiet, --verbose or --color=auto|always|never to control output.\n\
 --emit=diff writes a complete unified patch and cannot be combined with --files-with-diff.\n\
 --color controls the human check diff.\n\
---line-range selects inclusive, one-based lines and expands to complete source items.\n\
+--line-range selects inclusive, one-based lines. Repeat up to 64 times for disjoint selections.\n\
+Preview multiple ranges with --edits --format=json. Pass the same ranges and --apply-preview=ID to write.\n\
+--check --summary reports requested ranges, extra lines and changed regions.\n\
 --expect-source-id requires the captured sha256: source identity to match.\n\
 --edits reports UTF-8 byte replacements without writing source files.\n\
 --check prints a diff without changing source and exits 1 if changes are needed.";
@@ -74,7 +76,9 @@ enum ConfigPrint {
 struct Options {
     input: Option<Input>,
     style: Option<FormatStyle>,
-    line_range: Option<LineRange>,
+    ranges: Vec<LineRange>,
+    apply_preview: Option<String>,
+    summary: bool,
     expected_source_id: Option<String>,
     edits: bool,
     check: bool,
@@ -94,7 +98,8 @@ struct Options {
 
 impl Options {
     fn single_source_options(&self) -> bool {
-        self.line_range.is_some()
+        !self.ranges.is_empty()
+            || self.apply_preview.is_some()
             || self.expected_source_id.is_some()
             || self.edits
             || self.emit == Some(EmitMode::Stdout)
@@ -163,6 +168,7 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
             _ if literal_paths => add_path(&mut options.input, arg)?,
             "--format=json" if !options.json => options.json = true,
             "--edits" if !options.edits => options.edits = true,
+            "--summary" if !options.summary => options.summary = true,
             "--check" if !options.check => options.check = true,
             "--help" if !options.help => options.help = true,
             "--version" if !options.version => options.version = true,
@@ -226,10 +232,10 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
                 );
             }
             _ if arg == "--line-range" || arg.starts_with("--line-range=") => {
-                if options.line_range.is_some() {
-                    return Err(Box::new(usage("--line-range may only be supplied once.")));
+                if options.ranges.len() >= 64 {
+                    return Err(Box::new(usage("Select at most 64 disjoint line ranges.")));
                 }
-                options.line_range = Some(
+                options.ranges.push(
                     option_value("--line-range", arg, &mut remaining)
                         .and_then(LineRange::parse)
                         .ok_or_else(|| {
@@ -237,6 +243,23 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
                                 "--line-range requires one-based START:END with START <= END.",
                             ))
                         })?,
+                );
+            }
+            _ if arg == "--apply-preview" || arg.starts_with("--apply-preview=") => {
+                if options.apply_preview.is_some() {
+                    return Err(Box::new(usage(
+                        "Repeat the selections, not --apply-preview.",
+                    )));
+                }
+                options.apply_preview = Some(
+                    option_value("--apply-preview", arg, &mut remaining)
+                        .filter(|id| is_source_id(id))
+                        .ok_or_else(|| {
+                            Box::new(usage(
+                                "--apply-preview requires the sha256: preview_id from --edits.",
+                            ))
+                        })?
+                        .to_owned(),
                 );
             }
             _ if arg == "--expect-source-id" || arg.starts_with("--expect-source-id=") => {
@@ -282,6 +305,41 @@ fn options(args: &[OsString]) -> Result<Options, Box<Report>> {
     } else if options.input.is_none() && options.print_config.is_none() {
         return Err(Box::new(usage(
             "An input path is required. Use --help for usage.",
+        )));
+    }
+    options.ranges.sort_unstable_by_key(|r| r.start);
+    if options.ranges.windows(2).any(|p| p[0].end >= p[1].start) {
+        return Err(Box::new(usage(
+            "Overlapping --line-range selections. Combine them into one inclusive range.",
+        )));
+    }
+    if options.summary
+        && (!options.check
+            || options.ranges.is_empty()
+            || options.files_with_diff
+            || options.emit.is_some())
+    {
+        return Err(Box::new(usage(
+            "--summary requires --check and --line-range without another output mode.",
+        )));
+    }
+    if options.apply_preview.is_some()
+        && (options.preview_mode()
+            || options.ranges.is_empty()
+            || options.print_config.is_some()
+            || !matches!(options.input, Some(Input::Paths(_))))
+    {
+        return Err(Box::new(usage(
+            "--apply-preview requires the original file and line ranges in write mode.",
+        )));
+    }
+    if options.ranges.len() > 1
+        && !options.preview_mode()
+        && options.apply_preview.is_none()
+        && !matches!(options.input, Some(Input::Stdin))
+    {
+        return Err(Box::new(usage(
+            "Preview multiple ranges with --edits --format=json first. Repeat the ranges with --apply-preview=ID to write.",
         )));
     }
     if options.edits && !options.json {
@@ -387,6 +445,19 @@ pub fn cli(args: &[OsString]) -> ExitCode {
                     .expect("configuration text")
                     .as_bytes(),
             );
+        }
+        if options.summary && result["selection_summary"].is_object() {
+            let s = &result["selection_summary"];
+            let line = format!(
+                "{}: {} ranges, {} regions, {} requested lines, {} extra lines, {} edits\n",
+                result["selection_file"].as_str().unwrap_or(BUFFER_LABEL),
+                s["requests"],
+                s["regions"],
+                s["requested_lines"],
+                s["extra_lines"],
+                s["edits"]
+            );
+            return emit_preview(line.as_bytes(), &report);
         }
         if options.verbose {
             eprintln!(
@@ -525,10 +596,19 @@ fn execute(
         Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
     };
     let sources = &input.sources;
-    let (mut report, formatted) = match prepare(sources, options, &settings, &identity, "fmt") {
-        Ok(prepared) => prepared,
-        Err(report) => return *report,
+    let directory = if options.ranges.is_empty() {
+        None
+    } else {
+        match input.original_root.identity() {
+            Ok(id) => Some(id),
+            Err(error) => return Report::fail(FORMAT, "fmt", error, 1),
+        }
     };
+    let (mut report, formatted) =
+        match prepare(sources, options, &settings, &identity, "fmt", directory) {
+            Ok(prepared) => prepared,
+            Err(report) => return *report,
+        };
     if options.preview_mode() {
         return preview(report, sources, &formatted, options, || verify(&identity));
     }
@@ -555,7 +635,20 @@ fn execute(
         &formatted,
         parents.as_ref(),
         options.backup,
-        || verify(&identity),
+        || {
+            if options.apply_preview.is_some() {
+                let current = Resolved::capture(
+                    options.config.as_deref(),
+                    Some(&input.original_root),
+                    &options.overrides,
+                    options.style,
+                )?;
+                if current.metadata() != settings.metadata() {
+                    return Err(stale_preview(sources));
+                }
+            }
+            verify(&identity)
+        },
     ) {
         Ok(updated) => result["updated_files"] = json!(updated),
         Err(failure) => {
@@ -576,12 +669,50 @@ impl FormatConfiguration {
     }
 }
 
+fn stale_preview(sources: &FrozenSources) -> Diagnostic {
+    let label = sources.files().first_key_value().expect("single source").0;
+    Diagnostic::error(
+        "stale_preview",
+        "qlifmt",
+        format!(
+            "The source, configuration, tool or selections for {label} changed. Preview again with --edits --format=json and use the new preview_id."
+        ),
+    )
+}
+
+/// The executable, effective settings (including raw configuration identity),
+/// ordered requests and exact input determine the candidate. Recompute on apply.
+fn selection_id(
+    options: &Options,
+    result: &serde_json::Value,
+    directory: Option<(u64, u64)>,
+) -> String {
+    let path = match &options.input {
+        Some(Input::Paths(paths)) => paths[0].to_str(),
+        _ => None,
+    };
+    let bytes = serde_json::to_vec(&json!([
+        path,
+        directory,
+        result["source_id"],
+        result["tool"],
+        result["format_config"],
+        options.ranges
+    ]))
+    .expect("selection metadata");
+    digest_files(
+        "qlifmt.preview.v1",
+        &Files::from([("request".into(), bytes)]),
+    )
+}
+
 fn prepare(
     sources: &FrozenSources,
     options: &Options,
     settings: &Resolved,
     identity: &ToolIdentity,
     command: &str,
+    directory: Option<(u64, u64)>,
 ) -> Result<(Report, Files), Box<Report>> {
     let style = settings.layout.style;
     let mut result = json!({
@@ -601,12 +732,14 @@ fn prepare(
     if command == BUFFER_COMMAND || options.emit == Some(EmitMode::Stdout) {
         result["formatted"] = serde_json::Value::Null;
     }
-    if settings.changed() || options.edits || options.line_range.is_some() {
+    if settings.changed() || options.edits || !options.ranges.is_empty() {
         result["format_config"] = settings.metadata();
     }
-    if let Some(requested) = options.line_range {
+    if let [requested] = options.ranges.as_slice() {
         result["line_range"] = json!({"requested": requested, "expanded": null});
     }
+    let preview_id =
+        (!options.ranges.is_empty()).then(|| selection_id(options, &result, directory));
     if options.edits {
         result["edits"] = serde_json::Value::Null;
     }
@@ -618,59 +751,72 @@ fn prepare(
                 Diagnostic::error(
                     "source_changed",
                     "qlirgo",
-                    "The captured source identity differs from --expect-source-id.",
+                    format!(
+                        "The captured source identity for {} differs from --expect-source-id. Read the current file or buffer and preview again with --edits --format=json.",
+                        sources.files().first_key_value().expect("single source").0
+                    ),
                 ),
             )));
         }
     }
-    let prepared = if let Some(requested) = options.line_range {
+    if options.apply_preview.is_some() && options.apply_preview != preview_id {
+        return Err(Box::new(bound_failure(report, stale_preview(sources))));
+    }
+    let mut recovered = false;
+    let prepared = if !options.ranges.is_empty() {
         let (label, bytes) = sources.files().first_key_value().expect("single source");
         let allow_recovery = options.edits && !options.check;
-        formatter::format_selected_lines(label, bytes, settings.layout, requested, allow_recovery)
-            .map(|selection| {
-                if let Some(warning) = selection.recovery {
-                    report.envelope.diagnostics.push(warning);
-                }
-                (
-                    Files::from([(label.clone(), selection.candidate)]),
-                    Some(selection.expanded),
-                )
-            })
+        formatter::format_selected_lines(
+            label,
+            bytes,
+            settings.layout,
+            &options.ranges,
+            allow_recovery,
+        )
+        .map(|selection| {
+            if let Some(warning) = selection.recovery {
+                recovered = true;
+                report.envelope.diagnostics.push(warning);
+            }
+            (
+                Files::from([(label.clone(), selection.candidate)]),
+                Some(selection.plan),
+            )
+        })
     } else {
         settings
             .candidates(sources.files(), &mut report.envelope.diagnostics)
             .map(|files| (files, None))
     };
-    let (formatted, expanded) = match prepared {
+    let (formatted, plan) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return Err(Box::new(bound_failure(report, error))),
     };
     let result = report.envelope.result.as_mut().expect("bound result");
     result["formatted_source_id"] = json!(digest_files("qleisli.source.v1", &formatted));
     result["changed_files"] = json!(changed_files(sources.files(), &formatted));
-    if let Some(expanded) = expanded {
-        result["line_range"]["expanded"] = json!(expanded);
-    }
-    if options.edits {
+    if options.edits || plan.is_some() {
         let (label, original) = sources.files().first_key_value().expect("single source");
         let before = std::str::from_utf8(original).expect("validated UTF-8 source");
         let after = std::str::from_utf8(&formatted[label]).expect("validated UTF-8 candidate");
-        let (before, after, offset) = if let Some(expanded) = expanded {
-            let range = SourceLines::new(before).bytes(expanded);
-            let end = after.len() - (before.len() - range.end);
-            (
-                &before[range.clone()],
-                &after[range.start..end],
-                range.start,
-            )
+        let edits = if let Some(plan) = plan {
+            if options.ranges.len() == 1 {
+                result["line_range"]["expanded"] = json!(plan.first());
+            }
+            let edits = plan.edits(before, after);
+            if !recovered {
+                result["preview_id"] = json!(preview_id);
+            }
+            result["selection_file"] = json!(label);
+            result["selection_summary"] = plan.summary(edits.len());
+            result["selection"] = json!(plan);
+            edits
         } else {
-            (before, after, 0)
+            byte_edit(before, after, 0).into_iter().collect()
         };
-        result["edits"] = json!(
-            byte_edit(before, after, offset)
-                .into_iter()
-                .collect::<Vec<_>>()
-        );
+        if options.edits {
+            result["edits"] = json!(edits);
+        }
     }
     Ok((report, formatted))
 }
@@ -725,11 +871,11 @@ fn format_buffer(
         Ok(settings) => settings,
         Err(error) => return Report::fail(FORMAT, BUFFER_COMMAND, error, 1),
     };
-    let (report, formatted) = match prepare(&sources, options, &settings, identity, BUFFER_COMMAND)
-    {
-        Ok(prepared) => prepared,
-        Err(report) => return *report,
-    };
+    let (report, formatted) =
+        match prepare(&sources, options, &settings, identity, BUFFER_COMMAND, None) {
+            Ok(prepared) => prepared,
+            Err(report) => return *report,
+        };
     preview(report, &sources, &formatted, options, || verify(identity))
 }
 
@@ -744,6 +890,16 @@ fn preview(
         let result = report.envelope.result.as_mut().expect("bound result");
         result["formatted_source_id"] = serde_json::Value::Null;
         result["changed_files"] = json!([]);
+        if let Some(map) = result.as_object_mut() {
+            for field in [
+                "preview_id",
+                "selection",
+                "selection_file",
+                "selection_summary",
+            ] {
+                map.remove(field);
+            }
+        }
         if let Some(edits) = result.get_mut("edits") {
             *edits = serde_json::Value::Null;
         }
@@ -778,6 +934,13 @@ fn formatting_required(report: Report) -> Report {
         "The captured source requires formatting. The result includes the proposed byte edits."
     } else if report.envelope.command == BUFFER_COMMAND {
         "Standard input requires formatting; rerun without --check to obtain the formatted source."
+    } else if report
+        .envelope
+        .result
+        .as_ref()
+        .is_some_and(|r| r["selection_summary"]["requests"].as_u64().unwrap_or(0) > 1)
+    {
+        "Formatting required. Preview with --edits --format=json and apply with --apply-preview=ID."
     } else {
         "Source formatting is required; rerun without --check to apply changes."
     };

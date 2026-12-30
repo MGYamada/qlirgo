@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preview disjoint [qlifmt selections](docs/specification.md#editor-selections-and-byte-edits)
+  with expansion reasons, byte edits, a patch and a CI summary. Multi-range
+  file writes recheck the captured input, tool and settings against the preview.
+
 - Add twelve opt-in [qlilint rules](docs/specification.md#reset-readout-and-parity)
   in catalog 14. Four recognize Bit products and parities. Eight use
   checked identities for reset, readout and gate sequences. The catalog

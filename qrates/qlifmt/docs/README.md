@@ -34,6 +34,11 @@ verified before an isolated trailing syntax error, the preview returns the
 byte edit with a `format_selection_recovered` warning. See the
 [editor contract](../../../docs/specification.md#editor-selections-and-byte-edits).
 
+Repeat `--line-range` for disjoint selections. Preview the byte edits and
+their structural reasons with `--edits --format=json`. A multi-range file
+write requires the same arguments with `--apply-preview=ID` in place of
+the preview options. See the [measured comparison](../../../docs/qlifmt-rustfmt-compatibility.md#two-disjoint-selections).
+
 Both styles use four spaces and a target line width of 100 Unicode scalar
 characters. Long indivisible tokens and comments may exceed that target. All
 syntax token spellings, comment bodies and comment order are preserved. The

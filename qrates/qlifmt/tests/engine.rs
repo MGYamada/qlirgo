@@ -11,6 +11,9 @@ use qlifmt_engine::{
 };
 use tempfile::TempDir;
 
+#[path = "selections.rs"]
+mod selections;
+
 const SOURCE: &str = "pub unitary fn identity(q:Q<Bit>)->Q<Bit>{q}";
 const FORMATTED: &str = "pub unitary fn identity(q: Q<Bit>) -> Q<Bit> {\n    q\n}\n";
 

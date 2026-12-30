@@ -29,7 +29,7 @@ fn changed(label: &str) -> Diagnostic {
     Diagnostic::error(
         "source_changed",
         "qlirgo",
-        format!("Source changed after capture: {label}"),
+        format!("Source changed after capture: {label}. Read it again and repeat the preview."),
     )
 }
 
