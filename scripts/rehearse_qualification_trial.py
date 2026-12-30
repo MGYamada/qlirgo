@@ -75,6 +75,7 @@ def exercise(root, binaries, target, route, registry_bin):
     baseline = invoke("check", "--manifest-path", manifest, override={"QLEISLI_KERNEL": str(kernel)})
     tool = baseline["tool"]
     version = tool["version"]
+    lifetime = 86_400 if version == "0.3.6" else 3_600
     std = baseline["effective_std"]["std"]["content_id"]
     tools = {name: identity(binaries / name) for name in ("qlirgo", "qlifmt", "qlilint", "qlidoc")}
     tools.update(kernel=identity(kernel), qleisli=identity(upstream / "bin/qleisli"))
@@ -97,7 +98,7 @@ def exercise(root, binaries, target, route, registry_bin):
                    "write": "wide_gmp", "max_wire_bytes": 262144, "max_terms": 4096,
                    "max_exponent": 1_000_000},
     }
-    if version in ("0.3.3", "0.3.4", "0.3.5"):
+    if version in ("0.3.3", "0.3.4", "0.3.5", "0.3.6"):
         compatibility.update(schema=2, runtime={
             "finite_matrix": {"format": "qleisli.finite-matrix", "domain": "rinfty-dyadic",
                               "read": [2], "write": 2, "max_dimension": 256},
@@ -132,14 +133,15 @@ def exercise(root, binaries, target, route, registry_bin):
             "target": target.replace("-linux-musl", "-linux-gnu"), "companion_target": target,
         }
         scope = {
-            "stage": stage, "max_offline_seconds": 3600,
+            "stage": stage, "max_offline_seconds": lifetime,
             "trust_root_id": digest(b"test root"), "time_source_id": digest(b"test clock"),
             "upstream_build_id": digest(b"upstream"), "companion_build_id": digest(b"companion"),
         }
         if prior is not None:
             scope["previous_replay_id"] = digest(prior)
             (state / "previous-replay.json").write_bytes(prior)
-        window = {"issued_at": now(), "expires_at": now() + 3600}
+        issued_at = now()
+        window = {"issued_at": issued_at, "expires_at": issued_at + lifetime}
         snapshot = {
             **assets, **platform, **window, **lineage,
             "schema": 2, "os_abi": "test", "product_version": version, "profile": tool["profile"],
@@ -149,7 +151,7 @@ def exercise(root, binaries, target, route, registry_bin):
         revocations = {**platform, **window, "schema": 1, "revoked": [digest(b"other")]}
         common = {
             **platform, "schema": 1, "product_version": version, "stage": stage, "os_abi": "test",
-            "max_offline_seconds": 3600, "snapshot_sha256": record(state / "snapshot.json", snapshot),
+            "max_offline_seconds": lifetime, "snapshot_sha256": record(state / "snapshot.json", snapshot),
             "revocations_sha256": record(state / "revocations.json", revocations),
         }
 

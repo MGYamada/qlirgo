@@ -1,0 +1,164 @@
+"""Keep the release checkout intact while testing a disposable source link."""
+
+from argparse import Namespace
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import patch
+
+import stage_v036 as candidate
+import rehearse_v036 as exercise
+import verify_stdlib_evidence as evidence
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = "a" * 40
+
+
+class SourcePair(unittest.TestCase):
+    def git(self, *command):
+        return subprocess.check_output(["git", "--no-replace-objects", *command], cwd=self.root)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "-q", "--object-format=sha1")
+        for name in candidate.INPUTS + candidate.GUARDS:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / name).read_bytes())
+            path.chmod(0o644)
+        self.git("add", ".")
+        self.source = self.commit()
+        self.git("update-ref", "HEAD", self.source)
+
+    def commit(self):
+        tree = self.git("write-tree").decode().strip()
+        return self.git("-c", "user.name=Source rehearsal", "-c", "user.email=test@example.invalid",
+                        "commit-tree", "--no-gpg-sign", tree, "-m", "Fixture").decode().strip()
+
+    def changes(self, first, last):
+        return set(self.git("diff", "--name-only", first, last).decode().splitlines())
+
+    def test_exact_unpublished_transition_preserves_index_files_and_refs(self):
+        self.assertEqual(len(candidate.INPUTS), 19)
+        (self.root / "unrelated").write_text("local change")
+        self.git("add", "unrelated")
+        (self.root / "Cargo.toml").write_bytes(b"unstaged\n")
+        before = (self.git("show-ref"), self.git("write-tree"))
+        result = candidate.stage(self.root, self.source)
+        self.assertEqual(candidate.stage(self.root, self.source), result)
+        self.assertEqual(before, (self.git("show-ref"), self.git("write-tree")))
+        self.assertEqual((self.root / "Cargo.toml").read_bytes(), b"unstaged\n")
+        self.assertEqual(self.changes(self.source, result), set(candidate.INPUTS))
+        for directory, digest in candidate.companion(result)["locks"].items():
+            prefix = result + ":" + (directory + "/" if directory != "." else "")
+            manifest = tomllib.loads(self.git("show", prefix + "Cargo.toml").decode())
+            self.assertIs(manifest["package"]["publish"], False)
+            self.assertEqual(manifest["package"]["version"], "0.3.6")
+            lock = self.git("show", prefix + "Cargo.lock")
+            self.assertEqual(sha256(lock).hexdigest(), digest)
+            packages = tomllib.loads(lock.decode())["package"]
+            [tooling] = [p for p in packages if p["name"] == "qleisli-tooling"]
+            self.assertEqual(tooling, dict(name="qleisli-tooling", version="0.3.6",
+                                           dependencies=["rustix", "toml", "toml_edit"]))
+
+    def test_changed_input_or_helper_refuses_before_replay(self):
+        for name in ("Cargo.lock", candidate.DRIVER, "examples/provision_verified_pair.rs"):
+            with self.subTest(name=name):
+                self.git("read-tree", self.source)
+                (self.root / name).write_bytes(b"changed")
+                self.git("add", name)
+                with self.assertRaisesRegex(ValueError, "Review changed"):
+                    candidate.stage(self.root, self.commit(), upstream=PIN, replay=self.fail)
+
+    def test_only_exact_paired_revisions(self):
+        for source, upstream, replay in (("HEAD", PIN, self.fail), (self.source, PIN, None),
+                                         (self.source, None, self.fail), (self.source, "main", self.fail),
+                                         (self.source, candidate.PREVIOUS, self.fail)):
+            with self.assertRaises(ValueError):
+                candidate.stage(self.root, source, upstream=upstream, replay=replay)
+
+    def replay(self, path, driver):
+        # Fixture only. Real replay executes both examples and the proof module.
+        record = json.loads((self.root / candidate.RECORD).read_bytes())
+        self.assertEqual(record["proof"]["driver_sha256"], driver)
+        record["plan_sha256"] = evidence.digest(path)
+        record["qleisli_commit"] = record["proof"]["qleisli_commit"] = PIN
+        return evidence.record_bytes(record)
+
+    def test_child_changes_only_evidence_and_keeps_the_same_driver(self):
+        bootstrap = candidate.stage(self.root, self.source)
+        result = candidate.stage(self.root, self.source, upstream=PIN, replay=self.replay)
+        self.assertEqual(self.git("rev-parse", result + "^").decode().strip(), bootstrap)
+        self.assertEqual(self.changes(bootstrap, result), {candidate.PLAN, candidate.RECORD})
+        plan = self.git("show", result + ":" + candidate.PLAN)
+        self.assertEqual(plan.count(PIN.encode()), 2)
+        self.assertNotIn(candidate.PREVIOUS.encode(), plan)
+        record = json.loads(self.git("show", result + ":" + candidate.RECORD))
+        self.assertEqual(record["plan_sha256"], "sha256:" + sha256(plan).hexdigest())
+        self.assertEqual(self.git("status", "--porcelain"), b"")
+
+    def test_modified_replay_never_yields_a_companion(self):
+        def change_plan(path, driver):
+            data = self.replay(path, driver)
+            path.write_bytes(b"changed")
+            return data
+
+        with self.assertRaisesRegex(ValueError, "changed the selected plan"):
+            candidate.stage(self.root, self.source, upstream=PIN, replay=change_plan)
+        plan = (self.root / candidate.PLAN).read_bytes().replace(candidate.PREVIOUS.encode(), PIN.encode())
+        selected = self.root / "temporary-plan.json"
+        selected.write_bytes(plan)
+        driver = evidence.digest(self.root / candidate.DRIVER)
+        for field in ("plan_sha256", "qleisli_commit", "proof.qleisli_commit", "proof.theorem",
+                      "proof.status", "proof.driver_sha256", "examples.bell-pair.execution",
+                      "examples.identity-measurement.check", "tools.checker"):
+            with self.subTest(field=field):
+                record = json.loads(self.replay(selected, driver))
+                dest = record
+                *keys, last = field.split(".")
+                for key in keys:
+                    dest = dest[key]
+                dest[last] = "changed"
+                with self.assertRaises(ValueError):
+                    candidate.check_replay(plan, evidence.record_bytes(record), PIN, driver)
+
+    def test_rehearsal_rejects_wrong_peer_or_replay_source_before_runtime(self):
+        args = Namespace(source_root=self.root, companion=self.source, upstream=PIN, qleisli_root=self.root)
+        with patch.object(exercise, "git", return_value="format=1"), patch.object(exercise, "verify_source_pair") as run:
+            with self.assertRaises((KeyError, ValueError)):
+                exercise.selection(args, self.root / "nonexistent")
+            run.assert_not_called()
+        pin = "format=1\n" + ('[support-pair."0.3.6"]\nversion="0.3.6"\nlinter="qlilint"\n'
+                             f'commit="{self.source}"\n[support-pair."0.3.6".locks]\n')
+        pin += "".join(f'"{path}"="{checksum}"\n' for path, checksum in candidate.LOCKS.items())
+        with patch.object(exercise, "git", side_effect=[pin, "lean/changed.lean"]):
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                exercise.selection(args, self.root / "nonexistent")
+
+    def test_cli_requires_the_matched_plan_checkout_and_digests(self):
+        tools = json.loads((self.root / candidate.RECORD).read_bytes())["tools"]
+        options = dict(stage_v036=(self.source, PIN), qleisli_version="0.3.6", plan=None,
+                       proof_source=None, **{name + "_sha256": value for name, value in tools.items()})
+        with patch.object(evidence, "ROOT", self.root), patch.object(evidence, "verify") as verify:
+            for key, bad in (("qleisli_version", "0.3.5"), ("plan", self.root),
+                             ("proof_source", self.root), ("qlirgo_sha256", None)):
+                with self.assertRaises(RuntimeError):
+                    evidence.stage_v036_evidence(Namespace(**{**options, key: bad}))
+            verify.assert_not_called()
+            verify.side_effect = lambda args: json.loads(self.replay(args.plan, evidence.digest(
+                self.root / candidate.DRIVER)))
+            with self.assertRaisesRegex(RuntimeError, "tools or driver"):
+                evidence.stage_v036_evidence(Namespace(**{**options, "checker_sha256": "changed"}))
+            self.assertEqual(evidence.stage_v036_evidence(Namespace(**options)),
+                             candidate.stage(self.root, self.source, upstream=PIN, replay=self.replay))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -86,26 +86,44 @@ def compare(a, b, left, right):
                 equal_after_path_replacement=a.replace(paths[0], b"<build>") == b.replace(paths[1], b"<build>"))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("commit")
-    parser.add_argument("--tag-object")
-    parser.add_argument("--remap", action="store_true")
-    parser.add_argument("--shared-cache", action="store_true")
-    options = parser.parse_args()
+def comparison(options, remap):
     with tempfile.TemporaryDirectory() as tmp:
         left, right = [Path(tmp).resolve() / name for name in ("first", "other")]
-        one, a = build(left, options.commit, options.tag_object, options.remap, options.shared_cache)
-        two, b = build(right, options.commit, options.tag_object, options.remap, options.shared_cache)
+        one, a = build(left, options.commit, options.tag_object, remap, options.shared_cache)
+        two, b = build(right, options.commit, options.tag_object, remap, options.shared_cache)
         if one != two:
             raise ValueError("Package, source or lock changed across clean builds")
         tools = {tool: compare(a[tool], b[tool], left, right) for tool in TOOLS}
-        print(json.dumps(dict(package=one, remap=options.remap, shared_cache=options.shared_cache,
-                              strip=os.environ.get("CARGO_PROFILE_RELEASE_STRIP", "manifest"),
-                              rustc=subprocess.check_output(["rustc", "-vV"], text=True).strip(),
-                              cargo=subprocess.check_output(["cargo", "-V"], text=True).strip(),
-                              tools=tools, same_build=all(x["identical"] for x in tools.values()),
-                              installed_qualified=False), indent=2, sort_keys=True))
+        return dict(package=one, remap=remap, shared_cache=options.shared_cache,
+                    strip=os.environ.get("CARGO_PROFILE_RELEASE_STRIP", "manifest"),
+                    rustc=subprocess.check_output(["rustc", "-vV"], text=True).strip(),
+                    cargo=subprocess.check_output(["cargo", "-V"], text=True).strip(),
+                    tools=tools, same_build=all(x["identical"] for x in tools.values()),
+                    installed_qualified=False)
+
+
+def compare_settings(options):
+    original = comparison(options, options.remap)
+    yield original
+    if options.also_remap:
+        remapped = comparison(options, True)
+        for key in ("package", "strip", "rustc", "cargo", "shared_cache"):
+            if original[key] != remapped[key]:
+                raise ValueError("Different inputs across path settings: " + key)
+        yield remapped
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("commit")
+    parser.add_argument("--tag-object")
+    settings = parser.add_mutually_exclusive_group()
+    settings.add_argument("--remap", action="store_true")
+    settings.add_argument("--also-remap", action="store_true",
+                          help="repeat both clean builds with the same inputs and remapped paths")
+    parser.add_argument("--shared-cache", action="store_true")
+    for report in compare_settings(parser.parse_args()):
+        print(json.dumps(report, indent=2, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

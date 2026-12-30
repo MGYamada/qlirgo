@@ -18,12 +18,29 @@ from test_v036_review import Fixture, PINS
 import pair036 as pair
 from v036_public_read import Response
 from v036_review import DAY, PHASES, READS, ROUTES, TARGETS, Signed, digest
+import compare_builds036 as builds
 
 URLS = {key: f"https://github.com/MGYamada/qlirgo/{key}" for key in READS}
 BODY = b"test payload, never in logs"
 OK = Response(0, 200, BODY)
 RESOURCES = [dict(category=key, url_id=digest(url.encode()), sha256=digest(BODY), limit=128)
              for key, url in URLS.items()]
+
+
+class Reproducibility(unittest.TestCase):
+    def test_compare_the_same_package_and_toolchain_with_both_path_settings(self):
+        options = SimpleNamespace(remap=False, also_remap=True)
+        first = dict(package={"commit": "a" * 40, "package": "b" * 64}, strip="manifest",
+                     cargo="1.99.1", rustc="1.99.1", shared_cache=False, same_build=False, remap=False)
+        other = dict(first, same_build=True, remap=True)
+        with patch.object(builds, "comparison", side_effect=[first, other]) as run:
+            self.assertEqual(list(builds.compare_settings(options)), [first, other])
+            self.assertEqual([call.args[1] for call in run.call_args_list], [False, True])
+        for key in ("package", "strip", "cargo", "rustc", "shared_cache"):
+            with self.subTest(key=key), patch.object(builds, "comparison",
+                                                    side_effect=[first, {**other, key: "changed"}]):
+                with self.assertRaisesRegex(ValueError, key):
+                    list(builds.compare_settings(options))
 
 
 class Session(Fixture):

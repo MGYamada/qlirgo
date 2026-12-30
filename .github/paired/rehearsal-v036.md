@@ -85,6 +85,29 @@ contributor to the drift. It does not explain all historical Linux size
 changes or establish cross-platform reproducibility. A changed binary
 needs new installed qualification, even if the package is identical.
 
+### Hosted comparison before path remapping
+
+All three jobs for PR #410 tested merge commit
+`581fceb68899efc146bd6ac800096c26c164b89d` with the normal strip
+setting and isolated caches. All six package archives had SHA-256
+`16dbdb68f2e4d62585c7eabac1be2568a2d4ac61880f06414d6377c7f8e2fcec`.
+These jobs used the version-staged helper and the published 0.3.5 support
+crate. Each accepted the same 12 of 306 provisioning inputs.
+
+| Host | Equal binaries | Root occurrences in qlidoc / qlifmt / qlilint / qlirgo | Second size minus first in bytes, same order |
+| --- | ---: | --- | --- |
+| [Apple Silicon](https://github.com/MGYamada/qlirgo/actions/runs/52684640598/job/163046727309) | 0/4 | 60 / 51 / 159 / 222 | 0 / 0 / 0 / 0 |
+| [Intel Mac](https://github.com/MGYamada/qlirgo/actions/runs/52684640598/job/163046727415) | 0/4 | 59 / 51 / 159 / 222 | 0 / 0 / 0 / 0 |
+| [Ubuntu x86-64 GNU](https://github.com/MGYamada/qlirgo/actions/runs/52684640598/job/163046726949) | 0/4 | 47 / 40 / 128 / 174 | +152 / −56 / +384 / +496 |
+
+The Linux run reproduced size drift with different, equal-length
+temporary paths. Substitution after linking failed for every executable
+on every host. The GNU diagnostic does not qualify a musl release.
+The paired comparison now repeats the builds with Rust path remapping
+and checks that the selected source, package, locks, compiler, Cargo,
+strip setting and cache policy stayed the same between experiments.
+The job records byte differences even when the comparison itself succeeds.
+
 ## Reproduce
 
 Select the matching upstream checkout at
@@ -103,6 +126,7 @@ python3 -I -B .github/paired/compare_builds036.py "$commit" --remap
 ```
 
 Repeat the comparisons with `--shared-cache` for the diagnostic control.
+Use `--also-remap` to run both path settings on the same host.
 The three-host PR jobs run synthetic fixtures without release permissions.
 Once the matching reviewed registry pin and signed tag exist, rerun both
 candidate tools with `--tag-object` and the exact tag object ID. In that

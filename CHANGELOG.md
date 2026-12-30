@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage an [unpublished v0.3.6 source pair](docs/releasing.md#preparing-the-v036-candidate)
+  with all four dependency locks. Replay the standard library examples
+  and theorem, then check the native bundle in a temporary installation.
+
 - Rehearse [v0.3.6 paired verification](.github/paired/rehearsal-v036.md)
   with a one-day lifetime, bounded pre-installation reads and explicit
   review of any remaining jobs. Check the selected provisioning helper

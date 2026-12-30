@@ -72,8 +72,8 @@ jobs:
           rustup toolchain install 1.99.1 --profile minimal
           cargo fetch --locked --manifest-path peer/Cargo.toml
           python3 -I -B peer/.github/paired/check_installer036.py upstream "$GITHUB_SHA"
-      - name: Compare two clean builds without transferring any qualification
-        run: python3 -I -B peer/.github/paired/compare_builds036.py "$GITHUB_SHA"
+      - name: Compare clean builds before and after path remapping
+        run: python3 -I -B peer/.github/paired/compare_builds036.py "$GITHUB_SHA" --also-remap
 
   agent-guidelines:
     name: Check agent guidelines
