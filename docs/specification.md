@@ -804,7 +804,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 13 has 103
+The human rule catalog shows each rule's default level. Catalog 14 has 115
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -817,7 +817,8 @@ left empty and the separating comma if present.
 
 Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Ordinary lint requires compiler acceptance. Syntax-only lint omits rules that require checked identities.
 
-Catalog 13 marks these rules with `requires_check = true`. After a
+Catalog 14 marks the 35 rules that require checked identities with
+`requires_check = true`. After a
 successful parse of nonempty syntax-only input, `skipped_rules` lists
 the sorted, unique IDs requested above `allow` by any configured rule or
 group, including scoped settings. Scope matching is reported separately.
@@ -831,7 +832,7 @@ The ownership-boundary lints use the captured module's declarations and resolved
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (13), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, requires_check, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (14), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, requires_check, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlilint --explain ID --format=json` returns a `qlilint.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -1060,6 +1061,49 @@ Syntax-only lint can report these structural patterns. It skips the three
 gate rules because they require checked identities. A readout observation
 applies to that measurement only. Rewriting a coherent gate sequence
 requires preserving its full action, including phase.
+
+#### Reset, readout and parity
+
+Catalog 14 adds the twelve advisory rules in the
+[reset and parity policy](qlilint-reset-and-parity.json). All default
+to `allow` and highlight the whole expression. The four Bit rules work
+on runtime and basis syntax. Each inner pair reads two distinct local
+names, each optionally negated once. Operands may appear in either order.
+Calls, constants and computed leaves fall outside these rules.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `bit_masked_parity` | complexity | A product combined by `and` with a parity of the same two names gives zero if the parity excludes the product, or the product itself otherwise. |
+| `bit_product_xor_parity` | complexity | Combining the same product and parity by `xor` gives the inclusive disjunction of the product literals or its complement. |
+| `bit_opposite_parities` | complexity | Two parities on the same names with an odd number of polarity changes give zero under `and` or one under `xor`. |
+| `bit_overlapping_products` | complexity | Two products joined by `and` share one literal with the same polarity. Require three distinct names. |
+
+For example, `(a and b) xor (a xor b)` is `not (not a and not b)`.
+Changing the parity to `not a xor b` complements that result. A product
+has exactly one satisfying assignment, so evaluating the parity there
+determines whether the mask keeps or excludes it.
+
+The other eight rules require checked identities. Match only direct,
+unspecialized calls to the indicated bundled definitions or unshadowed
+primitives. Here `reset` denotes `std::state::reset`, which discards the
+incoming owner and prepares an independent zero. Preserve evaluation
+of the input exactly once, including the discard of any incoming owner.
+
+| Rule | Group | Finding |
+| --- | --- | --- |
+| `reset_on_fresh_zero` | resource | `reset(init0())` replaces a fresh standard zero with another. |
+| `repeated_reset` | resource | Report the outermost call of a direct run of two or more resets. One reset still consumes the input. |
+| `gate_before_reset` | resource | A primitive H or bundled X, Z, S, Sdg, T or Tdg acts only on the wire that reset discards. |
+| `discard_after_reset` | resource | `discard(reset(q))` can discard the original input directly. |
+| `measure_after_reset` | resource | `measure_z(reset(q))` always reads zero. To keep that result, discard the original input before returning zero. |
+| `scalar_before_observation` | resource | A direct `global_phase_eighth` or its direct adjoint feeds `measure_z`, `discard` or reset. The unconditional scalar cancels in each observed branch. |
+| `hadamard_between_paulis` | complexity | Both `x(h(z(q)))` and `z(h(x(q)))` equal `h(q)` with exact phase. The outer gates must differ. |
+| `pauli_before_y_measurement` | resource | In `measure_z(h(sdg(P(q))))` or `measure_z(h(s(P(q))))`, bundled X or Z for P complements the label. Retain the same phase gate, Hadamard and measurement. |
+
+The Hadamard and Y readout patterns participate in the gate overlap
+policy above. H after Sdg reads Y and H after S reads −Y. Changing the
+phase convention also changes the labels. No rule removes a scalar
+inside a control, infers a clean owner or supplies an automatic repair.
 
 ## Formatting and documentation
 

@@ -1435,7 +1435,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 13);
+    assert_eq!(result["catalog_version"], 14);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1481,14 +1481,19 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "bit_factor_common_operand",
             "bit_identity",
             "bit_inequality_products",
+            "bit_masked_parity",
             "bit_mixed_absorption",
             "bit_nested_complement",
+            "bit_opposite_parities",
+            "bit_overlapping_products",
+            "bit_product_xor_parity",
             "bit_repeated_pair",
             "bit_xor_negated_operands",
             "bit_xor_nested_complement",
             "bit_xor_one",
             "bit_xor_shared_operand",
             "coherent_same_arms",
+            "discard_after_reset",
             "double_inverse",
             "double_negation",
             "empty_static_fold",
@@ -1496,6 +1501,8 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "finish_unit_round_trip",
             "fresh_bit_immediately_consumed",
             "gate_before_discard",
+            "gate_before_reset",
+            "hadamard_between_paulis",
             "hadamard_conjugation",
             "if_bit_mask",
             "if_bit_or",
@@ -1519,11 +1526,13 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "literal_static_if_condition",
             "match_same_arms",
             "match_variant_identity",
+            "measure_after_reset",
             "merge_adjacent_imports",
             "mixed_standard_phases",
             "needless_bool",
             "nested_bit_repetition",
             "nested_literal_static_arithmetic",
+            "pauli_before_y_measurement",
             "phase_before_z_measurement",
             "phase_on_fresh_one",
             "phase_on_fresh_zero",
@@ -1539,8 +1548,11 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
             "redundant_unit_statement",
             "reflexive_static_requirement",
             "repeated_hadamard",
+            "repeated_reset",
             "repeated_standard_involution",
             "repeated_standard_phase",
+            "reset_on_fresh_zero",
+            "scalar_before_observation",
             "scaled_static_comparison",
             "shadowed_by_literal_binding",
             "single_arm_match",
@@ -1645,7 +1657,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 13);
+        assert_eq!(result["catalog_version"], 14);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(
             result["explanation"],
@@ -2948,6 +2960,164 @@ fn ignored(a: Bit, b: Bit) -> Bit { (a and not b) xor (b and not a) }
 }
 
 #[test]
+fn product_and_parity_rules_handle_both_syntax_trees_and_preserve_polarity() {
+    let source = r#"
+fn impossible(a: Bit, b: Bit) -> Bit { (a and b) and (b xor a) }
+classical fn fixed(a: Bit, b: Bit) -> Bit { (b xor a) and (not b and a) }
+fn either(a: Bit, b: Bit) -> Bit { (not b xor a) xor (a and not b) }
+classical fn neither(a: Bit, b: Bit) -> Bit { (not a and b) xor (b xor a) }
+classical fn opposite(a: Bit, b: Bit) -> Bit { (b xor a) and (not a xor b) }
+fn complement(a: Bit, b: Bit) -> Bit { (not a xor not b) xor (a xor not b) }
+fn shared(a: Bit, b: Bit, c: Bit) -> Bit { (a and not b) and (not b and c) }
+fn same(a: Bit, b: Bit) -> Bit { (a xor b) xor (not b xor not a) }
+fn different(a: Bit, b: Bit, c: Bit) -> Bit { (a xor b) xor (b and c) }
+fn repeated(a: Bit, b: Bit) -> Bit { (a and b) and (b and a) }
+fn conflict(a: Bit, b: Bit) -> Bit { (a and b) and (b and not a) }
+fn duplicate(a: Bit) -> Bit { (a xor a) and (a and a) }
+fn constant(a: Bit) -> Bit { (a xor 1) and (a and 1) }
+fn computed(a: Bit, b: Bit) -> Bit { (fixed(a, b) and a) xor (a xor b) }
+fn double(a: Bit, b: Bit) -> Bit { (not not a and b) and (a xor b) }
+"#;
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"bit_masked_parity","level":"warn"},
+        {"kind":"rule","id":"bit_product_xor_parity","level":"warn"},
+        {"kind":"rule","id":"bit_opposite_parities","level":"warn"},
+        {"kind":"rule","id":"bit_overlapping_products","level":"warn"}
+    ]}"#;
+    let report = lint_with_policy(&[("masks.qli", source)], policy);
+    assert_eq!(report.exit_code, 0, "{:?}", report.envelope);
+    let expected = [
+        (
+            "bit_masked_parity",
+            "(a and b) and (b xor a)",
+            "always zero",
+        ),
+        (
+            "bit_masked_parity",
+            "(b xor a) and (not b and a)",
+            "product alone",
+        ),
+        (
+            "bit_product_xor_parity",
+            "(not b xor a) xor (a and not b)",
+            "`not (not a and b)`",
+        ),
+        (
+            "bit_product_xor_parity",
+            "(not a and b) xor (b xor a)",
+            "`a and not b`",
+        ),
+        (
+            "bit_opposite_parities",
+            "(b xor a) and (not a xor b)",
+            "result is 0",
+        ),
+        (
+            "bit_opposite_parities",
+            "(not a xor not b) xor (a xor not b)",
+            "result is 1",
+        ),
+        (
+            "bit_overlapping_products",
+            "(a and not b) and (not b and c)",
+            "`b`",
+        ),
+    ];
+    let diagnostics = report.envelope.diagnostics;
+    assert_eq!(diagnostics.len(), expected.len(), "{diagnostics:?}");
+    for (item, (id, snippet, message)) in diagnostics.iter().zip(expected) {
+        assert_eq!(item.id, id);
+        assert!(item.message.contains(message), "{item:?}");
+        let span = item.primary.as_ref().unwrap();
+        assert_eq!(&source[span.start..span.end], snippet);
+    }
+}
+
+#[test]
+fn observation_rules_respect_resolved_calls_and_stop_at_intervening_operations() {
+    let source = r#"
+use std::state::reset;
+use std::gate::{s, sdg};
+observe fn chain(q: Q<Bit>) -> Q<Bit> { reset(std::state::reset(reset(q))) }
+observe fn fresh() -> Q<Bit> { reset(std::state::init0()) }
+observe fn drop_gate(q: Q<Bit>) -> Q<Bit> { reset(std::gate::tdg(q)) }
+observe fn read(q: Q<Bit>) -> Bit { measure_z(reset(q)) }
+observe fn erase(q: Q<Bit>) -> Unit { discard(std::state::reset(q)) }
+observe fn plus_y(q: Q<Bit>) -> Bit { measure_z(h(sdg(x(q)))) }
+observe fn minus_y(q: Q<Bit>) -> Bit { measure_z(h(s(std::gate::z(q)))) }
+observe fn scalar(q: Q<Bit>) -> Bit { measure_z(adjoint(global_phase_eighth)(q)) }
+observe fn lost(q: Q<Bit>) -> Unit { discard(global_phase_eighth(q)) }
+observe fn prepare(q: Q<Bit>) -> Q<Bit> { reset(adjoint(global_phase_eighth)(q)) }
+unitary fn swap_x(q: Q<Bit>) -> Q<Bit> { x(h(std::gate::z(q))) }
+unitary fn swap_z(q: Q<Bit>) -> Q<Bit> { z(h(std::gate::x(q))) }
+unitary fn keep(q: Q<Bit>) -> Q<Bit> { global_phase_eighth(q) }
+unitary fn equal(q: Q<Bit>) -> Q<Bit> { x(h(x(q))) }
+observe fn spaced(q: Q<Bit>) -> Bit { measure_z(h(reset(q))) }
+observe fn arbitrary(q: Q<Bit>) -> Q<Bit> { reset(keep(q)) }
+observe fn oblique(q: Q<Bit>) -> Bit { measure_z(h(t(x(q)))) }
+observe fn no_pauli(q: Q<Bit>) -> Bit { measure_z(h(sdg(q))) }
+"#;
+    let local = r#"
+unitary fn reset(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn x(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn s(q: Q<Bit>) -> Q<Bit> { q }
+unitary fn keep(q: Q<Bit>) -> Q<Bit> { x(h(z(q))) }
+observe fn indirect(q: Q<Bit>) -> Bit { measure_z(reset(reset(q))) }
+observe fn different(q: Q<Bit>) -> Bit { measure_z(h(s(z(q)))) }
+observe fn gate(q: Q<Bit>) -> Q<Bit> { std::state::reset(x(q)) }
+"#;
+    let files = [("checked.qli", source), ("local.qli", local)];
+    assert!(warnings(&lint(&files, true)).is_empty());
+    let policy = r#"{"version":1,"settings":[
+        {"kind":"rule","id":"discard_after_reset","level":"deny"},
+        {"kind":"rule","id":"gate_before_reset","level":"deny"},
+        {"kind":"rule","id":"hadamard_between_paulis","level":"deny"},
+        {"kind":"rule","id":"measure_after_reset","level":"deny"},
+        {"kind":"rule","id":"pauli_before_y_measurement","level":"deny"},
+        {"kind":"rule","id":"repeated_reset","level":"deny"},
+        {"kind":"rule","id":"reset_on_fresh_zero","level":"deny"},
+        {"kind":"rule","id":"scalar_before_observation","level":"deny"}
+    ]}"#;
+    let report = lint_with_policy(&files, policy);
+    let items = report.envelope.diagnostics;
+    assert_eq!(report.exit_code, 1, "{items:?}");
+    let expected = [
+        ("repeated_reset", "reset(std::state::reset(reset(q)))"),
+        ("reset_on_fresh_zero", "reset(std::state::init0())"),
+        ("gate_before_reset", "reset(std::gate::tdg(q))"),
+        ("measure_after_reset", "measure_z(reset(q))"),
+        ("discard_after_reset", "discard(std::state::reset(q))"),
+        ("pauli_before_y_measurement", "measure_z(h(sdg(x(q))))"),
+        (
+            "pauli_before_y_measurement",
+            "measure_z(h(s(std::gate::z(q))))",
+        ),
+        (
+            "scalar_before_observation",
+            "measure_z(adjoint(global_phase_eighth)(q))",
+        ),
+        (
+            "scalar_before_observation",
+            "discard(global_phase_eighth(q))",
+        ),
+        (
+            "scalar_before_observation",
+            "reset(adjoint(global_phase_eighth)(q))",
+        ),
+        ("hadamard_between_paulis", "x(h(std::gate::z(q)))"),
+        ("hadamard_between_paulis", "z(h(std::gate::x(q)))"),
+    ];
+    assert_eq!(items.len(), expected.len(), "{items:?}");
+    for (item, (id, snippet)) in items.iter().zip(expected) {
+        assert_eq!(item.id, id);
+        assert_eq!(item.severity, "error");
+        let span = item.primary.as_ref().unwrap();
+        assert_eq!(span.path, "checked.qli");
+        assert_eq!(&source[span.start..span.end], snippet);
+    }
+}
+
+#[test]
 fn explanation_examples_exercise_every_catalogued_rule() {
     use qlilint_engine::rules::RULES;
     for rules in RULES.chunks(8) {
@@ -3258,6 +3428,11 @@ fn external_input_is_outside_the_double_inverse_span() {
 #[test]
 fn overlapping_gates_respect_the_effective_policy() {
     for (expr, outer, inner) in [
+        (
+            "x(h(z(h(q))))",
+            "hadamard_between_paulis",
+            "hadamard_conjugation",
+        ),
         ("x(t(x(t(q))))", "x_conjugated_phase", "phase_sandwich"),
         ("h(h(x(h(q))))", "repeated_hadamard", "hadamard_conjugation"),
         ("h(x(h(h(q))))", "hadamard_conjugation", "repeated_hadamard"),

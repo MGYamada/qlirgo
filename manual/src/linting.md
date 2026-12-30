@@ -125,7 +125,7 @@ installed catalog in a script.
 ## Try the expanded catalog
 
 The 0.3.0 release added 22 opt-in rules to catalog 12. The current catalog
-contains 106 rules. Run `qlilint --list-rules
+contains 118 rules. Run `qlilint --list-rules
 --format=json` to inspect the installed catalog. Try this Bit expression in
 `src/masks.qli`.
 
@@ -252,3 +252,36 @@ phase when reviewing a coherent operation. For classical Bits it catches
 contradictory masks such as `(a and b) and (not a and c)`, repeated
 pairs, and parity expressions such as `a xor (b xor not a)` that reduce
 to `not b`. Only these classical patterns run in syntax-only mode.
+
+## Check what survives a reset
+
+In this example the measurement always returns zero. The reset discards
+the original wire before preparing a new one. The second function also
+returns zero because the only input that satisfies `a and b` has even
+parity.
+
+<!-- qlirgo-example {"id":"manual-reset-and-parity","edition":"2026","expect":"check","files":["checks.qli"]} -->
+
+```qli
+observe fn read(q: Q<Bit>) -> Bit {
+    measure_z(std::state::reset(q))
+}
+
+fn masked(a: Bit, b: Bit) -> Bit {
+    (a and b) and (a xor b)
+}
+```
+
+Save the [reset and parity policy](https://github.com/MGYamada/qlirgo/blob/main/docs/qlilint-reset-and-parity.json)
+as `checks.json` in the qrate. Run a checked review to see both findings.
+
+```sh
+qlirgo lint --review --lint-config=checks.json
+qlilint --explain measure_after_reset
+qlilint --explain bit_masked_parity
+```
+
+If you meant to read the incoming state, measure it directly. If you
+meant to return a fixed zero, `discard(q); 0` still consumes the input.
+In syntax-only mode the mask can be checked immediately. The reset
+rule waits for confirmation that the call resolves to `std::state::reset`.

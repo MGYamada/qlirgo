@@ -136,12 +136,79 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn product_literals(&self, bit: BitExpr<'a>) -> Option<[(&'a str, bool); 2]> {
-        let (true, [a, b]) = bit.binary()? else {
-            return None;
-        };
+    fn literal_pair(&self, [a, b]: [BitExpr<'a>; 2]) -> Option<[(&'a str, bool); 2]> {
         let pair = [self.bit_literal(a)?, self.bit_literal(b)?];
         (pair[0].0 != pair[1].0).then_some(pair)
+    }
+
+    fn product_literals(&self, bit: BitExpr<'a>) -> Option<[(&'a str, bool); 2]> {
+        let (true, operands) = bit.binary()? else {
+            return None;
+        };
+        self.literal_pair(operands)
+    }
+
+    pub(super) fn paired_parity(
+        &self,
+        span: Span,
+        is_and: bool,
+        left: BitExpr<'a>,
+        right: BitExpr<'a>,
+    ) -> Option<Finding> {
+        // Put a parity on the right. Each side must read the same two
+        // distinct locals, in either order, with at most one negation each.
+        let (product, pair, parity) = match (left.binary()?, right.binary()?) {
+            ((op, pair), (false, parity)) => (op, pair, parity),
+            ((false, parity), (true, pair)) => (true, pair, parity),
+            _ => return None,
+        };
+        let [(a, pa), (b, pb)] = self.literal_pair(pair)?;
+        let [(c, pc), (d, pd)] = self.literal_pair(parity)?;
+        if [a, b] != [c, d] && [a, b] != [d, c] {
+            return None;
+        }
+        // Flipping both literals preserves parity. A product is true only
+        // when both its literals are true, so their own parity is then zero.
+        let opposite = (pa ^ pb) != (pc ^ pd);
+        if !product {
+            return opposite.then(|| {
+                let result = if is_and { 0 } else { 1 };
+                Finding::new(
+                    &rules::BIT_OPPOSITE_PARITIES,
+                    span,
+                    format!(
+                        "The parities of `{a}` and `{b}` are opposite, so the result is {result}."
+                    ),
+                )
+            });
+        }
+        if is_and {
+            let message = if opposite {
+                "The parity is one whenever the product is one. The product alone gives the result."
+            } else {
+                "The parity is zero whenever the product is one. The result is always zero."
+            };
+            return Some(Finding::new(&rules::BIT_MASKED_PARITY, span, message));
+        }
+        // (u and v) xor (u xor v) is the inclusive disjunction.
+        let complement = |name: &str, positive| {
+            if positive {
+                format!("not {name}")
+            } else {
+                name.to_owned()
+            }
+        };
+        let neither = format!("{} and {}", complement(a, pa), complement(b, pb));
+        let result = if opposite {
+            neither
+        } else {
+            format!("not ({neither})")
+        };
+        Some(Finding::new(
+            &rules::BIT_PRODUCT_XOR_PARITY,
+            span,
+            format!("The product and parity combine to `{result}`."),
+        ))
     }
 
     pub(super) fn paired_masks(
@@ -164,6 +231,16 @@ impl<'a> Visitor<'a> {
                         ),
                     ));
                 }
+            }
+            // Opposite tests take precedence. Identical pairs have their
+            // own rule, so require three distinct local names here.
+            let mut common = first.into_iter().filter(|literal| second.contains(literal));
+            if let (Some((name, _)), None) = (common.next(), common.next()) {
+                return Some(Finding::new(
+                    &rules::BIT_OVERLAPPING_PRODUCTS,
+                    span,
+                    format!("Both products require the same value of `{name}`."),
+                ));
             }
         }
         let [a, b] = self.local_bit_pair(left, is_and)?;
@@ -872,12 +949,25 @@ impl<'a> Visitor<'a> {
                     .before(rest),
                 );
             }
-            if gate == "x" && self.involution_call(inner) == Some("h") && self.fresh_bit(argument) {
-                return Some(Finding::new(
-                    &rules::X_ON_FRESH_PLUS,
-                    span,
-                    rules::X_ON_FRESH_PLUS.description,
-                ));
+            if self.involution_call(inner) == Some("h") {
+                if gate == "x" && self.fresh_bit(argument) {
+                    return Some(Finding::new(
+                        &rules::X_ON_FRESH_PLUS,
+                        span,
+                        rules::X_ON_FRESH_PLUS.description,
+                    ));
+                }
+                let (other, rest) = self.unary_call(argument)?;
+                if self.standard_involution(other)? != gate {
+                    return Some(
+                        Finding::new(
+                            &rules::HADAMARD_BETWEEN_PAULIS,
+                            span,
+                            "These X and Z gates leave the intervening Hadamard unchanged, including its phase.",
+                        )
+                        .before(rest),
+                    );
+                }
             }
         }
         if let Some(finding) = self.phase_around_x(outer, inner, argument, span) {
@@ -938,6 +1028,79 @@ impl<'a> Visitor<'a> {
         matches!(&expression.kind, ExprKind::Call { callee, static_args, args }
             if static_args.is_empty() && args.is_empty()
                 && self.standard_function(self.resolved_name(callee), "std::state", "init0"))
+    }
+
+    fn is_reset(&self, name: &str) -> bool {
+        self.standard_function(name, "std::state", "reset")
+    }
+
+    // Only the unconditional primitive and its direct adjoint have this
+    // syntactic form. Never look through a control or a user operation.
+    fn scalar_phase(&self, input: &Expr) -> bool {
+        const NAME: &str = "global_phase_eighth";
+        match &input.kind {
+            ExprKind::Adjoint { operation, .. } => {
+                matches!(&operation.kind, StaticOpKind::Name(name) if name.text == NAME)
+                    && self.bare_primitives.contains(NAME)
+                    && !self.active_binders.contains_key(NAME)
+            }
+            _ => matches!(self.primitive_call(input, NAME), Some([_])),
+        }
+    }
+
+    pub(super) fn observation_pattern(
+        &self,
+        expression: &Expr,
+        parent: Option<&str>,
+    ) -> Option<Finding> {
+        let (outer, input) = self.unary_call(expression)?;
+        let reset = self.is_reset(outer);
+        let consumes = matches!(outer, "measure_z" | "discard")
+            && self.primitive_call(expression, outer).is_some();
+        if !reset && !consumes {
+            return None;
+        }
+        let report = |rule: &'static rules::Rule| {
+            Some(Finding::new(rule, expression.span, rule.description))
+        };
+        if self.scalar_phase(input) {
+            return report(&rules::SCALAR_BEFORE_OBSERVATION);
+        }
+        if reset && self.fresh_bit(input) {
+            return report(&rules::RESET_ON_FRESH_ZERO);
+        }
+        let (inner, arg) = self.unary_call(input)?;
+        if self.is_reset(inner) {
+            return match outer {
+                "discard" => report(&rules::DISCARD_AFTER_RESET),
+                "measure_z" => report(&rules::MEASURE_AFTER_RESET),
+                _ if parent.is_some_and(|name| self.is_reset(name)) => None,
+                _ => report(&rules::REPEATED_RESET),
+            };
+        }
+        if reset && (self.involution_call(inner).is_some() || self.standard_phase(inner).is_some())
+        {
+            return report(&rules::GATE_BEFORE_RESET);
+        }
+        if outer != "measure_z" || self.involution_call(inner) != Some("h") {
+            return None;
+        }
+        let (phase, state) = self.unary_call(arg)?;
+        // H Sdg reads +Y, H S reads -Y. Both X and Z exchange the two
+        // outcomes in either convention. Preserve the original phase gate.
+        if !matches!(self.standard_phase(phase), Some(2 | 6)) {
+            return None;
+        }
+        let (pauli, rest) = self.unary_call(state)?;
+        let gate = self.standard_involution(pauli)?;
+        Some(
+            Finding::new(
+                &rules::PAULI_BEFORE_Y_MEASUREMENT,
+                expression.span,
+                format!("The `{gate}` gate exchanges this Y-basis measurement's labels."),
+            )
+            .before(rest),
+        )
     }
 
     pub(super) fn resource_pattern(&self, expression: &Expr) -> Option<Finding> {

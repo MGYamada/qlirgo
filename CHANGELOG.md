@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add twelve opt-in [qlilint rules](docs/specification.md#reset-readout-and-parity)
+  in catalog 14. Four recognize Bit products and parities. Eight use
+  checked identities for reset, readout and gate sequences. The catalog
+  has 118 rules and the same three default warnings.
+
 - Exercise the published provisioning helper with signed test inputs.
   Compare independently verified Cargo handoffs and rehearse interrupted
   reads and partial coverage offline without changing live approvals.
