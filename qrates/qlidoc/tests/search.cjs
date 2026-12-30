@@ -24,9 +24,19 @@ async function launchBrowser(options) {
 async function checkMath(browser, qlidoc, root, files, origin) {
     const input = path.join(root, 'gates.qli');
     const site = path.join(root, 'math');
+    const refused = [
+        String.raw`\unknownCommand`, String.raw`\href{https://example.org/}{E}=mc^2`,
+        String.raw`\htmlClass{hot}{U}\ket{0}`, String.raw`\url{https://example.org/}`,
+        String.raw`\includegraphics{https://example.org/image.png}`,
+        String.raw`\htmlId{hot}{U}`, String.raw`\htmlData{a=b}{U}`,
+        String.raw`\def\a{` + 'x'.repeat(500) + '}' + String.raw`\a`.repeat(200),
+        String.raw`\newcommand{\b}{x}\b`, String.raw`\let\a=x\a`, 'x'.repeat(4100),
+    ];
     await fs.writeFile(input, String.raw`//! State $\ket{\psi}$.
 
-/// An invalid expression $\unknownCommand$ must not stop the next one.
+/// The vector $\vec{v}$ points up.
+///
+/// ` + refused.map(tex => '$' + tex + '$').join(' and ') + String.raw`
 ///
 /// $$H\ket{0}=\frac{\ket{0}+\ket{1}}{\sqrt{2}}$$
 ///
@@ -37,6 +47,7 @@ pub unitary fn hadamard(q: Q<Bit>) -> Q<Bit> { h(q) }
     const module = 'modules/gates.html';
     for (const [file, mime] of [
         [module, 'text/html'],
+        ['search.html', 'text/html'],
         ['assets/qlidoc.js', 'text/javascript'],
         ['assets/qlidoc.css', 'text/css'],
     ]) {
@@ -58,10 +69,13 @@ pub unitary fn hadamard(q: Q<Bit>) -> Q<Bit> { h(q) }
     });
     for (const url of [local, origin + '/reference/' + module]) {
         await page.goto(url);
-        assert.equal(await page.locator('.katex-html').count(), 4);
-        assert.equal(await page.locator('.katex-mathml math').count(), 4);
+        await page.waitForFunction(count => document.querySelectorAll('.math-error, .katex').length === count,
+            refused.length + 5);
+        assert.equal(await page.locator('.katex-html').count(), 5);
+        assert.equal(await page.locator('.katex-mathml math').count(), 5);
         assert.equal(await page.locator('.katex-display').count(), 1);
-        assert.equal(await page.locator('.math-error').textContent(), '\\unknownCommand');
+        assert.deepEqual(await page.locator('.math-error').allTextContents(), refused);
+        assert.ok(await page.locator('.katex-overlay svg').first().evaluate(svg => svg.getBoundingClientRect().width > 0));
         assert.ok(await page.evaluate(async () => {
             await document.fonts.ready;
             return [...document.fonts].some(font => font.family.includes('KaTeX') && font.status === 'loaded');
@@ -69,6 +83,11 @@ pub unitary fn hadamard(q: Q<Bit>) -> Q<Bit> { h(q) }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(await page.evaluate(() => window.violations), []);
     }
+    await page.goto(origin + '/reference/search.html');
+    assert.equal(await page.locator('.result p .katex').count(), 1);
+    await page.locator('#query').fill(String.raw`\vec`);
+    assert.equal(await page.locator('.result:visible').count(), 1);
+    assert.deepEqual(await page.evaluate(() => window.violations), []);
     await page.goto(pathToFileURL(path.join(site, 'source/gates.html')).href);
     assert.equal(await page.locator('.katex').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.violations), []);
@@ -79,6 +98,17 @@ pub unitary fn hadamard(q: Q<Bit>) -> Q<Bit> { h(q) }
     await plain.goto(local);
     assert.match(await plain.locator('.math-display').textContent(), /H\\ket\{0\}/);
     await plain.close();
+
+    const many = path.join(root, 'many.qli');
+    const limited = path.join(root, 'limited');
+    await fs.writeFile(many, '/// ' + '$x$ '.repeat(257) + '\npub fn f(b: Bit) -> Bit { b }\n');
+    execFileSync(qlidoc, [many, '--output-format=html', '--output=' + limited]);
+    const budget = await browser.newPage();
+    await budget.goto(pathToFileURL(path.join(limited, 'modules/many.html')).href);
+    await budget.locator('.math-error').waitFor();
+    assert.equal(await budget.locator('.katex').count(), 256);
+    assert.equal(await budget.locator('.math-error').textContent(), 'x');
+    await budget.close();
 }
 
 async function checkStdlibSearch(qlidoc, executablePath, args) {

@@ -104,7 +104,7 @@ The [ecosystem policy](ecosystem-policy.md) adopts a curated stdlib center with 
 
 Qlirgo starts from one local Qleisli qrate. The check and lock operations also capture its local dependencies. Cargo builds, packages, and installs the Rust executables outside qlirgo operations; no qlirgo command invokes it. crates.io distribution does not add a qlirgo registry or Cargo-backed qrate operations. Qlirgo has no Rust target, version solver, registry, downloads, publishing or shell hooks. Zero .qli or .qlt files are supported. Each standard qrate includes src/smoke.qli, a minimal unitary identity operation used to exercise qrate management, and no .qlt files. Each complete Rust engine, CLI, and Rust test sources belong to its qrate and are captured as raw inputs. Each engine builds from its own qrate and Rust workspace plus the neutral modules in `tool-support/`. These modules belong to each Rust project snapshot. A tool has no build or runtime dependency on either peer. Developer Cargo configuration lives outside the qrates in the repository root and rust/<tool>/Cargo.toml. Capturing .rs files does not authorize qlirgo to compile or run them.
 
-Before TOML decoding, manifest inputs use the Qleisli nesting limit of 64. A syntax or field decoding error identifies the captured manifest and its original TOML location.
+Before TOML decoding, manifest inputs use the Qleisli nesting limit of 64. A syntax or field decoding error identifies the captured manifest and its original TOML location. Dependency advice applies to errors in the dependency entries. A path in a dependency diagnostic is relative to the starting qrate.
 
 A qrate comprises its selected Qlirgo.toml or legacy Qargo.toml, a source root, a QLT test root, a documentation root, and deterministic local identity/build metadata. All three roots must exist as directories, may be empty, are UTF-8 qrate-relative paths, and must not escape the qrate, traverse symlinks, overlap each other, or include the reserved target directory. Directory identity and ancestors are checked using the actual filesystem semantics: differently spelled aliases cannot select the same directory, overlap another declared root, or include generated target output. Distinct case-sensitive directories are not rejected merely because their names differ only in case. Unsupported schema versions and unknown fields are rejected.
 
@@ -156,7 +156,7 @@ Managed qrate commands report all missing root tables together and suggest the t
 
 ### Checked lint review
 
-`qlirgo lint --review [--manifest-path PATH] [--lint-config PATH]
+`qlirgo lint --review [--root-only] [--manifest-path PATH] [--lint-config PATH]
 [--baseline PATH] [--deny-warnings|--deny-new-warnings] [--format=json]`
 selects one managed qrate. It checks
 the complete captured local graph as in `check --trial`, without reading
@@ -174,7 +174,11 @@ version 1 record. It identifies the embedded engine, catalog, explicit
 policy (or null), and CI warning policy. The enclosing result binds the
 actual executable, checked instances, inputs, native checker and std.
 
-Review each reachable qrate once, including the root. Global settings
+Review each reachable qrate once, including the root. With `--root-only`,
+keep full resolution and ordinary checking, then restrict findings,
+suppressions, gates, baselines and proposals to the root. The review
+records `root_only` and the count of active `omitted_dependency_findings`.
+Root-only and whole-graph comparisons have different scopes. Global settings
 apply throughout. Module and function selectors are relative to the
 selected root's source directory and never suppress namesakes in another
 qrate. Each entry in `findings` corresponds, in order, to one lint
@@ -214,10 +218,12 @@ or toolchain, or changed policy, exits 1 with an explicit comparison
 status and leaves every finding `uncompared`.
 
 For compatible inputs, retain every finding. Match only within an owner,
-module, file, enclosing declaration, rule, matched spelling, diagnostic
+module, file, enclosing declaration, rule, matched tokens, diagnostic
 message, next action and related declaration chain. Prefer exact IDs,
-then positions within an unchanged
-declaration, then unique line context. Each match consumes one previous
+then positions within an unchanged declaration, then a unique token
+position in an otherwise identical declaration token sequence. Ignore
+layout and a leading visibility modifier for the last comparison.
+Outside declarations the token sequence covers the file. Each match consumes one previous
 occurrence. Unmatched findings with no remaining candidate are `new`.
 Uncertain matches remain `ambiguous`. The summary counts previous
 occurrences left unmatched and gives a lower bound on new occurrences.
@@ -250,11 +256,15 @@ imports, public reexports and dependency files require manual review.
 
 Application checks the original graph again and regenerates its plan.
 It checks the proposed bytes with Qleisli and qlilint before installation.
-Reject failed checks and newly introduced advisories. Under a source
+Reject failed checks and newly introduced or changed advisories. Match
+each survivor to a distinct unselected original at its relocated span
+with the same message, advice, related declarations and severity. Other
+findings can disappear. A surviving denial keeps exit status 1 with
+`repair.status = "applied"` and a failed lint status. Under a source
 directory lock, verify the actual tool, policy, graph, file identity and
 contents immediately before replacing one file atomically. Require an
 editable root, regular writable file, effective ownership and one hard
-link. Preserve ordinary permission bits. Recheck the resulting graph and
+link. Preserve the owning group and ordinary permission bits. Recheck the resulting graph and
 report the application and verification outcome. Reporting a failure
 after replacement must distinguish it from refusing a write.
 
@@ -383,7 +393,14 @@ configuration that was absent from the captured source inputs.
 Developers explicitly select Markdown files and already built tools with
 `python3 scripts/verify_doc_examples.py --root DIR --document PATH --bin-dir DIR --output PATH`.
 Repeat `--document` to include handwritten or generated artifacts. Paths are
-relative to the selected root. The verifier accepts ordinary Markdown files and
+relative to the selected root. The verifier invokes the selected
+`qlidoc --example-lines FILE.md --format=json` for each document. This
+read-only command returns `qlidoc.result` version 1 with command
+`example-lines`, its tool identity, a `qlidoc.markdown.v1` digest of the
+captured file and the ordered one-based annotation lines. The verifier
+requires that the selected lines, including `run` annotations delegated
+to `doc --test`, match exactly before checking examples. It accepts
+ordinary Markdown files and
 rejects links and traversal through the selected root. Unmarked Markdown is
 outside the check. An annotated example starts with a whole-line
 `<!-- qlirgo-example {…} -->` comment and one or more following
@@ -509,17 +526,25 @@ does not change the recorded observations.
 The exact-zero profile requires a closed pure circuit with complete Z readout,
 at most six quantum axes, six output bits and 2,048 original Raw operations.
 The linked classifier also imposes its gate, work and arithmetic limits.
-Classical constants, `not`, `xor` and `and` may combine readouts. For these
-operations, the same native checker must first accept a separate circuit
-exposing every measurement. An output is exactly zero only when every
-readout word producing it is exactly zero. Classical branches, feedback,
-discard and reset are outside this profile. Ordinary simulation and its
+Classical constants, `not`, `xor` and `and` may combine readouts. A consumed
+single bit may be discarded. The comparison replaces each such discard
+with a Z measurement whose result is ignored, counting it toward the same
+six-axis bound. The projection may express a checked one-bit X contract as
+a primitive permutation if the exact matrix, including phase, agrees. Any
+controls remain attached. For these operations, the same native checker must first
+accept a separate circuit exposing every measurement. An output is exactly
+zero only when every readout word producing it is exactly zero. Classical
+branches, feedback and reset are outside this profile. Ordinary simulation and its
 recorded observations always use the original accepted program.
 
 The implementation accepts up to 64 runnable examples per invocation, up to
 256 outcomes and 256 bits per outcome. The Qleisli named-entry bounds are
 64 modules including bundled modules, 64 KiB per module, and 1 MiB for the
 combined selected source and manifest inputs including bundled sources.
+Named-entry preparation allows a depth of 16 and up to 1,024 calls.
+Enclosing expressions and calls within bundled library functions count
+toward these bounds. Expansion failures use `doc_test_limit` and show the
+entry and a sample of its direct calls when available.
 Managed examples therefore allow smaller modules and source sets than
 `check` or `build`. Limit errors identify the selected module or input
 total and the applicable limit. Simulation
@@ -779,7 +804,7 @@ The original three rules default to warning. Suggestions are prose.
 - unit_arg: an ordinary runtime call argument that directly invokes the bare `discard` primitive or a local, nongeneric, nullary `classical fn` with explicit return type `Unit`. Point to the argument expression. Describe the classical Unit passed to the callee, any explicit quantum consumption during evaluation, and the need to preserve argument evaluation order. A literal `()` is outside the rule's scope.
 - unused_classical_parameter: an explicitly named `Bit`, `Bits`, or `Unit` parameter without a possible use in the function body. Point to the parameter name. An underscore prefix marks intentional non-use. Wildcards, destructured parameters, nominal types, and quantum owners are outside this rule. Same-spelling references and binders in the body conservatively suppress the lint.
 
-The human rule catalog shows each rule's default level. Catalog 12 has 103
+The human rule catalog shows each rule's default level. Catalog 13 has 103
 opt-in rules. Enable them individually or by group. For an operation on
 equal literal Bits, `literal_bit_expression` takes precedence over `eq_op`
 when their effective levels match. At different levels each rule applies
@@ -792,11 +817,21 @@ left empty and the separating comma if present.
 
 Do not cancel arbitrary gates, use floating-point equivalence, infer clean release, or claim algorithm correctness. Ordinary lint requires compiler acceptance. Syntax-only lint omits rules that require checked identities.
 
+Catalog 13 marks these rules with `requires_check = true`. After a
+successful parse of nonempty syntax-only input, `skipped_rules` lists
+the sorted, unique IDs requested above `allow` by any configured rule or
+group, including scoped settings. Scope matching is reported separately.
+The parent validates the list against its captured policy. The lint status
+covers the evaluated rules. Use `qlirgo lint --review` for checked coverage.
+Syntax-only diagnostics have a 4032 KiB encoded budget, reserving 64 KiB
+of the transport for metadata. An overflow returns a single `limit` error
+and discards the incomplete findings.
+
 The ownership-boundary lints use the captured module's declarations and resolved imports together with the lexical binding scope. A candidate bare primitive spelling must be unbound by both local and module names. Unsupported expression forms remain outside these rules. An attempt to ignore a live quantum owner, including `Q<Unit>`, is handled by ordinary compiler checking before any lint runs.
 
 Possible uses include record field types, nominal constructors and exact match labels, all runtime/basis expression children, and both `qmatch` inputs and every arm operation or block. Enum variant and record field labels alone are not imported declaration uses.
 
-Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (12), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
+Rule policy is exposed by qlilint --list-rules --format=json in a qlilint.result version-1 envelope with command=list-rules. Its result has exactly catalog_version (13), groups, promotion_policies, rules, and tool. Group and promotion-policy entries have exactly id and description. Each rule has exactly id, group, promotion, default_severity, requires_check, description, and rationale. A default of `allow` means no diagnostic is emitted by default. Rules are sorted by diagnostic ID. Catalog versioning is independent of product and result-envelope versions; incompatible catalog changes require a new catalog version. It contains no source binding, qleisli_check, or verification claim. Diagnostic IDs join to catalog IDs.
 
 `qlilint --explain ID --format=json` returns a `qlilint.result` version-1 envelope with command `explain`. On success, the result has exactly `catalog_version`, `explanation`, and `tool`. The explanation has exactly `id`, `description`, `rationale`, `correction`, `example`, and `corrected_example`. The example is QLI source that triggers the rule. The corrected example shows a mechanical rewrite or is null when correction requires judgment. The ID, description, and rationale come from the same catalog entry used by `--list-rules`. The correction is the lint's default advisory suggestion. When reporting interacting findings, a diagnostic can give context-specific advice. Human output shows the same information, omitting a null corrected example. A successful human lint report includes a count when it reports warnings. An unknown ID has a null result and one usage diagnostic. The explanation carries executable identity and catalog metadata, with no source or checker result.
 
@@ -984,18 +1019,19 @@ the operation and can appear as a relative phase under coherent control.
 
 | Rule | Group | Finding |
 | --- | --- | --- |
-| `mixed_standard_phases` | complexity | Combine a maximal run of distinct adjacent phases modulo eight and report it once if the total has a single name. Equal or inverse neighbors end a mixed run. |
+| `mixed_standard_phases` | complexity | Combine a maximal mixed phase run modulo eight, including equal or inverse neighbors within the run. Totals of three and five eighth turns use two gates when that shortens the run. Pure repetitions and alternating inverse runs use their own rules. |
 | `phase_sandwich` | complexity | D(X(D(q))) equals X(q) multiplied by w. Both phase gates must be the same. |
 | `x_conjugated_phase` | complexity | X(D(X(q))) equals the inverse of D applied to q and multiplied by w. Report the inverse and the scalar. |
 | `x_on_fresh_plus` | resource | X fixes the positive eigenstate prepared by primitive H on a fresh standard zero. |
 | `x_before_z_measurement` | resource | A primitive Z measurement directly consumes X. The result is the complement of measuring its input in Z. |
 | `gate_before_discard` | resource | A primitive discard directly consumes primitive H, X or D. A local unitary on the discarded wire leaves the reduced state of retained wires unchanged. Preserve the discard itself. |
 
-For overlapping three-gate conjugation and sandwich patterns, an enabled
-outer finding takes precedence over inner findings of equal or lower
-policy level. The same rule applies to a repeated H run and a conjugation
-starting at its final H. An allowed outer rule never hides an enabled
-inner finding. A stricter inner rule still reports its own finding.
+Report each maximal alternating inverse run once, including the remaining
+gate for an odd run. For overlapping phase runs, involutions, conjugations
+and sandwiches, select the strongest enabled policy level first. At equal
+levels, prefer the outermost run, then the longest run at that start.
+A run on either side of a three-gate pattern competes only if the two
+share a gate. An allowed rule never hides an enabled finding.
 
 Readout and discard observations apply only at the specified consuming call.
 A basis change or a user-defined operation in between falls outside the rule.
@@ -1118,6 +1154,9 @@ always uses the JSON envelope when `--format=json` is supplied.
 ### Formatter configuration
 
 Use `--config=PATH` to select an explicit UTF-8 TOML file up to 64 KiB.
+Both configuration files and `--config-option` assignments use the manifest
+nesting limit of 64 before TOML decoding. Deeper input produces
+`invalid_format_config`.
 Without it, `qlifmt` looks for `qlifmt.toml` or `.qlifmt.toml` in the
 selected directory, a single file's parent, or the common parent of
 explicit inputs. `qlirgo fmt` discovers settings at its selected source
@@ -1332,13 +1371,15 @@ unavailable.
 #### Equations in source documentation and guides
 
 HTML prose uses pulldown-cmark's math extension for `$...$` (inline)
-and `$$...$$` (display). A fenced block whose first info word is `math`
+and `$$...$$` (display). Between standalone `$$` delimiter lines, keep
+TeX lines including blank lines, list-like prefixes and heading markers.
+A fenced block whose first info word is `math`
 also supplies a display equation. This applies to module previews,
 module and declaration comments, documented members and Markdown guides.
 Code spans, other code fences and source listings preserve literal text.
 Authors can escape dollars with `\$`. Guide fragment assignment keeps
-the original Markdown heading rules. Search summaries use plain text,
-including the TeX of inline and display math.
+the original Markdown heading rules. Search summaries typeset complete
+math spans after indexing the plain text, including the TeX.
 
 When a generated page contains math, the site includes KaTeX and its
 WOFF2 fonts in the existing local script and stylesheet. These bytes
@@ -1346,7 +1387,13 @@ count against the output limits and appear in the asset digests.
 HTML stores escaped TeX. The browser renders the marked spans to HTML
 and MathML with external resources disabled for math. Each equation has
 a fresh set of `\ket`, `\bra`, `\braket`, `\proj`, `\adj` and `\Tr`
-macros. Without JavaScript, or for a formula that fails to render, the
+macros. The browser processes up to eight formulas per task with at most
+128 macro expansions per equation. It limits rendering to the first 256
+spans, 4096 UTF-16 code units per formula and 65536 per page. Oversized
+or unsupported formulas, author macro definitions and commands requiring
+trust retain their complete source. Static SVG widths are applied through
+the CSS object model under the existing content security policy.
+Without JavaScript, or for a formula that fails to render, the
 reader sees its source. Generation makes no claim about mathematical
 validity and leaves the executable example protocol unchanged.
 

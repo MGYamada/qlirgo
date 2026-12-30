@@ -22,11 +22,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: peer
+          fetch-depth: 0
           persist-credentials: false
       - name: Check historical archives and v0.3.5 pair inputs without running packages
         run: |
           python3 -I -B peer/.github/paired/test_paired_archives.py
           python3 -I -B peer/.github/paired/test_pair035.py
+          python3 -I -B peer/.github/paired/test_recovery.py
+          python3 -I -B peer/.github/paired/rehearse_recovery.py
+      - name: Compare signed workflow fixtures with the tagged v0.3.5 authorization function
+        env:
+          RUSTUP_TOOLCHAIN: "1.99.1"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo fetch --locked --manifest-path peer/Cargo.toml
+          python3 -I -B peer/.github/paired/check_tagged_installer.py
 
   agent-guidelines:
     name: Check agent guidelines
@@ -78,20 +89,14 @@ jobs:
           persist-credentials: false
       - name: Confirm the pinned Lean declaration
         run: test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
-      - name: Install the checksum-pinned elan archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="$(mktemp -d "$RUNNER_TEMP/elan.XXXXXXXX")"
-          archive="$dir/elan.tar.gz"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry 3 --max-time 120 --output "$archive" \
-            https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
-          printf '%s  %s\n' 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4 "$archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$dir" elan-init
-          "$dir/elan-init" -y --no-modify-path --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: controller
+          sparse-checkout: .github/actions/pinned-elan
+          persist-credentials: false
+      - uses: ./controller/.github/actions/pinned-elan
+        with:
+          toolchain: lean-toolchain
       - name: Build and check an import from the pinned Mathlib source
         shell: bash
         run: |

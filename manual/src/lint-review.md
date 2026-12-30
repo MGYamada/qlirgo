@@ -17,6 +17,11 @@ request can replace a source. A compiler error stops the review. Check `result.q
 before interpreting the findings. A successful check can still have
 denied lints. The third invocation also exits with status 1 for warnings.
 
+Use `qlirgo lint --review --root-only --deny-warnings` to gate just the
+root. The checker still verifies dependencies. The report shows the number
+of dependency findings left out in `result.review.omitted_dependency_findings`.
+Use the same scope for baseline comparisons, previews and applications.
+
 ## Follow an import
 
 Suppose the root imports `@kit::lib::flip` but calls it by its qualified
@@ -72,7 +77,10 @@ in `result.review.comparison` counts one existing and one new warning.
 Read `comparison.status` on each finding to locate the new function. The
 existing finding records its previous ID even when the byte offsets move.
 
-Each previous occurrence can match at most once. When several identical
+Each previous occurrence can match at most once. Layout changes preserve
+a match when the declaration's tokens and the occurrence's position in that
+sequence stay the same. Moving an expression into the opposite branch can
+make a single candidate ambiguous. When several identical
 expressions could have inherited a warning, review all `ambiguous` entries.
 `minimum_new` gives a lower bound on how many new occurrences they and
 the identified new findings represent. The final command fails for
@@ -105,7 +113,9 @@ with a path, digest of the entire file, byte range and replacement. A
 `review_only` entry explains why a human decision is needed.
 
 The other supported case removes a single unused private import. The
-edit leaves any surrounding whitespace intact. Grouped imports, comments
+edit leaves any surrounding whitespace intact. A module doc line (`//!`)
+or a header separated by a blank line stays in place. A comment directly
+above or on the import requires review. Grouped imports, comments
 inside a proposed replacement, public reexports, conflicting advice,
 quantum operations and dependency files stay under manual review.
 
@@ -123,13 +133,17 @@ For several edits, repeat `--finding` with distinct IDs in one file.
 All ranges use the original offsets. If the input, policy, tools or
 preview changed, generate a fresh preview. A stale or overlapping batch
 cannot be partially applied. A failed check or a new lint in the trial
-also stops installation.
+also stops installation. An edit may resolve another finding on the
+same code. Unchanged denials can remain while you work through multiple
+files. In that case the command exits 1 and `result.repair.status` is
+`applied`. Preview again before selecting the next file.
 
 Review the file in version control. The JSON result includes
 `result.repair` and the fresh checker and lint results. On Unix,
 replacement requires a writable ordinary file owned by the effective
 user, one hard link, an exclusive source directory lock and atomic
-rename from the qrate root. Ordinary permission bits are preserved.
+rename from the qrate root. The owning group and ordinary permission bits
+are preserved. If restoring the group fails, the original stays in place.
 Replacement creates a new file with the directory's ACL inheritance.
 File-specific extended attributes and ACLs are discarded. An explicit
 `lint_postcheck` error means the file was already replaced when final

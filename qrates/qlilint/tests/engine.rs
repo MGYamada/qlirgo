@@ -1435,7 +1435,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
     assert_eq!(envelope.version, 1);
     assert_eq!(envelope.command, "list-rules");
     let result = envelope.result.unwrap();
-    assert_eq!(result["catalog_version"], 12);
+    assert_eq!(result["catalog_version"], 13);
     assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(result.get("qleisli_check").is_none());
     assert!(result.get("verified").is_none());
@@ -1452,6 +1452,7 @@ fn rule_catalog_is_machine_readable_and_independent_of_checking() {
         "group",
         "promotion",
         "default_severity",
+        "requires_check",
         "description",
         "rationale",
     ];
@@ -1644,7 +1645,7 @@ fn explanations_use_the_rule_catalog_without_checking_sources() {
         assert!(explanation.diagnostics.is_empty());
         let result = explanation.result.unwrap();
         assert_eq!(result.as_object().unwrap().len(), 3);
-        assert_eq!(result["catalog_version"], 12);
+        assert_eq!(result["catalog_version"], 13);
         assert_eq!(result["tool"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(
             result["explanation"],
@@ -2980,7 +2981,36 @@ fn explanation_examples_exercise_every_catalogued_rule() {
         });
         let report = lint_with_policy(&files, &policy.to_string());
         assert_eq!(report.exit_code, 0, "{:?}", report.envelope.diagnostics);
+        let syntax_root = root(&files);
+        let config = syntax_root.path().join("lint.json");
+        fs::write(&config, policy.to_string()).unwrap();
+        let syntax = qlilint::run(&[
+            syntax_root.path().into(),
+            "--syntax-only".into(),
+            "--lint-config".into(),
+            config.into_os_string(),
+        ]);
+        assert_eq!(syntax.exit_code, 0, "{:?}", syntax.envelope);
         for (path, source, id, should_warn) in input {
+            let checked_only = qlilint_engine::rules::find(id).unwrap().requires_check();
+            assert_eq!(
+                syntax
+                    .envelope
+                    .diagnostics
+                    .iter()
+                    .any(|d| { d.id == id && d.primary.as_ref().is_some_and(|p| p.path == path) }),
+                should_warn && !checked_only,
+                "syntax-only coverage for {path}"
+            );
+            assert_eq!(
+                syntax.envelope.result.as_ref().unwrap()["skipped_rules"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|skipped| skipped == id),
+                checked_only,
+                "{id}"
+            );
             let findings: Vec<_> = report
                 .envelope
                 .diagnostics
@@ -3149,10 +3179,93 @@ fn maximal_mixed_phase_and_overlapping_gate_windows() {
 }
 
 #[test]
+fn phase_totals_and_gate_precedence_are_symmetric() {
+    let rules = [
+        "mixed_standard_phases",
+        "repeated_standard_phase",
+        "inverse_standard_phases",
+        "repeated_standard_involution",
+        "repeated_hadamard",
+        "hadamard_conjugation",
+        "x_conjugated_phase",
+        "phase_sandwich",
+    ];
+    let policy = serde_json::json!({"version":1,"settings":rules.map(|id| {
+        serde_json::json!({"kind":"rule","id":id,"level":"deny"})
+    })})
+    .to_string();
+    for (expr, id, text) in [
+        (
+            "z(sdg(t(q)))",
+            "mixed_standard_phases",
+            "`std::gate::s` followed by `std::gate::t`",
+        ),
+        (
+            "t(sdg(z(s(q))))",
+            "mixed_standard_phases",
+            "`std::gate::sdg` followed by `std::gate::tdg`",
+        ),
+        ("s(tdg(tdg(q)))", "mixed_standard_phases", "std::gate::id"),
+        (
+            "t(tdg(t(tdg(q))))",
+            "inverse_standard_phases",
+            "std::gate::id",
+        ),
+        (
+            "tdg(t(tdg(q)))",
+            "inverse_standard_phases",
+            "std::gate::tdg",
+        ),
+        ("h(x(h(h(q))))", "hadamard_conjugation", "std::gate::z"),
+        ("x(x(t(x(q))))", "repeated_standard_involution", "identity"),
+        ("t(t(x(t(q))))", "repeated_standard_phase", "std::gate::s"),
+        ("x(t(x(x(q))))", "x_conjugated_phase", "std::gate::tdg"),
+        ("t(x(t(t(q))))", "phase_sandwich", "std::gate::x"),
+    ] {
+        let source = format!(
+            "use std::gate::{{s, sdg, tdg}};\npub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}"
+        );
+        let result = lint_with_policy(&[("lib.qli", &source)], &policy);
+        let errors: Vec<_> = result
+            .envelope
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == "error")
+            .collect();
+        assert_eq!(result.exit_code, 1, "{expr}");
+        assert_eq!(errors.len(), 1, "{expr} {:?}", result.envelope.diagnostics);
+        assert_eq!(errors[0].id, id, "{expr}");
+        assert!(errors[0].message.contains(text), "{expr} {:?}", errors[0]);
+    }
+}
+
+#[test]
+fn external_input_is_outside_the_double_inverse_span() {
+    let source =
+        "unitary fn f(q: Q<Bit>) -> Q<Bit> { adjoint(adjoint(t))(@lib::lib::identity(q)) }";
+    let root = root(&[("lib.qli", source)]);
+    let report = qlilint::run(&[root.path().into(), "--syntax-only".into()]);
+    let finding = report
+        .envelope
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "double_inverse")
+        .unwrap();
+    let location = finding.primary.as_ref().unwrap();
+    assert_eq!(&source[location.start..location.end], "adjoint(adjoint(t))");
+}
+
+#[test]
 fn overlapping_gates_respect_the_effective_policy() {
     for (expr, outer, inner) in [
         ("x(t(x(t(q))))", "x_conjugated_phase", "phase_sandwich"),
         ("h(h(x(h(q))))", "repeated_hadamard", "hadamard_conjugation"),
+        ("h(x(h(h(q))))", "hadamard_conjugation", "repeated_hadamard"),
+        (
+            "x(x(t(x(q))))",
+            "repeated_standard_involution",
+            "x_conjugated_phase",
+        ),
     ] {
         let source = format!("pub unitary fn f(q: Q<Bit>) -> Q<Bit> {{ {expr} }}");
         for (outer_level, inner_level) in [("allow", "warn"), ("allow", "deny"), ("warn", "forbid")]
@@ -3175,9 +3288,7 @@ fn overlapping_gates_respect_the_effective_policy() {
                     "error"
                 }
             );
-            if outer_level == "allow" {
-                assert_eq!(items.len(), 1);
-            }
+            assert_eq!(items.len(), 1, "{expr} with {policy}: {items:?}");
         }
     }
 }

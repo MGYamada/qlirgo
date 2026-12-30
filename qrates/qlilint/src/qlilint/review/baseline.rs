@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use qleisli::frontend::ast::Span;
 use qleisli::qrate_graph::{FrozenGraph, GraphReport, PROFILE, PROTOCOL};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,34 @@ fn invalid() -> Diagnostic {
         "lint_config",
         "Supply the complete JSON output of a checked lint review with its original baseline.",
     )
+}
+
+/// Compare actual token spellings, including external path markers. Cache
+/// one index per file and both forms of the digest per declaration.
+#[derive(Default)]
+pub(super) struct Context {
+    spans: Option<Vec<Span>>,
+    declarations: BTreeMap<(usize, usize), (String, String)>,
+}
+
+impl Context {
+    fn tokens(&mut self, text: &str) -> Result<&[Span], Diagnostic> {
+        if self.spans.is_none() {
+            let tokens = crate::support::syntax::lex(text).map_err(|_| mismatch())?;
+            self.spans = Some(
+                tokens
+                    .into_iter()
+                    .map(|t| t.span)
+                    .filter(|s| s.start < s.end)
+                    .collect(),
+            );
+        }
+        Ok(self.spans.as_deref().unwrap_or_default())
+    }
+}
+
+fn token_range(spans: &[Span], start: usize, end: usize) -> std::ops::Range<usize> {
+    spans.partition_point(|s| s.end <= start)..spans.partition_point(|s| s.start < end)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +134,8 @@ struct SavedReview {
     catalog_version: u32,
     lint_config_id: Option<String>,
     deny_warnings: bool,
+    #[serde(default)]
+    root_only: bool,
     baseline: JsonObject<Baseline>,
     baseline_id: String,
     diagnostic_paths: BTreeMap<String, BTreeMap<String, String>>,
@@ -236,6 +267,7 @@ impl Baseline {
             || baseline.policy_id != hash((&review.lint_config_id, review.deny_warnings))?
             || hash(&baseline)? != review.baseline_id
             || baseline.entries.len() != review.findings.len()
+            || (review.root_only && review.findings.iter().any(|f| f.0.owner != graph.root))
         {
             return Err(invalid());
         }
@@ -280,6 +312,7 @@ impl Baseline {
         checked: &GraphReport,
         config_id: Option<&str>,
         deny_warnings: bool,
+        root_only: bool,
     ) -> Result<Self, Diagnostic> {
         let mut scope = Vec::new();
         for (owner, node) in &graph.instances {
@@ -316,7 +349,11 @@ impl Baseline {
             format: "qlilint.baseline".into(),
             version: 1,
             subject_id: checked.binding().subject_id.clone(),
-            scope_id: hash((graph.root, scope))?,
+            scope_id: if root_only {
+                hash(("root_only", graph.root, scope))?
+            } else {
+                hash((graph.root, scope))?
+            },
             tool_id: hash(tool)?,
             policy_id: hash((config_id, deny_warnings))?,
             entries: Vec::new(),
@@ -331,7 +368,7 @@ impl Baseline {
         &mut self,
         source: &Source<'_>,
         finding: &Finding,
-        declarations: &mut BTreeMap<usize, String>,
+        context: &mut Context,
     ) -> Result<(), Diagnostic> {
         let start = finding.primary.start;
         let end = finding.primary.end;
@@ -341,6 +378,12 @@ impl Baseline {
             .iter()
             .map(|site| (site.role, &site.owner, &site.module, &site.name))
             .collect::<Vec<_>>();
+        let tokens = context.tokens(text)?;
+        let matched = token_range(tokens, start, end);
+        let spelling: Vec<_> = tokens[matched.clone()]
+            .iter()
+            .map(|s| &text[start.max(s.start)..end.min(s.end)])
+            .collect();
         let anchor = hash((
             &finding.owner,
             &finding.module,
@@ -349,39 +392,41 @@ impl Baseline {
             finding.rule,
             &finding.message,
             &finding.next_action,
-            &text[start..end],
+            spelling,
             chain,
         ))?;
-        let declaration = if let Some(decl) = source
+        // The token ordinal is meaningful only in the same sequence.
+        // A line of identical text in the opposite branch cannot match it.
+        let bounds = source
             .ast
             .decls
             .iter()
             .find(|d| d.span.start <= start && end <= d.span.end)
+            .map(|d| (d.span.start, d.span.end))
+            .unwrap_or((0, text.len()));
+        let mut range = token_range(tokens, bounds.0, bounds.1);
+        if range.start < matched.start
+            && text.get(tokens[range.start].start..tokens[range.start].end) == Some("pub")
         {
-            let content = declarations
-                .entry(decl.span.start)
-                .or_insert_with(|| digest(&text.as_bytes()[decl.span.start..decl.span.end]));
-            hash((&anchor, content, start - decl.span.start))?
-        } else {
-            finding.finding_id.clone()
-        };
-        let before: String = text[..start]
-            .chars()
-            .rev()
-            .take(257)
-            .take_while(|c| !matches!(c, '\r' | '\n'))
-            .collect();
-        let after: String = text[end..]
-            .chars()
-            .take(257)
-            .take_while(|c| !matches!(c, '\r' | '\n'))
-            .collect();
-        // Never turn a common prefix of two long lines into a unique match.
-        let context = if before.chars().count() > 256 || after.chars().count() > 256 {
-            finding.finding_id.clone()
-        } else {
-            hash((&anchor, before.trim(), after.trim()))?
-        };
+            range.start += 1;
+        }
+        let ordinal = matched
+            .start
+            .checked_sub(range.start)
+            .ok_or_else(mismatch)?;
+        let spans = context.spans.as_deref().ok_or_else(mismatch)?;
+        if let std::collections::btree_map::Entry::Vacant(entry) =
+            context.declarations.entry(bounds)
+        {
+            let words = spans[range]
+                .iter()
+                .map(|s| &text[s.start..s.end])
+                .collect::<Vec<_>>();
+            entry.insert((digest(&text.as_bytes()[bounds.0..bounds.1]), hash(words)?));
+        }
+        let (raw, normalized) = &context.declarations[&bounds];
+        let declaration = hash((&anchor, raw, start - bounds.0))?;
+        let context = hash((&anchor, normalized, ordinal))?;
         self.entries.push(JsonObject(Occurrence {
             id: finding.finding_id.clone(),
             anchor,

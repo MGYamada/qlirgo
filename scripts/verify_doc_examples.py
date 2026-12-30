@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from verify_release import QLEISLI_VERSION, input_id, invoke, native_environment, require, sha256, unique_object
+from verify_release import PRODUCT_VERSION, QLEISLI_VERSION, input_id, invoke, native_environment, require, sha256, unique_object
 from verify_review_records import validate
 
 
@@ -95,12 +95,17 @@ def opening_containers(line, parents):
             marker = LIST.match(line, offset)
             if marker is None:
                 break
-            result.append(len(marker[0].expandtabs(4)))
+            # Tab stops are relative to the original line, including any
+            # outer list markers, not the start of this nested marker.
+            column = sum(width or 0 for width in parents)
+            before = (" " * column + line[:offset]).expandtabs(4)
+            result.append(len((before + marker[0]).expandtabs(4)) - len(before))
         offset = marker.end()
     return tuple(result), line[offset:]
 
 
-def examples_from(document, content):
+def examples_from(document, content, expected_lines=None):
+    selected = []
     # Split on Markdown line endings and retain them in the captured examples.
     lines = [line.decode("utf-8") for line in content.splitlines(keepends=True)]
     cursor = 0
@@ -116,8 +121,10 @@ def examples_from(document, content):
             if parents == containers:
                 if html_end.search(line):
                     html_end = None
-                continue
-            html_end = None
+                if not line.lstrip(" ").startswith(MARKER):
+                    continue
+            else:
+                html_end = None
         if fence is not None:
             if parents == containers:
                 if closes_fence(line, fence):
@@ -134,18 +141,25 @@ def examples_from(document, content):
                 html_end = re.compile(r"--!?>")
             elif re.match(r"<(?:pre|script|style|textarea)(?:\s|>|$)", stripped, re.I):
                 html_end = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
-            elif re.match(r"<(?:details|div|table|section|article|aside|summary)(?:\s|>|$)", stripped, re.I):
+            elif re.match(r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|"
+                          r"colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|"
+                          r"form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|"
+                          r"menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|"
+                          r"table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|/?>|$)", stripped, re.I) or \
+                    re.fullmatch(r"</?[A-Za-z][\w-]*(?:\s[^<>]*)?/?>[ \t]*", stripped):
                 html_end = re.compile(r"^[ \t]*$")
-            if html_end is not None:
+            if html_end is not None and not stripped.startswith(MARKER):
                 if html_end.search(line):
                     html_end = None
-                continue
+                if not line.lstrip(" ").startswith(MARKER):
+                    continue
         delimiter = FENCE.match(line)
         if delimiter and (delimiter[1].startswith("~") or "`" not in delimiter[2]):
             fence = delimiter[1]
             continue
         if not line.lstrip().startswith(MARKER):
             continue
+        selected.append(start + 1)
         data = annotation(stripped, document, start + 1)
         if data["expect"] == "run":
             # This expectation belongs to qlirgo doc --test.
@@ -174,6 +188,31 @@ def examples_from(document, content):
             files.append((label, "".join(source).encode("utf-8")))
             cursor += 1
         yield Example(data["id"], data["edition"], data["expect"], data.get("diagnostic"), tuple(files))
+
+    if expected_lines is not None:
+        require(selected == expected_lines,
+                f"Annotation selection differs from qlidoc at {document}: {selected} vs {expected_lines}")
+
+
+def annotation_inventory(root, documents, bin_dir):
+    binary = (bin_dir / "qlidoc").resolve(strict=True)
+    digest = sha256(binary.read_bytes())
+    markers = {}
+    for label, content in documents.items():
+        path = document_path(root, label)
+        report = invoke(binary, ["--example-lines", str(path)], {}, "qlidoc")
+        result = report["result"]
+        identity = result["tool"]
+        lines = result["lines"]
+        require(report["command"] == "example-lines" and identity["name"] == "qlidoc"
+                and identity["version"] == PRODUCT_VERSION
+                and identity["executable_sha256"] == digest and identity["qleisli_version"] == QLEISLI_VERSION
+                and result["markdown_id"] == input_id("qlidoc.markdown.v1", {path.name: content})
+                and isinstance(lines, list) and all(type(line) is int and line > 0 for line in lines),
+                f"Incorrect annotation inventory at {label}")
+        markers[label] = lines
+    require(sha256(binary.read_bytes()) == digest, "qlidoc changed during annotation selection")
+    return markers
 
 
 def document_path(root, label):
@@ -258,8 +297,9 @@ def verify(root, labels, bin_dir):
     root = root.resolve()
     require(len(labels) == len(set(labels)), "Repeated Markdown path")
     documents = {label: document_path(root, label).read_bytes() for label in sorted(labels)}
+    markers = annotation_inventory(root, documents, bin_dir)
     inventory = [(label, example) for label, content in documents.items()
-                 for example in examples_from(label, content)]
+                 for example in examples_from(label, content, markers[label])]
     ids = {example.id for _, example in inventory}
     require(inventory and len(ids) == len(inventory), "Expected annotations with distinct example IDs")
     environment = {}

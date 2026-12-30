@@ -46,16 +46,16 @@ fn insert_assets(output: &mut Site) -> Result<(), Diagnostic> {
         css.extend_from_slice(include_bytes!("katex/katex.min.css"));
         css.extend_from_slice(include_bytes!("math.css"));
         script.extend_from_slice(
-            concat!(
-                "\n/*!\n",
-                include_str!("katex/LICENSE.txt"),
-                "*/\n",
-                include_str!("katex/katex.min.js"),
-                "\n",
-                include_str!("math.js"),
-            )
-            .as_bytes(),
+            concat!("\n/*!\n", include_str!("katex/LICENSE.txt"), "*/\n").as_bytes(),
         );
+        // The pinned renderer duplicates two SVG width attributes as inline
+        // styles. Keep the vendored bytes intact. Omit the blocked styles in
+        // the local bundle and use the existing width attributes in math.js.
+        let renderer = include_str!("katex/katex.min.js")
+            .replace(r#"style:"width:"+N(o),"#, "")
+            .replace(r#"style:"width:"+N(n),"#, "");
+        script.extend_from_slice(renderer.as_bytes());
+        script.extend_from_slice(concat!("\n", include_str!("math.js")).as_bytes());
     }
     output.insert(STYLESHEET.into(), css)?;
     output.insert(SCRIPT.into(), script)
@@ -155,7 +155,7 @@ pub(super) fn render(
                 .find(|line| !line.trim().is_empty())
                 .filter(|line| line.len() <= 4096)
             {
-                let markdown = normalize_fence_tabs(&module.docs);
+                let markdown = normalize_prose(&module.docs);
                 let module_parser = Parser::new_ext(&markdown, PROSE_OPTIONS);
                 let references = module_parser.reference_definitions();
                 let parser = Parser::new_with_broken_link_callback(
@@ -235,7 +235,7 @@ pub(super) fn render(
                     Some(&declaration.anchor),
                 ),
                 &item.signature,
-                &summary(&item.docs),
+                &summary_html(&item.docs),
             )?;
         }
     }
@@ -305,6 +305,53 @@ struct Guide<'a> {
     fragments: BTreeMap<String, String>,
 }
 
+// Hide block syntax between stand-alone display delimiters from the
+// Markdown block parser, preserving all offsets. Restore the original
+// bytes only in a math event, never as HTML. Code and HTML are opaque.
+fn normalize_prose(source: &str) -> Cow<'_, str> {
+    let mut normalized = normalize_fence_tabs(source);
+    if !source.contains("$$") {
+        return normalized;
+    }
+    let protected = Parser::new_ext(&normalized, MARKDOWN)
+        .into_offset_iter()
+        .filter_map(|(event, range)| {
+            matches!(
+                event,
+                Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock) | Event::Code(_) | Event::Html(_)
+            )
+            .then_some(range)
+        })
+        .collect::<Vec<_>>();
+    let mut open = None;
+    let mut offset = 0;
+    let mut regions = protected.into_iter().peekable();
+    for line in source.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        while regions.peek().is_some_and(|r| r.end <= start) {
+            regions.next();
+        }
+        if regions.peek().is_some_and(|r| r.start < offset) {
+            open = None;
+            continue;
+        }
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if indent > 3 || line[indent..].trim_end_matches([' ', '\t', '\r', '\n']) != "$$" {
+            continue;
+        }
+        let marker = start + indent;
+        if let Some(from) = open.take() {
+            normalized
+                .to_mut()
+                .replace_range(from..marker, &"x".repeat(marker - from));
+        } else {
+            open = Some(marker + 2);
+        }
+    }
+    normalized
+}
+
 fn prose_parser<'a>(
     original: &'a str,
     normalized: &'a str,
@@ -321,6 +368,9 @@ fn prose_parser<'a>(
                 Event::End(TagEnd::CodeBlock) => {
                     code_block = false;
                     event
+                }
+                Event::DisplayMath(_) if original[range.clone()] != normalized[range.clone()] => {
+                    Event::DisplayMath(original[range.start + 2..range.end - 2].into())
                 }
                 Event::Text(text)
                     if code_block
@@ -362,7 +412,7 @@ fn prepare_guides<'a>(
             .collect();
         // Keep only information needed for links between guides. In particular,
         // do not copy a reference definition into every use before rendering.
-        let normalized = normalize_fence_tabs(source);
+        let normalized = normalize_prose(source);
         // Keep existing guide titles, links and bookmarks even when a
         // heading contains TeX that is typeset in the visible heading.
         let (heading, heading_ids, aliases, fragments) =
@@ -426,7 +476,7 @@ fn render_guides(
         if guide.heading.is_none() {
             write!(content, "<h1>{}</h1>", escaped(title))?;
         }
-        let normalized = normalize_fence_tabs(guide.source);
+        let normalized = normalize_prose(guide.source);
         let mut headings = guide.heading_ids.iter();
         let events = prose_parser(guide.source, &normalized)
             .flat_map(|(mut event, range)| {
@@ -674,7 +724,7 @@ fn supplemental_page(
             &header.qualified,
             &link,
             &header.signature,
-            &summary(&header.docs),
+            &summary_html(&header.docs),
         )?;
         write!(
             content,
@@ -700,7 +750,7 @@ fn supplemental_page(
             escaped(&header.signature)
         )?;
         if !header.docs.is_empty() {
-            write!(content, "<p>{}</p>", escaped(&summary(&header.docs)))?;
+            write!(content, "<p>{}</p>", summary_html(&header.docs))?;
         }
         content.push_str("</section>")?;
     }
@@ -810,7 +860,7 @@ fn module_page(
     write!(page, "<h1><code>{}</code></h1>", escaped(&module.name))?;
     render_prose(
         &mut page,
-        prose_parser(&module.docs, &normalize_fence_tabs(&module.docs))
+        prose_parser(&module.docs, &normalize_prose(&module.docs))
             .map(|(event, _)| event.into_static()),
         &mut destination,
     )?;
@@ -870,7 +920,7 @@ fn module_page(
         render_code(&mut page, item.signature.trim_end()).map_err(|_| page.exceeded())?;
         render_prose(
             &mut page,
-            prose_parser(&item.docs, &normalize_fence_tabs(&item.docs))
+            prose_parser(&item.docs, &normalize_prose(&item.docs))
                 .map(|(event, _)| event.into_static()),
             &mut destination,
         )?;
@@ -899,7 +949,7 @@ fn module_page(
                 render_code(&mut page, member.signature).map_err(|_| page.exceeded())?;
                 render_prose(
                     &mut page,
-                    prose_parser(&member.docs, &normalize_fence_tabs(&member.docs))
+                    prose_parser(&member.docs, &normalize_prose(&member.docs))
                         .map(|(event, _)| event.into_static()),
                     &mut destination,
                 )?;
@@ -913,27 +963,73 @@ fn module_page(
     Ok(page.text)
 }
 
-fn summary(markdown: &str) -> String {
-    let paragraph = markdown.split("\n\n").find(|part| !part.trim().is_empty());
-    let Some(paragraph) = paragraph else {
-        return String::new();
+// Only escaped text and renderer-owned math spans can enter a summary.
+// Search indexes their textContent before the optional typesetter runs.
+fn summary_html(markdown: &str) -> String {
+    let normalized = normalize_prose(markdown);
+    let mut start = 0;
+    let mut paragraphs = normalized.split("\n\n");
+    let paragraph = loop {
+        let Some(part) = paragraphs.next() else {
+            return String::new();
+        };
+        if !part.trim().is_empty() {
+            break part;
+        }
+        start += part.len() + 2;
     };
-    let mut plain = String::new();
-    for event in Parser::new_ext(paragraph, PROSE_OPTIONS) {
-        match event {
+    let mut brief = String::new();
+    let mut remaining = 200;
+    let mut space = false;
+    for (event, _) in prose_parser(&markdown[start..start + paragraph.len()], paragraph) {
+        let text = match &event {
             Event::Text(text)
             | Event::Code(text)
             | Event::InlineMath(text)
-            | Event::DisplayMath(text) => plain.push_str(&text),
-            Event::SoftBreak | Event::HardBreak => plain.push(' '),
-            _ => {}
+            | Event::DisplayMath(text) => text,
+            Event::SoftBreak | Event::HardBreak => {
+                space = true;
+                continue;
+            }
+            _ => continue,
+        };
+        let math = matches!(&event, Event::InlineMath(_) | Event::DisplayMath(_));
+        let mut plain = String::new();
+        let mut truncated = false;
+        for ch in text.chars() {
+            if !math && ch.is_whitespace() {
+                space = true;
+                continue;
+            }
+            if space && (!brief.is_empty() || !plain.is_empty()) {
+                if remaining < 2 {
+                    truncated = true;
+                    break;
+                }
+                if plain.is_empty() {
+                    brief.push(' ');
+                } else {
+                    plain.push(' ');
+                }
+                remaining -= 1;
+            }
+            space = false;
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            remaining -= 1;
+            plain.push(ch);
         }
-    }
-    let clean = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut chars = clean.chars();
-    let mut brief: String = chars.by_ref().take(200).collect();
-    if chars.next().is_some() {
-        brief.push('…');
+        if math && !truncated {
+            html::push_html(&mut brief, std::iter::once(event));
+        } else if !math {
+            brief.push_str(&escaped(&plain));
+        }
+        if truncated {
+            brief.push('…');
+            break;
+        }
     }
     brief
 }
@@ -945,7 +1041,7 @@ fn search_entry(
     qualified: &str,
     link: &str,
     signature: &str,
-    brief: &str,
+    brief_html: &str,
 ) -> Result<(), Diagnostic> {
     let label = language_label(language);
     write!(
@@ -955,8 +1051,8 @@ fn search_entry(
         escaped(qualified),
         escaped(signature.trim()),
     )?;
-    if !brief.is_empty() {
-        write!(output, "<p>{}</p>", escaped(brief))?;
+    if !brief_html.is_empty() {
+        write!(output, "<p>{brief_html}</p>")?;
     }
     output.push_str("</li>")
 }

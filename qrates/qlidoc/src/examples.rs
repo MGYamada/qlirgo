@@ -182,6 +182,30 @@ fn read_fence<'a>(
     Err(bad(location, "Unclosed qli fence."))
 }
 
+fn markdown_events(parser_text: &str) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
+    Parser::new(parser_text)
+        .into_offset_iter()
+        .filter(|(event, _)| match event {
+            Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => false,
+            // The parser can emit the line ending of an HTML comment separately.
+            Event::Html(text) => !text.trim().is_empty(),
+            _ => true,
+        })
+}
+
+/// Share Markdown selection with the release verifier. Return locations
+/// without interpreting the expectation or executing any source.
+pub(crate) fn annotation_lines(text: &str) -> Vec<usize> {
+    let normalized = normalize_fence_tabs(text);
+    let positions = crate::support::report::SourcePositions::new(text);
+    markdown_events(&normalized)
+        .filter_map(|(event, span)| {
+            matches!(event, Event::Html(comment) if comment.starts_with(MARKER))
+                .then(|| positions.coordinates(span.start).0)
+        })
+        .collect()
+}
+
 pub(crate) fn extract_document(
     label: &str,
     bytes: &[u8],
@@ -195,15 +219,7 @@ pub(crate) fn extract_document(
     })?;
     let mut ids = BTreeSet::new();
     let parser_text = normalize_fence_tabs(text);
-    let mut events =
-        Parser::new(&parser_text)
-            .into_offset_iter()
-            .filter(|(event, _)| match event {
-                Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => false,
-                // The parser can emit the line ending of an HTML comment separately.
-                Event::Html(text) => !text.trim().is_empty(),
-                _ => true,
-            });
+    let mut events = markdown_events(&parser_text);
     while let Some((event, span)) = events.next() {
         let Event::Html(comment) = event else {
             continue;

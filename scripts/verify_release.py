@@ -30,6 +30,7 @@ DOCUMENTATION_URL = "https://docs.rs/qlirgo/" + PRODUCT_VERSION
 # Identify the frozen catalog by its tagged source, never by a binary's output.
 PUBLISHED_032_RULES_SHA256 = "01dd516d6f824b6bde5eb119d714a1757bb5c42159f2d397ee139f7996298b14"
 PUBLISHED_033_RULES_SHA256 = "a962e03b60cf69b4e1c66722b5eb58c86fbee043a63b05d3ce8ec489c433d073"
+PUBLISHED_035_RULES_SHA256 = "75b94e085dce227e42747f86f2ba4bdb0b9eb505fcecdb7d7a9b49c80e6cff4f"
 PUBLISHED_034_RULES_SHA256 = "c215fc514cd829ab5b3e8e4983bb62edec616a5ed85ad0d5d4160c0865321303"
 
 
@@ -749,7 +750,15 @@ def _verify(source_root, bin_dir, qleisli_source_root, versions, *, rehearsal):
         catalog = invoke(binaries["qlilint"], ["--list-rules"], environment, "qlilint")
         require(catalog["command"] == "list-rules", "Incorrect rule catalog command")
         policy = catalog["result"]
-        require(policy["catalog_version"] == 12 and policy["tool"] == tools["qlilint"], "Incorrect catalog identity")
+        rules_sha = hashlib.sha256((source_root / "qrates/qlilint/src/rules.rs").read_bytes()).hexdigest()
+        frozen = versions.qlirgo in {"0.3.2", "0.3.3", "0.3.4"} or (
+            versions.qlirgo == "0.3.5" and rules_sha == PUBLISHED_035_RULES_SHA256)
+        require(policy["catalog_version"] == (12 if frozen else 13) and policy["tool"] == tools["qlilint"],
+                "Incorrect catalog identity")
+        if not frozen:
+            require(all(type(rule.get("requires_check")) is bool for rule in policy["rules"])
+                    and sum(rule["requires_check"] for rule in policy["rules"]) == 27,
+                    "Incorrect checked rule coverage")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {
             "absolute_paths": "allow", "bit_annihilator": "allow", "bit_complement": "allow",

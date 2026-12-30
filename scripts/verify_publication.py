@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import tomllib
 
 from distribution import verify_published_assets
@@ -31,16 +32,38 @@ REVIEWED_032 = {
 }
 
 
-SIGNER_INVENTORY = "8ab9c5f0060eddbc0954b94fadaf7c862b3e761fc56a8a6a72c6ac8bbe6174b0"
-RELEASE_SIGNERS = Path(__file__).resolve().with_name("release-signers")
+# The first signed release predates scripts/release-signers. Keep its trust
+# root independent of the current checkout, including during a key rotation.
+BOOTSTRAP_SIGNERS = (
+    b'qlirgo-release namespaces="git" ssh-ed25519 '
+    b'AAAAC3NzaC1lZDI1NTE5AAAAIIgpL5lRlKjySpUjmNvGUZDcG2wQDcYWI7w2sracpb9K\n'
+)
+# First version carrying each independently reviewed inventory. A new file
+# may authorize the NEXT release, never the tag that introduces it.
+SIGNER_INVENTORIES = {
+    "0.3.4": "8ab9c5f0060eddbc0954b94fadaf7c862b3e761fc56a8a6a72c6ac8bbe6174b0",
+}
+# Pin published tag objects, never an untrusted enumeration of local tags.
+# Append a reviewed release here before using it as a predecessor.
+SIGNED_RELEASES = {
+    "0.3.4": "c20ab5554ca20adcec4218ac1c89dc1f9d5e853d",
+    "0.3.5": "f45b0c1e29b7b5a1bf4844133d81dcf79d03bb5d",
+}
 
 
-def verify_signature(repository, version, commit):
-    """Verify the signed tag object, including its embedded name and direct commit."""
+def signer_digest(version):
+    ranges = [v for v in SIGNER_INVENTORIES if release_order(v) <= release_order(version)]
+    return SIGNER_INVENTORIES[max(ranges, key=release_order)] if ranges else None
+
+
+def check_signed_object(repository, version, commit, signers):
+    """Read the next signer set only after verifying the tag with the prior one."""
     ref = f"refs/tags/v{version}"
     git = ["git", "--no-replace-objects"]
     oid = subprocess.check_output([*git, "show-ref", "--verify", "--hash", ref],
                                   cwd=repository, text=True).strip()
+    if version in SIGNED_RELEASES and oid != SIGNED_RELEASES[version]:
+        raise ValueError("Release tag object differs from the reviewed publication")
     if subprocess.check_output([*git, "cat-file", "-t", oid], cwd=repository) != b"tag\n":
         raise ValueError("Expected an annotated release tag")
     tag = subprocess.check_output([*git, "cat-file", "tag", oid], cwd=repository)
@@ -49,20 +72,45 @@ def verify_signature(repository, version, commit):
     markers = re.findall(rb"^-----BEGIN (.*SIGNATURE|PGP MESSAGE)-----$", tag, re.MULTILINE)
     if markers != [b"SSH SIGNATURE"]:
         raise ValueError("Expected a single SSH signature on the release tag")
-    # v0.3.3 predates the tracked file. Later releases must carry the
-    # reviewed v0.3.4 signer inventory. Rotate only after separate review.
-    if release_order(version) >= release_order("0.3.4"):
-        pinned = subprocess.check_output(
-            [*git, "show", f"{commit}:scripts/release-signers"], cwd=repository)
-        if (hashlib.sha256(pinned).hexdigest() != SIGNER_INVENTORY
-                or RELEASE_SIGNERS.read_bytes() != pinned):
-            raise ValueError("Release signer inventory differs from the reviewed pin")
-    check = subprocess.run([*git, "-c", "gpg.ssh.program=ssh-keygen",
-                            "-c", f"gpg.ssh.allowedSignersFile={RELEASE_SIGNERS}",
-                            "-c", "gpg.minTrustLevel=fully", "verify-tag", "--raw", oid],
-                           cwd=repository, capture_output=True)
+    with tempfile.TemporaryDirectory() as directory:
+        allowed = Path(directory).resolve() / "allowed"
+        allowed.write_bytes(signers)
+        check = subprocess.run([*git, "-c", "gpg.ssh.program=ssh-keygen",
+                                "-c", f"gpg.ssh.allowedSignersFile={allowed}",
+                                "-c", "gpg.minTrustLevel=fully", "verify-tag", "--raw", oid],
+                               cwd=repository, capture_output=True)
     if check.returncode:
         raise ValueError("Release tag signature did not verify against the pinned signers")
+    digest = signer_digest(version)
+    if digest is None:
+        return signers
+    inventory = subprocess.check_output(
+        [*git, "show", f"{commit}:scripts/release-signers"], cwd=repository)
+    if hashlib.sha256(inventory).hexdigest() != digest:
+        raise ValueError("Release signer inventory differs from the reviewed pin")
+    return inventory
+
+
+def verify_signature(repository, version, commit):
+    """Verify the preceding signed inventories, independently of --previous."""
+    signers = BOOTSTRAP_SIGNERS
+    git = ["git", "--no-replace-objects"]
+    previous = None
+    for release in sorted(SIGNED_RELEASES, key=release_order):
+        if release_order(release) >= release_order(version):
+            break
+        parent = subprocess.check_output(
+            [*git, "rev-parse", "--verify", SIGNED_RELEASES[release] + "^{commit}"],
+            cwd=repository, text=True).strip()
+        if previous and subprocess.run([*git, "merge-base", "--is-ancestor", previous, parent],
+                                       cwd=repository).returncode:
+            raise ValueError("Signed inventories are outside the release history")
+        signers = check_signed_object(repository, release, parent, signers)
+        previous = parent
+    if previous and subprocess.run([*git, "merge-base", "--is-ancestor", previous, commit],
+                                   cwd=repository).returncode:
+        raise ValueError("The preceding signer inventory is outside the release history")
+    check_signed_object(repository, version, commit, signers)
 
 
 def tagged_release(repository, version):

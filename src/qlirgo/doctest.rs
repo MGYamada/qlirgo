@@ -253,6 +253,14 @@ fn at_example(example: &Example, code: &str, message: impl std::fmt::Display) ->
     diagnostic
 }
 
+fn compilation_code(code: &str) -> &'static str {
+    match code {
+        "invalid_ir" | "kernel" => "doc_test_native",
+        "limit" => "doc_test_limit",
+        _ => "doc_test_compile",
+    }
+}
+
 fn preparation_error(
     suite: &Suite,
     example: &Example,
@@ -296,11 +304,7 @@ fn preparation_error(
     let message = failure
         .message()
         .replace(stage_root.to_string_lossy().as_ref(), "<private>");
-    let code = match failure.code() {
-        "invalid_ir" | "kernel" => "doc_test_native",
-        "limit" => "doc_test_limit",
-        _ => "doc_test_compile",
-    };
+    let code = compilation_code(failure.code());
     at_example(
         example,
         code,
@@ -448,7 +452,8 @@ fn compare(
                 example,
                 "doc_test_uncertain",
                 format!(
-                    "Cannot classify small unexpected outcomes: {reason}. Observed {}.",
+                    "Cannot classify small unexpected outcomes: {reason}.{} Observed {}.",
+                    readout::profile_hint(program),
                     distribution(observed)
                 ),
             )
@@ -572,27 +577,52 @@ fn compile(
         }
     }
     let (module, name) = example.entry.rsplit_once("::").expect("validated entry");
-    if !parsed.syntax(module).is_some_and(|syntax| {
-        syntax.decls.iter().any(|declaration| {
+    let Some(entry) = parsed.syntax(module).and_then(|syntax| {
+        syntax.decls.iter().find(|declaration| {
             declaration.name.text == name
                 && declaration.public
                 && declaration.params.is_empty()
                 && declaration.static_params.is_empty()
         })
-    }) {
+    }) else {
         return Err(at_example(
             example,
             "doc_test_compile",
             "The entry must be a public function without parameters in the example.",
         ));
-    }
+    };
+    let with_entry = |mut diagnostic: Diagnostic| {
+        if diagnostic.id == "doc_test_limit" {
+            if let Some(text) = parsed.source(module) {
+                let label = format!("{}.qli", module.replace("::", "/"));
+                let (line, column) = crate::report::coordinates(text, entry.name.span.start);
+                diagnostic.message.push_str(&format!(
+                    ". Entry {} at {label}:{line}:{column}",
+                    example.entry
+                ));
+                let calls = dependencies::entry_calls(&entry.body)
+                    .into_iter()
+                    .map(|(name, offset)| {
+                        let (line, column) = crate::report::coordinates(text, offset);
+                        format!("{name} at {line}:{column}")
+                    })
+                    .collect::<Vec<_>>();
+                if !calls.is_empty() {
+                    diagnostic
+                        .message
+                        .push_str(&format!(" calls {}", calls.join(", ")));
+                }
+            }
+        }
+        diagnostic
+    };
     let checker_path = checker.launch_path()?;
     let prepare_error = |error| {
         let mut diagnostic = preparation_error(suite, example, &sources, &error, stage.root());
         diagnostic.message = diagnostic
             .message
             .replace(checker_path.to_string_lossy().as_ref(), "<checker>");
-        diagnostic
+        with_entry(diagnostic)
     };
     let kernel = Kernel::new(checker_path, Edition::E2026);
     let typed = parsed
@@ -658,10 +688,7 @@ fn compile(
             .compile_runtime_with_kernel(&kernel)
             .map(|selected| selected.program().clone())
             .map_err(|error| {
-                let code = match error.code {
-                    "invalid_ir" | "kernel" => "doc_test_native",
-                    _ => "doc_test_compile",
-                };
+                let code = compilation_code(error.code);
                 let source = error
                     .primary
                     .and_then(|primary| {
@@ -680,7 +707,11 @@ fn compile(
                     .message
                     .replace(checker_path.to_string_lossy().as_ref(), "<checker>")
                     .replace(stage_path.as_ref(), "<private>");
-                at_example(example, code, format!("{source}{}: {message}", error.code))
+                with_entry(at_example(
+                    example,
+                    code,
+                    format!("{source}{}: {message}", error.code),
+                ))
             })
     };
     checker.verify()?;

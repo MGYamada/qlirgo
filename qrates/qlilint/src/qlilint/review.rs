@@ -63,6 +63,8 @@ pub struct Review {
     catalog_version: u32,
     pub lint_config_id: Option<String>,
     pub deny_warnings: bool,
+    root_only: bool,
+    omitted_dependency_findings: usize,
     deny_new_warnings: bool,
     baseline: baseline::Baseline,
     baseline_id: String,
@@ -489,17 +491,28 @@ impl<'a> Index<'a> {
     }
 }
 
+pub struct Options {
+    pub root_only: bool,
+    pub deny_warnings: bool,
+    pub deny_new_warnings: bool,
+    pub preview: bool,
+}
+
 /// Include each selected qrate once. The explicit source-relative selectors
 /// of the root policy have no authority over a dependency's local names.
 pub fn analyze(
     graph: &FrozenGraph<'_>,
     checked: &GraphReport,
     config: Option<&CapturedPolicy>,
-    deny_warnings: bool,
     previous: Option<&baseline::Baseline>,
-    deny_new_warnings: bool,
-    preview: bool,
+    options: Options,
 ) -> Result<Review, Diagnostic> {
+    let Options {
+        root_only,
+        deny_warnings,
+        deny_new_warnings,
+        preview,
+    } = options;
     let index = Index::read(graph, checked)?;
     let defaults = Policy::default();
     let policy = config.map_or(&defaults, CapturedPolicy::policy);
@@ -513,11 +526,14 @@ pub fn analyze(
         lint_config_id: config.map(|p| p.id().to_owned()),
         deny_warnings,
         deny_new_warnings,
+        root_only,
+        omitted_dependency_findings: 0,
         baseline: baseline::Baseline::new(
             graph,
             checked,
             config.map(CapturedPolicy::id),
             deny_warnings,
+            root_only,
         )?,
         baseline_id: String::new(),
         comparison: None,
@@ -555,11 +571,17 @@ pub fn analyze(
             policy,
             &mut output,
         );
+        // Resolution and checking always cover the graph. Only the visible
+        // findings, policy gate, baseline and repair plan are root-scoped.
+        if root_only && source.owner != graph.root {
+            review.omitted_dependency_findings += output.diagnostics.len();
+            continue;
+        }
         let mut trace = output.trace.ok_or_else(mismatch)?;
         trace
             .references
             .sort_unstable_by_key(|(span, _)| span.start);
-        let mut declarations = BTreeMap::new();
+        let mut context = baseline::Context::default();
         for (mut diagnostics, findings, active) in [
             (output.diagnostics, &mut review.findings, true),
             (trace.suppressed, &mut review.suppressed, false),
@@ -572,9 +594,7 @@ pub fn analyze(
                     .checked_sub(serde_json::to_vec(&finding).map_err(|_| mismatch())?.len())
                     .ok_or_else(limit)?;
                 if active {
-                    review
-                        .baseline
-                        .observe(source, &finding, &mut declarations)?;
+                    review.baseline.observe(source, &finding, &mut context)?;
                 }
                 findings.push(finding);
             }

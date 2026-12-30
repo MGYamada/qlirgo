@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 12;
+pub const CATALOG_VERSION: u32 = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1436,6 +1436,41 @@ pub fn find(id: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.id == id)
 }
 
+impl Rule {
+    pub fn requires_check(&self) -> bool {
+        matches!(
+            self.id,
+            "absolute_paths"
+                | "adjoint_of_standard_involution"
+                | "adjoint_of_standard_phase"
+                | "finish_unit_round_trip"
+                | "fresh_bit_immediately_consumed"
+                | "gate_before_discard"
+                | "hadamard_conjugation"
+                | "inverse_standard_phases"
+                | "let_unit_value"
+                | "mixed_standard_phases"
+                | "phase_before_z_measurement"
+                | "phase_on_fresh_one"
+                | "phase_on_fresh_zero"
+                | "phase_sandwich"
+                | "power_of_standard_involution"
+                | "power_of_standard_phase"
+                | "redundant_standard_identity"
+                | "repeated_hadamard"
+                | "repeated_standard_involution"
+                | "repeated_standard_phase"
+                | "split_join_round_trip"
+                | "unit_arg"
+                | "x_before_x_measurement"
+                | "x_before_z_measurement"
+                | "x_conjugated_phase"
+                | "x_on_fresh_plus"
+                | "z_before_x_measurement"
+        )
+    }
+}
+
 pub fn catalog() -> serde_json::Value {
     serde_json::json!({
         "catalog_version": CATALOG_VERSION,
@@ -1449,6 +1484,10 @@ pub fn catalog() -> serde_json::Value {
             {"id": Promotion::CheckerCandidate, "description": "May be retired when ordinary Qleisli checking enforces the condition."},
             {"id": Promotion::TheoremCandidate, "description": "May be retired when a Qleisli theorem obligation covers the condition."},
         ],
-        "rules": RULES.as_slice(),
+        "rules": RULES.iter().map(|rule| {
+            let mut value = serde_json::json!(rule);
+            value["requires_check"] = rule.requires_check().into();
+            value
+        }).collect::<Vec<_>>(),
     })
 }

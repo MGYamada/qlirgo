@@ -56,8 +56,12 @@ prebuilt [pair trials](pair-trials.md) on all three hosts. Follow the
 download inventory, signed inputs, dispatch and retained observations. Require
 version-specific public records and fresh authorizations for replay and
 [activation](offline-pair-qualification.md). The v0.3.4 pair workflow
-belongs to the prior release. Its private installer still compiles against
-the 0.3.4 tag. For 0.3.5, build the example already in the selected tag.
+builds the private installer against the 0.3.4 tag. Both public pair
+workflows select the reviewed tag object from their plans, bind it to
+the workflow version and compare the installer and bundle legal files
+with that signed commit. Historical trials still require the reviewed
+default, retained artifacts and valid authorization. For 0.3.5, build
+the example already in the selected tag.
 Each installer accepts only its own compiled version and matching paths.
 After separate promotion, repeat verification with `before_promotion` disabled.
 
@@ -516,11 +520,21 @@ the `gh release view` output carries its SHA-256 `digest`. Compare it with
 For tags from v0.3.3, configure Git for SSH signing with the approved
 release key. The published-release verifier checks the annotated tag's
 embedded name, direct target and signature against
-[the pinned signer](../scripts/release-signers). The verifier checks the
-inventory in both the dispatched checkout and the tagged commit against
-the SHA-256 pin for the v0.3.4 signer file. Review the dispatched verifier
-independently and approve any rotation before changing the pin. Git object
+the preceding signed release's [signer inventory](../scripts/release-signers).
+Starting at v0.3.4, `scripts/verify_publication.py` checks each inventory
+against the SHA-256 for its version range. It walks the reviewed tag objects
+in `SIGNED_RELEASES` using the initial key below. The upgrade-test selection
+and the caller's working copy cannot supply a signing key. Git object
 replacement is disabled during release selection and archiving.
+
+Review the dispatched verifier independently, including the complete list
+of fingerprints in `scripts/test_verify_publication.py`. After publication
+record the reviewed tag object in `SIGNED_RELEASES` before the next release.
+For a rotation, approve the complete replacement inventory and add its
+first version and digest to `SIGNER_INVENTORIES`. Sign the transition tag
+with a previously authorized key. Only after that tag has been verified
+and recorded can the new key sign a subsequent release. Keep earlier
+ranges and tag records for replay and upgrade checks.
 
 The initial key is the
 one that verified the official v0.3.3 tag, object
@@ -715,7 +729,14 @@ python3 scripts/registry_handoff.py --archive "$handoff" \
   --sha256 "$approved_handoff_sha256" --target "$native_target"
 ```
 
-The command validates the full archive digest, inventory, file modes, sizes
+To investigate reproducibility, pass `--compare-with "$second_handoff"`
+and `--compare-sha256 "$second_approved_sha256"` to the same command.
+It verifies both archives separately and reports package, compiler,
+tracking and executable equality. Neither build receives an installed
+qualification from this comparison. See the
+[offline recovery rehearsal](../.github/paired/recovery.md) for an example.
+
+With a single archive the command validates the full digest, inventory, file modes, sizes
 and individual hashes, and prints the embedded build record. Use the original
 `.crate` files and the exact `bin/` contents in the `crates_io` qualification.
 The archive serves only as internal evidence for this route. Qualify the same

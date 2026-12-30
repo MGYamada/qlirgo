@@ -1,5 +1,6 @@
 //! Offline qrate selection, lock effects and the bound ordinary graph report.
 mod lock;
+mod nested;
 mod repair;
 mod resolve;
 
@@ -182,6 +183,19 @@ fn coverage(graph: &Graph, binding: &Binding) -> Result<Value, Diagnostic> {
 }
 
 pub(super) fn has_lock(qrate: &CapturedQrate) -> Result<bool, Diagnostic> {
+    // Selecting the graph path must never open the lock, even for a trial
+    // after removing the final dependency.
+    #[cfg(unix)]
+    {
+        use rustix::fs::{AtFlags, statat};
+        let held = qrate.held_directory().held_file()?;
+        match statat(&held, lock::NAME, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(true),
+            Err(rustix::io::Errno::NOENT) => Ok(false),
+            Err(e) => Err(error("input", "qlirgo", e.to_string())),
+        }
+    }
+    #[cfg(not(unix))]
     Ok(lock::previous(qrate.held_directory())?.is_some())
 }
 
@@ -213,6 +227,7 @@ impl From<Report> for Inspection {
 }
 
 struct ReviewOptions {
+    root_only: bool,
     policy: Option<CapturedPolicy>,
     deny_warnings: bool,
     baseline: Option<Baseline>,
@@ -230,6 +245,7 @@ pub(super) fn review(
     let host = ToolIdentity::capture("qlirgo", crate::VERSION)?;
     let graph = Graph::capture(root)?;
     let options = ReviewOptions {
+        root_only: selection.root_only,
         policy: lint_config.map(CapturedPolicy::capture).transpose()?,
         deny_warnings,
         baseline: selection
@@ -422,10 +438,13 @@ fn inspect(
             &request,
             &report,
             options.policy.as_ref(),
-            options.deny_warnings,
             options.baseline.as_ref(),
-            options.deny_new_warnings,
-            options.preview,
+            crate::qlilint::review::Options {
+                root_only: options.root_only,
+                deny_warnings: options.deny_warnings,
+                deny_new_warnings: options.deny_new_warnings,
+                preview: options.preview,
+            },
         )?;
         orchestrator.verify()?;
         let report = review_report(graph, result, &review)?;

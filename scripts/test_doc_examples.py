@@ -82,6 +82,32 @@ class DocumentationExamples(unittest.TestCase):
             example, = examples_from("examples.md", text.encode())
             self.assertEqual(example.files, (("sample.qli", b"supplied_operation(q)\n"),))
 
+    def test_html_blocks_and_nested_list_tabs_do_not_hide_annotations(self):
+        bogus = '<!-- qlirgo-example {"id":"bad","expect":"bogus"} -->\n'
+        cases = [
+            '<details>\n<summary>Show</summary>\n', '<div class="note">\n',
+            '<figure>\n```\n</figure>\n\n', '<p class="note">\n```\n</p>\n\n',
+            '<span>\n```\n</span>\n\n', '</details>\n```\n\n',
+            '- -\titem\n    ```\n    text\n    ```\n\n',
+        ]
+        for before in cases:
+            with self.subTest(before=before):
+                content = (before + bogus).encode()
+                with self.assertRaisesRegex(RuntimeError, "Unsupported expectation"):
+                    list(examples_from("examples.md", content))
+                if bin_dir:
+                    self.document.write_bytes(content)
+                    parsed = invoke(bin_dir / "qlidoc", ["--example-lines", str(self.document)], {}, "qlidoc")
+                    self.assertEqual(parsed["result"]["lines"], [before.count("\n") + 1])
+
+    def test_parser_disagreement_fails_instead_of_losing_a_claim(self):
+        for actual in [[], [1, 4], [2]]:
+            with self.assertRaisesRegex(RuntimeError, "selection differs from qlidoc"):
+                list(examples_from("examples.md", EXAMPLE.encode(), actual))
+        valid = ('<details>\n<summary>Show</summary>\n' + EXAMPLE).encode()
+        selected, = examples_from("examples.md", valid, [3])
+        self.assertEqual(selected.id, "sample")
+
     def test_inline_code_with_backticks_does_not_hide_the_next_annotation(self):
         required = EXAMPLE.replace('"id":"sample"', '"id":"must-check"').replace(
             '"expect":"illustrative"', '"expect":"syntax"')
@@ -149,7 +175,8 @@ class DocumentationExamples(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "Expected a compiler rejection in the example sources"):
             observe(example, None, None, {}, None)
 
-    def test_review_binding_fails_after_the_artifact_changes(self):
+    @patch("verify_doc_examples.annotation_inventory", return_value={"example.md": [1]})
+    def test_review_binding_fails_after_the_artifact_changes(self, _inventory):
         observations = verify(self.root, ["example.md"], self.root)["examples"]
         self.assertEqual(observations["sample"]["observation"], {"status": "not_run", "reason": "illustrative"})
         review = self.root / "review.json"
@@ -166,7 +193,8 @@ class DocumentationExamples(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "stale"):
             validate(review, changed)
 
-    def test_document_change_during_verification_is_rejected(self):
+    @patch("verify_doc_examples.annotation_inventory", return_value={"example.md": [1]})
+    def test_document_change_during_verification_is_rejected(self, _inventory):
         def change_document(*_args):
             self.document.write_text(EXAMPLE + "\nChanged after capture.\n", encoding="utf-8")
             return {}

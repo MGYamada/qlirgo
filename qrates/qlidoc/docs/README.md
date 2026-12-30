@@ -20,6 +20,10 @@ path and adds `-html` or `-both` to the leaf name. Output is published
 atomically without replacement. Identical directories are reused. Conflicting
 contents, extra entries, symlinks, and special files cause an error.
 
+For release verification, `qlidoc --example-lines FILE.md --format=json`
+lists one-based annotation lines using the documentation example parser.
+It reads one Markdown file without generating a site or running examples.
+
 Render a standalone Markdown file as HTML with `qlidoc README.md`. Open the
 generated index or `guides/README.html` in the output directory. Managed
 `qlirgo doc --output-format=html` also renders Markdown under the qrate's

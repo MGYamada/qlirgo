@@ -136,6 +136,17 @@ fn unique_origins<'de, D: Deserializer<'de>>(
     deserializer.deserialize_map(Origins)
 }
 
+fn parse_settings(source: &str) -> Result<toml::Table, Diagnostic> {
+    if crate::support::manifest::excessive_nesting(source).is_some() {
+        return Err(config_error(
+            "Formatter configuration exceeds the TOML nesting limit of 64.",
+        ));
+    }
+    source
+        .parse::<toml::Table>()
+        .map_err(|failure| config_error(failure.to_string()))
+}
+
 pub(super) fn config_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("invalid_format_config", "qlifmt", message)
 }
@@ -235,17 +246,13 @@ impl Resolved {
             }
             let source = std::str::from_utf8(bytes)
                 .map_err(|_| config_error("Formatter configuration must be UTF-8."))?;
-            values = source
-                .parse::<toml::Table>()
-                .map_err(|failure| config_error(failure.to_string()))?;
+            values = parse_settings(source)?;
             // Validate the file independently of any command-line override.
             validate(&values)?;
             provenance.extend(values.keys().map(|key| (key.clone(), "file")));
         }
         for assignment in overrides {
-            let table = assignment
-                .parse::<toml::Table>()
-                .map_err(|failure| config_error(failure.to_string()))?;
+            let table = parse_settings(assignment)?;
             if table.len() != 1 || assignment.contains(['\r', '\n']) {
                 return Err(config_error(
                     "Each --config-option requires one TOML key=value.",

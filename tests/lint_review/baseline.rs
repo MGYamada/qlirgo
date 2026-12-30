@@ -339,3 +339,37 @@ fn an_empty_graph_can_compare_its_explicit_no_sources_record() {
     assert_eq!(same["result"]["review"]["comparison"]["status"], "compared");
     assert_eq!(same["result"]["qleisli_check"]["reason"], "no_sources");
 }
+
+#[test]
+fn layout_changes_keep_an_occurrence_but_the_opposite_branch_does_not() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    qrate(path, "app", "fn sample(b: Bit) -> Bit { not  not b }", "");
+    policy(path, &["double_negation"]);
+    save(path, 0);
+    let file = path.join("app/src/lib.qli");
+    fs::write(
+        &file,
+        "pub fn sample(b: Bit) -> Bit {\r\n\r\n    not not b\r\n}\r\n",
+    )
+    .unwrap();
+    let shifted = review(path, &[CONFIG, BASELINE, GATE], 0);
+    assert_eq!(shifted["result"]["review"]["comparison"]["existing"], 1);
+
+    let branch = |before, after| {
+        format!(
+            "fn sample(a: Bit, b: Bit) -> Bit {{\n    if a {{\n        {before}\n    }} else {{\n        {after}\n    }}\n}}"
+        )
+    };
+    fs::write(&file, branch("not not b", "b")).unwrap();
+    save(path, 0);
+    fs::write(&file, branch("\n        not not b", "b")).unwrap();
+    let same = review(path, &[CONFIG, BASELINE, GATE], 0);
+    assert_eq!(same["result"]["review"]["comparison"]["existing"], 1);
+    fs::write(&file, branch("b", "not not b")).unwrap();
+    let moved = review(path, &[CONFIG, BASELINE, GATE], 1);
+    let result = &moved["result"]["review"]["comparison"];
+    assert_eq!(result["existing"], 0);
+    assert_eq!(result["ambiguous"], 1);
+    assert_eq!(result["unmatched_previous"], 1);
+}

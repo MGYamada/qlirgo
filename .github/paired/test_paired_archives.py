@@ -83,6 +83,27 @@ class PairedArtifacts(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     checked.materialize(root, files, b"bundle", b"support", route)
 
+    def test_published_tags_select_their_own_installer_and_legal_files(self):
+        peer = HERE.parents[1]
+        records = []
+        for versions in (checked.VERSIONS, checked.V035):
+            oid = checked.SIGNED_RELEASES[versions.qlirgo]
+            commit = subprocess.check_output(["git", "--no-replace-objects", "rev-parse",
+                                              oid + "^{commit}"], cwd=peer, text=True).strip()
+            approval = dict(tag_object=oid, commit=commit)
+            documents = checked.tag(peer, approval)
+            records.append(documents)
+            for name in ("LICENSE", "NOTICE", "install.sh"):
+                self.assertEqual(documents[name], subprocess.check_output(
+                    ["git", "--no-replace-objects", "show", commit + ":" + name], cwd=peer))
+            other = checked.V035 if versions == checked.VERSIONS else checked.VERSIONS
+            with self.assertRaisesRegex(RuntimeError, "companion version"):
+                checked.tag(peer, approval, versions=other)
+            with self.assertRaisesRegex(RuntimeError, "companion tag"):
+                checked.tag(peer, dict(approval, commit="a" * 40), versions=versions)
+        for name in ("NOTICE", "install.sh"):
+            self.assertNotEqual(records[0][name], records[1][name])
+
     def test_one_retry_only_for_an_interrupted_public_read(self):
         cmd = ["/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", checked.API]
         interrupted = subprocess.CalledProcessError(56, cmd)

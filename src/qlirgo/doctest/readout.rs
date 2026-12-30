@@ -5,8 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use qleisli::AcceptedProgram;
+use qleisli::contract::exact::Exact;
 use qleisli::interchange::native::Kernel;
-use qleisli::ir::{ClassicalId, RawOp, RawProgram};
+use qleisli::ir::{CircuitAction, ClassicalId, RawOp, RawProgram};
 use qleisli::sim::{ExactZeroUnavailable, ExecutableProgram, terminal_exact_zeros};
 
 use ExactZeroUnavailable::{Limit, Unsupported};
@@ -15,6 +16,54 @@ use ExactZeroUnavailable::{Limit, Unsupported};
 // operation count before removing any Boolean operations.
 const MAX_BITS: usize = 6;
 const MAX_OPERATIONS: usize = 2048;
+
+pub(super) fn profile_hint(program: &AcceptedProgram) -> &'static str {
+    let operations = &program.raw().operations;
+    if operations
+        .iter()
+        .any(|op| matches!(op, RawOp::ClassicalBranch { .. }))
+    {
+        " A classical branch uses feedback outside this profile."
+    } else if operations
+        .iter()
+        .any(|op| matches!(op, RawOp::Reset { .. }))
+    {
+        " The reset operation is outside this profile."
+    } else if operations
+        .iter()
+        .any(|op| matches!(op, RawOp::Discard { .. }))
+    {
+        " Each discarded bit counts toward the six-axis bound. For a single bit, try `let _ = measure_z(b)` in place of `discard(b)` to expose the readout."
+    } else {
+        ""
+    }
+}
+
+// Bundled CNOT can retain an exact X contract. The terminal classifier
+// needs primitive steps. Match the full accepted matrix including phase
+// (controls are significant). X is self-adjoint.
+fn expose_x(action: &mut CircuitAction) -> bool {
+    let CircuitAction::Contract {
+        indices, evidence, ..
+    } = action
+    else {
+        return false;
+    };
+    let matrix = evidence.meaning();
+    if indices.len() != 1
+        || matrix.rows() != 2
+        || matrix.cols() != 2
+        || matrix.entries() != [Exact::zero(), Exact::one(), Exact::one(), Exact::zero()]
+    {
+        return false;
+    }
+    *action = CircuitAction::Monomial {
+        indices: indices.clone(),
+        permutation: vec![1, 0],
+        phases: vec![0, 0],
+    };
+    true
+}
 
 pub(super) fn exact_zeros(
     program: &AcceptedProgram,
@@ -38,12 +87,44 @@ pub(super) fn exact_zeros(
     if raw
         .operations
         .iter()
-        .any(|op| matches!(op, RawOp::ClassicalBranch { .. }))
+        .any(|op| matches!(op, RawOp::ClassicalBranch { .. } | RawOp::Reset { .. }))
     {
         return Err(Unsupported);
     }
+    // Measuring a consumed bit and forgetting the outcome has the same
+    // marginal on the other axes as discarding it. Synthetic outcomes must
+    // never supply a bit used by the original Boolean readout.
+    let defined = raw
+        .operations
+        .iter()
+        .filter_map(|op| match op {
+            RawOp::MeasureZ { output, .. }
+            | RawOp::ClassicalConst { output, .. }
+            | RawOp::ClassicalNot { output, .. }
+            | RawOp::ClassicalXor { output, .. }
+            | RawOp::ClassicalAnd { output, .. } => Some(*output),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
+    let mut fresh = (0..=u32::MAX)
+        .map(ClassicalId)
+        .filter(|id| !defined.contains(id));
     let mut measured = Vec::new();
     let mut projection = raw.clone();
+    let mut normalized = false;
+    for op in &mut projection.operations {
+        if let RawOp::ApplyUnitary { steps, .. } = op {
+            for step in steps {
+                normalized |= expose_x(&mut step.action);
+            }
+        }
+        if let RawOp::Discard { input } = op {
+            *op = RawOp::MeasureZ {
+                input: *input,
+                output: fresh.next().ok_or(Limit)?,
+            };
+        }
+    }
     projection.operations.retain(|op| match op {
         RawOp::MeasureZ { output, .. } => {
             measured.push(*output);
@@ -59,7 +140,8 @@ pub(super) fn exact_zeros(
         return Err(Limit);
     }
     if measured.is_empty()
-        || (projection.operations.len() == raw.operations.len()
+        || (!normalized
+            && projection.operations.len() == raw.operations.len()
             && measured == raw.classical_outputs)
     {
         return Err(Unsupported);

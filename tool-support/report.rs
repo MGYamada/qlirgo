@@ -170,6 +170,71 @@ pub fn tool_info(name: &str, version: &'static str) -> Result<Value, Diagnostic>
     Ok(ToolIdentity::capture(name, version)?.to_value())
 }
 
+/// Reuse for batches of locations in one UTF-8 source. Both line and
+/// scalar-column lookup remain logarithmic even on a single long line.
+pub struct SourcePositions<'a> {
+    source: &'a str,
+    lines: Vec<usize>,
+    continuations: Vec<usize>,
+}
+
+impl<'a> SourcePositions<'a> {
+    pub fn new(source: &'a str) -> Self {
+        let mut lines = vec![0];
+        let mut continuations = Vec::new();
+        for (index, &byte) in source.as_bytes().iter().enumerate() {
+            match byte {
+                b'\r' => lines.push(index + 1),
+                b'\n' if index > 0 && source.as_bytes()[index - 1] == b'\r' => {
+                    *lines.last_mut().unwrap() = index + 1;
+                }
+                b'\n' => lines.push(index + 1),
+                0x80..=0xbf => continuations.push(index),
+                _ => {}
+            }
+        }
+        Self {
+            source,
+            lines,
+            continuations,
+        }
+    }
+
+    pub fn source(&self) -> &'a str {
+        self.source
+    }
+
+    pub fn coordinates(&self, offset: usize) -> (usize, usize) {
+        if !self.source.is_char_boundary(offset) {
+            return (1, 1);
+        }
+        let line = self.lines.partition_point(|&start| start <= offset);
+        if offset > 0
+            && self.source.as_bytes()[offset - 1] == b'\r'
+            && self.source.as_bytes().get(offset) == Some(&b'\n')
+        {
+            return (line + 1, 1);
+        }
+        let start = self.lines[line - 1];
+        let before = |n| self.continuations.partition_point(|&i| i < n);
+        (line, offset - start - (before(offset) - before(start)) + 1)
+    }
+}
+
+#[test]
+fn indexed_positions_match_single_locations() {
+    for source in ["", "a\r\nλ🙂\nb\rc", "\r\r\n\n\r", "ø\n\nβ\t"] {
+        let index = SourcePositions::new(source);
+        for offset in 0..=source.len() + 1 {
+            assert_eq!(
+                index.coordinates(offset),
+                coordinates(source, offset),
+                "{source:?} at {offset}"
+            );
+        }
+    }
+}
+
 pub fn coordinates(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
@@ -334,6 +399,13 @@ fn review_location(output: &mut impl Write, location: &Value) -> io::Result<()> 
 
 fn emit_review(output: &mut impl Write, review: &Value) -> io::Result<()> {
     let text = |value: &Value| diagnostic_text(value.as_str().unwrap_or(""));
+    if review["root_only"] == true {
+        writeln!(
+            output,
+            "  Root only. Omitted {} dependency findings.",
+            review["omitted_dependency_findings"]
+        )?;
+    }
     let comparison = &review["comparison"];
     if comparison.is_object() {
         writeln!(
@@ -601,11 +673,16 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
             for metadata in result["rules"].as_array().into_iter().flatten() {
                 writeln!(
                     output,
-                    "{} [{}; {}; default: {}]: {}",
+                    "{} [{}; {}; default: {}]{}: {}",
                     metadata["id"].as_str().unwrap_or(""),
                     metadata["group"].as_str().unwrap_or(""),
                     metadata["promotion"].as_str().unwrap_or(""),
                     metadata["default_severity"].as_str().unwrap_or(""),
+                    if metadata["requires_check"] == true {
+                        " [requires check]"
+                    } else {
+                        ""
+                    },
                     metadata["description"].as_str().unwrap_or("")
                 )?;
             }
@@ -638,8 +715,13 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
                 if let Some(path) = result["repair"]["path"].as_str() {
                     writeln!(
                         output,
-                        "  Applied repairs to {}. Ordinary checking and linting passed again.",
-                        TerminalText::field(path)
+                        "  Applied repairs to {}. {}",
+                        TerminalText::field(path),
+                        if result["repair"]["relint"] == "failed" {
+                            "Ordinary checking passed. Unselected findings still fail the lint policy."
+                        } else {
+                            "Ordinary checking and linting passed again."
+                        }
                     )?;
                 }
             }
@@ -695,6 +777,23 @@ fn emit_human(report: &Report, color: bool) -> io::Result<()> {
             }
             if let Some(path) = result.get("artifact_path").and_then(Value::as_str) {
                 writeln!(output, "  artifacts: {}", TerminalText::field(path))?;
+            }
+            if let Some(skipped) = result.get("skipped_rules").and_then(Value::as_array) {
+                if !skipped.is_empty() {
+                    writeln!(
+                        output,
+                        "  Configured rules skipped in syntax-only mode: {}",
+                        skipped
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )?;
+                }
+                writeln!(
+                    output,
+                    "  Run qlirgo lint --review for rules that require checked identities."
+                )?;
             }
             if let Some(scopes) = result.get("unmatched_scopes").and_then(Value::as_array) {
                 if scopes.is_empty() {

@@ -111,8 +111,13 @@ dependency becomes the root. No lock provides an alias, a target path
 or a previous checking decision. A locked check compares the complete
 canonical bytes against a fresh selection. Missing or changed bytes
 produce `lock_missing` or `lock_drift` before any native check. When only
-the executable, checker or route differs, `lock_toolchain` names the changed
-fields. Use `check --trial` to check without changing the shared lock.
+the frontend version, bundled std, executable, checker or route differs,
+`lock_toolchain` names the changed fields and reports a version transition.
+A new frontend or std changes derived instance IDs. Diagnostics compare
+the other row fields to identify concurrent local edits. A checker binding
+added or removed with the first or last module counts as `lock_drift`.
+`check --trial` can detect a lock entry to select graph checking after
+the last dependency is removed. It never opens the entry or writes a lock.
 
 Commit the lock when the team pins identical tools. A different build of the
 same version or another host can require a different lock. Check the tool
@@ -122,11 +127,20 @@ once after reviewing that change. A single-qrate `build` captures its own
 inputs and ignores the lock. Use `check --locked` for lock validation.
 
 A lock cannot exceed the 1 MiB input limit or land inside a dependency's
-captured inputs. Move the consumer outside those inputs to install a lock.
+captured inputs. Directory identities determine containment, including
+when different mount paths reach the same directory. Move the consumer
+outside those inputs to install a lock.
 A lock-only report gives `lock_only` as the reason for skipping the ordinary
 checker.
 
-A trial still validates the entire graph. For example, suppose
+A trial still validates the entire graph. Under the source, test and docs
+roots, every `Qlirgo.toml` and `Qargo.toml` must be valid TOML with
+`schema-version = 2` and `edition = "2026"` in `[qrate]`. Nested manifests
+may omit other project metadata but cannot declare dependencies. A graph
+diagnostic identifies the route and the captured file. Give deliberately
+invalid fixtures other filenames.
+
+For example, suppose
 `lib/tests/example` depends on `lib` through `path = "../.."`. With the
 0.3.4 frontend, `check --trial` succeeds for this layout. The 0.3.5 frontend
 rejects dependency declarations in nested `Qlirgo.toml` and `Qargo.toml`

@@ -141,16 +141,42 @@ def retain_handoff(output, receipt, cache, bin_dir, versions=DEFAULT_VERSIONS):
     return dict(sha256=digest, size=size)
 
 
+def compare_builds(left, right, versions):
+    """Compare authenticated build receipts. This cannot issue or transfer qualification."""
+    target = left["target"]
+    before, after = (payload_identities(receipt, target, versions) for receipt in (left, right))
+    return dict(
+        format="qlirgo.registry-build-comparison", version=1, target=target,
+        packages={k: before[k] == after[k] for k in before if k.endswith(".crate")},
+        source_commit_matches=left["qlirgo_commit"] == right["qlirgo_commit"],
+        compiler_matches=left["rustc"] == right["rustc"],
+        cargo_tracking_matches=(left["cargo_tracking"] == right["cargo_tracking"]
+                                if tracking_required(versions) else None),
+        executables={name: dict(before=left["installed"][name], after=right["installed"][name],
+                                identical=before["bin/" + name] == after["bin/" + name])
+                     for name in TOOLS},
+        installed_qualification="not_assessed", receipt_transfer=False,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_version_arguments(parser, DEFAULT_VERSIONS)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--sha256", required=True, help="Independently retained handoff archive SHA-256")
     parser.add_argument("--target", required=True, choices=TARGETS)
+    parser.add_argument("--compare-with", type=Path, help="Second retained build for a read-only comparison")
+    parser.add_argument("--compare-sha256", help="Independently retained SHA-256 of the second archive")
     args = parser.parse_args()
+    if (args.compare_with is None) != (args.compare_sha256 is None):
+        parser.error("Supply --compare-with and --compare-sha256 together")
     try:
         versions = RegistryVersions(args.qlirgo_version, args.support_version)
         report = check_handoff(args.archive, args.sha256, args.target, versions)
+        if args.compare_with is not None:
+            other = check_handoff(args.compare_with, args.compare_sha256, args.target, versions)
+            report = compare_builds(report, other, versions)
+            report.update(handoff_sha256=[args.sha256, args.compare_sha256])
     except (KeyError, OSError, RuntimeError, TypeError, ValueError, tarfile.TarError) as error:
         parser.exit(1, f"Registry handoff verification failed: {error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))

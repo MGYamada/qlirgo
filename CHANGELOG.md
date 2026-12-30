@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- Exercise the published provisioning helper with signed test inputs.
+  Compare independently verified Cargo handoffs and rehearse interrupted
+  reads and partial coverage offline without changing live approvals.
+
+- Compare published installers and legal files with the signed product
+  selected in the pair plan, including historical v0.3.4 inputs.
+
+- Verify the elan 4.5.0 archive before running its installer on all three
+  pair rehearsal hosts, using the same pins as kernel and Lean CI.
+
+- Verify release tags with prior signed inventories and keep versioned
+  signer pins for historical checks and key transitions.
+
+- Report named-entry expansion limits with example call sites on both
+  compilation paths. Check discarded bits as ignored measurements within
+  the exact-zero bounds and explain when classification is unavailable.
+
+- Compare the release verifier's selected example lines with qlidoc's
+  Markdown parser, including annotations inside raw HTML and nested lists.
+- Preserve multiline TeX and typeset complete formulas in the declaration
+  list. Render vector arrows under the existing content security policy.
+  Limit equation work per page and show the full source for rejected commands.
+- Keep layout-only changes comparable in checked lint reviews, separate
+  branch occurrences and add `--root-only` with dependency counts.
+  Allow incremental repairs with unchanged denials and disappearing
+  related findings. Explain manual-only edits and file errors, preserve
+  the source group and clean up interrupted repairs and lock writes.
+- Mark check-only rules in lint catalog 13 and report configured skips on
+  syntax-only runs. Index source positions and bound syntax-only findings.
+  Combine mixed and alternating phase runs, resolve gate overlap by policy
+  and exclude external inputs from double-inverse highlights.
+- Locate invalid nested graph manifests and avoid repeated spelling checks
+  on the same path. Reject lock overlap across directory aliases. Keep
+  trials independent of lock contents, name removed bindings and separate
+  toolchain upgrades from concurrent dependency changes.
+- Guard formatter files and overrides against excessive TOML nesting.
+  Report dependency manifest locations relative to the starting qrate,
+  locate invalid control characters and scope dependency suggestions.
+  Explain directory arguments to `--manifest-path` and avoid editor
+  artifacts in `init` hints. Update the 0.3.5 installation instructions.
+
 - Verify the published v0.3.5 pair on both registry and prebuilt routes.
   Check the retained Cargo installations and both signed releases before
   native trials. Keep replay and installed checks separately authorized.

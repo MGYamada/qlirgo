@@ -31,7 +31,9 @@ use super::rules::{
     SINGLE_ARM_MATCH, STATIC_MULTIPLY_ZERO, STATIC_NAT_ZERO_COMPARISON, STATIC_SELF_SUBTRACTION,
     UNCHANGED_STATIC_FOLD_CARRY, UNIT_ARG, UNUSED_CLASSICAL_PARAMETER, UNUSED_IMPORT,
 };
-use crate::report::{Diagnostic, Location, Report, coordinates, path_argument, tool_info};
+#[cfg(test)]
+use crate::report::coordinates;
+use crate::report::{Diagnostic, Location, Report, SourcePositions, path_argument, tool_info};
 use crate::snapshot::{Files, FrozenSources};
 
 mod patterns;
@@ -348,6 +350,9 @@ fn analyze(
         }
     };
     let mut result = bound_result(step);
+    if mode == LintMode::SyntaxOnly && sources.count() != 0 {
+        result["skipped_rules"] = json!(policy.skipped_rules());
+    }
     match scope_reporting.record(policy, sources, &mut result) {
         Ok(scope_error) => diagnostics.extend(scope_error),
         Err(diagnostic) => return Report::fail(FORMAT, "lint", diagnostic, 1),
@@ -401,6 +406,7 @@ fn checked_imports(module: &SourceModule) -> CheckedImports<'_> {
 
 #[derive(Default)]
 struct Output {
+    syntax_remaining: Option<usize>,
     diagnostics: Vec<Diagnostic>,
     trace: Option<review::Trace>,
 }
@@ -445,6 +451,10 @@ fn lint_project(
     Ok(output.diagnostics)
 }
 
+// Reserve space for the tool identity, policy, and envelope in the
+// parent's 4 MiB response budget. Count exact encoded diagnostic bytes.
+const SYNTAX_DIAGNOSTIC_BYTES: usize = (4 * 1024 - 64) * 1024;
+
 fn lint_syntax(
     sources: &FrozenSources,
     configuration: &Files,
@@ -455,7 +465,10 @@ fn lint_syntax(
     // project path. No module resolution or native checker is involved.
     let empty = FrozenSources::from_files(Files::new())?;
     adapter::check_qrate(&empty, configuration, manifest_paths)?;
-    let mut output = Output::default();
+    let mut output = Output {
+        syntax_remaining: Some(SYNTAX_DIAGNOSTIC_BYTES + 1),
+        ..Output::default()
+    };
     for (path, bytes) in sources.files() {
         let source = std::str::from_utf8(bytes).map_err(|_| {
             Diagnostic::error("parse", "compiler", format!("{path} must be UTF-8."))
@@ -471,6 +484,13 @@ fn lint_syntax(
             policy,
             &mut output,
         );
+        if output.syntax_remaining == Some(0) {
+            return Err(Diagnostic::error(
+                "limit",
+                "compiler",
+                "Syntax-only lint diagnostics exceed 4032 KiB. Narrow the source root or the enabled rules.",
+            ));
+        }
     }
     sort_diagnostics(&mut output.diagnostics);
     Ok(output.diagnostics)
@@ -497,10 +517,12 @@ fn lint_module(
     visitor.references = output.trace.as_ref().map(|_| Vec::new());
     visitor.gate_policy = Some(&level);
     visitor.module(ast);
+    visitor.select_gate_windows();
     visitor.import_layout(&ast.uses);
     if let Some(trace) = &mut output.trace {
         trace.references = visitor.references.take().unwrap_or_default();
     }
+    let positions = SourcePositions::new(source);
     let mut emit = |rule: &Rule, span, message, suggestion: Option<&str>| {
         let span = visitor.paths.original_span(span);
         let decision = policy.decision(rule, path, span, Some(ast));
@@ -512,15 +534,29 @@ fn lint_module(
                 _ => return false,
             },
         };
-        sink.push(lint_diagnostic(
+        if output.syntax_remaining == Some(0) {
+            return false;
+        }
+        let diagnostic = lint_diagnostic(
             rule,
             path,
-            source,
+            &positions,
             span,
             severity.unwrap_or("allow"),
             message,
             suggestion.unwrap_or(rule.suggestion),
-        ));
+        );
+        if let Some(remaining) = &mut output.syntax_remaining {
+            let bytes = serde_json::to_vec(&diagnostic)
+                .expect("serializable diagnostic")
+                .len()
+                + 1;
+            *remaining = remaining.saturating_sub(bytes);
+            if *remaining == 0 {
+                return false;
+            }
+        }
+        sink.push(diagnostic);
         severity.is_some()
     };
     let written_import_paths: BTreeSet<_> = ast
@@ -720,13 +756,13 @@ fn empty_nested_imports(
 fn lint_diagnostic(
     rule: &Rule,
     path: &str,
-    source: &str,
+    positions: &SourcePositions<'_>,
     span: Span,
     severity: &str,
     message: String,
     suggestion: &str,
 ) -> Diagnostic {
-    let (line, column) = coordinates(source, span.start);
+    let (line, column) = positions.coordinates(span.start);
     Diagnostic {
         id: rule.id.to_owned(),
         category: "lint".to_owned(),
@@ -744,6 +780,9 @@ fn lint_diagnostic(
 }
 
 struct Finding {
+    // The full source span includes the operand. Only calls before the
+    // operand belong to the simplification and compete with other runs.
+    gate_end: Option<usize>,
     rule: &'static Rule,
     span: Span,
     message: Cow<'static, str>,
@@ -751,8 +790,14 @@ struct Finding {
 }
 
 impl Finding {
+    fn before(mut self, input: &Expr) -> Self {
+        self.gate_end = Some(input.span.start);
+        self
+    }
+
     fn new(rule: &'static Rule, span: Span, message: impl Into<Cow<'static, str>>) -> Self {
         Self {
+            gate_end: None,
             rule,
             span,
             message: message.into(),
@@ -1033,10 +1078,45 @@ struct Visitor<'a> {
 }
 
 impl<'a> Visitor<'a> {
-    fn gate_level(&self, rule: &Rule, span: Span) -> Level {
-        // Syntax-only unit tests collect findings without a configured policy.
-        self.gate_policy
-            .map_or(Level::Warn, |level| level(rule, span))
+    fn select_gate_windows(&mut self) {
+        use std::cmp::Reverse;
+        let mut candidates = Vec::new();
+        for (index, finding) in self.findings.iter().enumerate() {
+            if let Some(end) = finding.gate_end {
+                let span = self.paths.original_span(finding.span);
+                let level = self
+                    .gate_policy
+                    .map_or(Level::Warn, |policy| policy(finding.rule, span));
+                // Allowances stay visible to review but never cover another rule.
+                if level != Level::Allow {
+                    candidates.push((Reverse(level), span.start, Reverse(end), index));
+                }
+            }
+        }
+        candidates.sort_unstable();
+        let mut accepted = BTreeMap::new();
+        let mut hidden = BTreeSet::new();
+        for (_, start, Reverse(end), index) in candidates {
+            // Accepted windows are disjoint. Only the last window starting
+            // before this one's end can overlap it.
+            if accepted
+                .range(..end)
+                .next_back()
+                .is_some_and(|(_, &last)| last > start)
+            {
+                hidden.insert(index);
+            } else {
+                accepted.insert(start, end);
+            }
+        }
+        if !hidden.is_empty() {
+            let mut index = 0;
+            self.findings.retain(|_| {
+                let keep = !hidden.contains(&index);
+                index += 1;
+                keep
+            });
+        }
     }
 
     fn for_checked_module(
@@ -1176,6 +1256,7 @@ impl<'a> Visitor<'a> {
             _ => return None,
         };
         Some(Finding {
+            gate_end: None,
             rule,
             span,
             message: message.into(),
@@ -2176,15 +2257,10 @@ impl<'a> Visitor<'a> {
     }
 
     fn expr(&mut self, expression: &'a Expr) {
-        self.expr_in_call(expression, None, None);
+        self.expr_in_call(expression, None);
     }
 
-    fn expr_in_call(
-        &mut self,
-        expression: &'a Expr,
-        parent: Option<&str>,
-        covered: Option<(u8, Level)>,
-    ) {
+    fn expr_in_call(&mut self, expression: &'a Expr, parent: Option<&str>) {
         match &expression.kind {
             ExprKind::Match(selection) => {
                 let literal = match &selection.scrutinee.kind {
@@ -2264,7 +2340,7 @@ impl<'a> Visitor<'a> {
                     let start = operation.span.end;
                     let end = self
                         .source
-                        .get(start..input.span.start)
+                        .get(start..self.paths.original_span(input.span).start)
                         .and_then(|suffix| lex(suffix).ok())
                         .and_then(|tokens| {
                             tokens
@@ -2469,29 +2545,10 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
-                // A three-gate finding covers two more calls. Keep stronger
-                // inner diagnostics even when the outer pattern is enabled.
-                let mut remaining =
-                    covered.and_then(|(count, level)| (count > 1).then(|| (count - 1, level)));
-                if let Some(finding) = self.nested_gates(expression, parent) {
-                    let triple = matches!(
-                        finding.rule.id,
-                        "x_conjugated_phase" | "phase_sandwich" | "hadamard_conjugation"
-                    );
-                    if triple {
-                        let level = self.gate_level(finding.rule, finding.span);
-                        if level != Level::Allow && covered.is_none_or(|(_, outer)| level > outer) {
-                            remaining = Some((2, level));
-                            self.findings.push(finding);
-                        } else if level == Level::Allow && self.references.is_some() {
-                            // Keep explicit allowances for review. A disabled
-                            // pattern never consumes inner findings.
-                            self.findings.push(finding);
-                        }
-                    } else {
-                        self.findings.push(finding);
-                    }
-                }
+                let mixed = self.mixed_phases(expression, parent);
+                self.findings.extend(mixed);
+                let nested = self.nested_gates(expression, parent);
+                self.findings.extend(nested);
                 if args.len() == 1
                     && self.standard_function(self.resolved_name(callee), "std::gate", "id")
                 {
@@ -2509,7 +2566,7 @@ impl<'a> Visitor<'a> {
                 for arg in args {
                     let unit_argument = self.unit_argument(arg);
                     self.findings.extend(unit_argument);
-                    self.expr_in_call(arg, unary.then(|| self.resolved_name(callee)), remaining);
+                    self.expr_in_call(arg, unary.then(|| self.resolved_name(callee)));
                 }
             }
             ExprKind::If {

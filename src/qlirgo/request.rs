@@ -51,6 +51,7 @@ impl Scaffold {
 }
 
 pub(super) struct ReviewSelection {
+    pub root_only: bool,
     pub baseline: Option<PathBuf>,
     pub deny_new_warnings: bool,
     pub action: ReviewAction,

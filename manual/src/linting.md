@@ -7,7 +7,11 @@ Qleisli before reporting advisories. Use the same native checker as
 In 0.3.5, a root with local dependencies gets
 [syntax-only linting](commands.md#local-dependencies). The same policy and
 warning controls apply. Rules that need resolved imports or checked gate
-identities are skipped. Use `qlirgo check --trial` separately for the graph.
+identities are skipped. In `qlilint --list-rules` these rules carry
+`[requires check]` (`requires_check` in JSON). Syntax-only output lists
+configured rules it skipped, including scoped requests. In JSON see
+`result.skipped_rules`. Use `qlirgo lint --review` to evaluate those rules
+on the checked graph. Use `qlirgo check --trial` separately for the graph.
 For a checked review that follows imports across qrates, see
 [Review a checked graph](lint-review.md).
 

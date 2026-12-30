@@ -1005,6 +1005,13 @@ fn doctest_explains_probability_precision_and_classifies_small_outcomes() {
     assert_eq!(rows[1]["comparison"], "matched", "{report}");
     assert!(rows[1]["observed"]["1"].as_f64().unwrap() > 0.0, "{report}");
     assert_eq!(rows[2]["comparison"], "uncertain", "{report}");
+    assert!(
+        report["diagnostics"][1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("classical branch"),
+        "{report}"
+    );
     assert_eq!(rows[3]["comparison"], "matched", "{report}");
     for key in ["00", "01"] {
         let p = rows[3]["observed"][key].as_f64().unwrap();
@@ -1359,6 +1366,84 @@ fn doc_tests_classify_boolean_functions_of_complete_readouts() {
         let p = rows[i]["observed"][key].as_f64().unwrap();
         assert!(p > 0.0 && p < 1e-9, "{report}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn both_expansion_routes_locate_entry_calls_and_report_limits() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let mut library = String::from(
+        "pub unitary fn f1(q: Q<Bit>) -> Q<Bit> { x(q) }\npub unitary fn g1(q: Q<Bit>) -> Q<Bit> { x(q) }\n",
+    );
+    for n in 2..=4 {
+        let prev = n - 1;
+        library.push_str(&format!("pub observe fn f{n}(q: Q<Bit>) -> Q<Bit> {{ let c = measure_z(h(init0())); if c {{ f{prev}(q) }} else {{ f{prev}(q) }} }}\n"));
+    }
+    for n in 2..=15 {
+        library.push_str(&format!(
+            "pub unitary fn g{n}(q: Q<Bit>) -> Q<Bit> {{ g{}(q) }}\n",
+            n - 1
+        ));
+    }
+    fs::write(root.path().join("src/lib.qli"), library).unwrap();
+    let docs = ["f3", "f4", "g14", "g15"].into_iter().map(|name| {
+        example(name, "\"bits\":\"1\"", &format!("use lib::{name};\npub observe fn run_example() -> Bit {{ measure_z({name}(init0())) }}"))
+    }).collect::<String>();
+    fs::write(root.path().join("handbook/Guide.md"), docs).unwrap();
+    let (_, report) = document_test(root.path(), &["doc", "--test"], true);
+    assert_eq!(report["result"]["summary"]["matched"], 2, "{report}");
+    let issues = report["diagnostics"].as_array().unwrap();
+    assert_eq!(issues.len(), 2, "{report}");
+    for (diagnostic, name) in issues.iter().zip(["f4", "g15"]) {
+        assert_eq!(diagnostic["id"], "doc_test_limit", "{report}");
+        let message = diagnostic["message"].as_str().unwrap();
+        assert!(
+            message.contains("example.qli:2:") && message.contains(&format!("{name} at 2:")),
+            "{message}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn discards_are_marginalized_only_in_the_bounded_comparison() {
+    if std::env::var_os("QLEISLI_KERNEL").is_none() {
+        return;
+    }
+    let root = qrate();
+    let source = "pub observe fn run_example() -> Bit { let (a, b) = cnot(h(init0()), init0()); let (a, b) = cnot(z(a), b); discard(b); measure_z(h(a)) }";
+    let wide = source.replace(
+        "discard(b);",
+        &format!("discard(b); {}", "discard(init0()); ".repeat(5)),
+    );
+    let docs = example("discard", "\"bits\":\"1\"", source)
+        + &example(
+            "ignored",
+            "\"bits\":\"1\"",
+            &source.replace("discard(b)", "let _ = measure_z(b)"),
+        )
+        + &example("wrong", "\"bits\":\"0\"", source)
+        + &example("oversize", "\"bits\":\"1\"", &wide);
+    fs::write(root.path().join("README.md"), docs).unwrap();
+    let (_, report) = document_test(root.path(), &["doc", "--test", "README.md"], true);
+    let rows = &report["result"]["examples"];
+    assert_eq!(rows[0]["comparison"], "matched", "{report}");
+    assert!(rows[0]["observed"]["0"].as_f64().unwrap() > 0.0, "{report}");
+    assert_eq!(rows[1]["comparison"], "matched", "{report}");
+    assert_eq!(rows[2]["comparison"], "mismatched", "{report}");
+    assert_eq!(rows[3]["comparison"], "uncertain", "{report}");
+    let diagnostic = &report["diagnostics"][1];
+    assert_eq!(diagnostic["id"], "doc_test_uncertain", "{report}");
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("discard(b)"),
+        "{report}"
+    );
 }
 
 #[cfg(unix)]

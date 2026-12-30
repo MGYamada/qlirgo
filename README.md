@@ -16,10 +16,8 @@ prebuilt pair needs [authenticated records](docs/offline-pair-qualification.md)
 for the exact files before `doctor` or `check` will run. Neither the
 download nor a checker override supplies those records.
 
-For the [published 0.3.4 bundle](https://github.com/MGYamada/qlirgo/blob/v0.3.4/README.md#installation),
-use its pinned installer and 0.3.4 checker. Use the commands below once
-the [0.3.5 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5)
-lists all three archives, the installer and the checksums.
+The [0.3.5 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5)
+provides the three archives, the installer and the checksums used below.
 
 The 0.3.5 binary bundle supports Linux x86_64 and macOS x86_64/ARM64.
 The commands install it in a version-specific prefix and check the SHA-256 of the
@@ -48,8 +46,8 @@ On macOS, including Intel, set
 On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
 Qleisli installation.
 
-For Cargo installation, follow the [crate instructions](README.crates.md)
-once [qlirgo 0.3.5](https://crates.io/crates/qlirgo/0.3.5) is available.
+To install [qlirgo 0.3.5](https://crates.io/crates/qlirgo/0.3.5) with Cargo,
+follow the [crate instructions](README.crates.md).
 
 ## Start a qrate
 

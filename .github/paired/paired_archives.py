@@ -17,7 +17,7 @@ from distribution import TARGETS as PREBUILT, archive_files, bundle_name
 from qleisli_dependency import require, unique_object
 from registry_handoff import TARGETS, check_handoff, payload_identities
 from release_version import RegistryVersions
-from verify_publication import linked_support_version, tagged_release, verify_downloads
+from verify_publication import SIGNED_RELEASES, linked_support_version, tagged_release, verify_downloads
 from verify_release import TOOLS
 
 REPO = "MGYamada/qlirgo"
@@ -73,16 +73,21 @@ def archive_identity(data):
     return dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def tag(root, approval, *, versions=VERSIONS):
+def tag(root, approval, *, versions=None):
+    # The plan supplies a tag object. Never infer the product from the
+    # controller's Cargo.toml or allow a plan to cross workflow versions.
+    selected = next((pair for pair in (VERSIONS, V035)
+                     if SIGNED_RELEASES[pair.qlirgo] == approval["tag_object"]), None)
+    require(selected is not None and versions in (None, selected), "Wrong signed companion version")
+    versions = selected
     label = layout(versions)[0]
     commit, manifest = tagged_release(root, versions.qlirgo)
     obj = subprocess.check_output(
         ["git", "--no-replace-objects", "rev-parse", "--verify", "refs/tags/" + label], cwd=root, text=True).strip()
     require(commit == approval["commit"] and approval["tag_object"] == obj
             and linked_support_version(manifest) == versions.support, "Wrong signed companion tag or support pin")
-    for name in ("LICENSE", "NOTICE", "install.sh"):
-        expected = subprocess.check_output(["git", "--no-replace-objects", "show", commit + ":" + name], cwd=root)
-        require((root / name).read_bytes() == expected, "Changed companion input after publication")
+    return {name: subprocess.check_output(["git", "--no-replace-objects", "show", commit + ":" + name],
+                                          cwd=root) for name in ("LICENSE", "NOTICE", "install.sh")}
 
 
 def public_read(operation, *args, **kwargs):
@@ -115,7 +120,7 @@ def anonymous(url, limit, *, versions=VERSIONS):
 
 
 def release(root, directory, approval, *, versions=VERSIONS):
-    tag(root, approval, versions=versions)
+    documents = tag(root, approval, versions=versions)
     label, api, download, names = layout(versions)
     if versions == V035:
         latest = decode(anonymous(RELEASES + "latest", 2 << 20, versions=versions))
@@ -144,10 +149,10 @@ def release(root, directory, approval, *, versions=VERSIONS):
     verify_downloads(versions.qlirgo, metadata, directory, expected["SHA256SUMS"]["sha256"][7:])
     sums = "".join(expected[n]["sha256"][7:] + "  " + n + "\n" for n in sorted(names - {"SHA256SUMS"}))
     require((directory / "SHA256SUMS").read_bytes() == sums.encode()
-            and (directory / "install.sh").read_bytes() == (root / "install.sh").read_bytes(),
+            and (directory / "install.sh").read_bytes() == documents["install.sh"],
             "Wrong checksums or installer")
     return dict(release_id=metadata["id"], tag_object=approval["tag_object"], commit=approval["commit"],
-                tag=label, assets=expected, anonymous=True)
+                tag=label, assets=expected, anonymous=True), documents
 
 
 def producer(meta, artifact, selection, target):
@@ -224,13 +229,13 @@ def materialize(work, files, payload, support, route, *, versions=VERSIONS):
 def prepare(root, work, plan, target, selected, *, versions=VERSIONS):
     approval, route = plan["peer"], plan["route"]
     public = work / "companion-public"
-    observed = release(root, public, approval, versions=versions)
+    observed, documents = release(root, public, approval, versions=versions)
     retained_dir = work / "retained"
     report = decode((retained_dir / REPORT).read_bytes())
     support, companion, files = registry(retained_dir / TAR, selected, report, target, approval, versions)
     if route == "prebuilt":
         host = "x86_64-unknown-linux-musl" if target == "x86_64-unknown-linux-gnu" else target
         archive = public / (bundle_name(host, versions.qlirgo) + ".tar.gz")
-        files = archive_files(root, archive, host, versions.qlirgo)
+        files = archive_files(root, archive, host, versions.qlirgo, documents=documents)
         companion = archive.read_bytes()
     return materialize(work, files, companion, support, route, versions=versions), observed

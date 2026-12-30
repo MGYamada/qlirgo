@@ -73,6 +73,7 @@ pub(super) struct CapturedQrate {
     sources: FrozenSources,
     held_directory: InputDirectory,
     held_source: InputDirectory,
+    pub(super) input_identities: Vec<(u64, u64)>,
     proofs: Option<Files>,
 }
 
@@ -264,8 +265,36 @@ impl CapturedQrate {
     }
 }
 
+pub(super) fn editor_artifact(s: &str) -> bool {
+    let name = match s.rfind('/') {
+        Some(idx) => &s[idx + 1..],
+        None => s,
+    };
+    if name == ".DS_Store" || name == "Thumbs.db" {
+        return true;
+    }
+    if name.starts_with("._") {
+        return true;
+    }
+    if name.ends_with('~') {
+        return true;
+    }
+    name.strip_prefix('.')
+        .is_some_and(|rest| rest.ends_with(".swp"))
+}
+
 fn discover(explicit: Option<&Path>) -> Result<PathBuf, Diagnostic> {
     if let Some(path) = explicit {
+        if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) {
+            return Err(Diagnostic::error(
+                "input",
+                "qlirgo",
+                format!(
+                    "--manifest-path expects a manifest file, such as {:?}.",
+                    path.join(crate::support::manifest::CANONICAL)
+                ),
+            ));
+        }
         return Ok(path.to_path_buf());
     }
     let cwd = std::env::current_dir().map_err(|e| {
@@ -597,6 +626,10 @@ fn capture_inputs(
             sources,
             held_directory: held_directory.clone(),
             held_source: held_roots[0].clone(),
+            input_identities: held_roots
+                .iter()
+                .map(InputDirectory::identity)
+                .collect::<Result<_, _>>()?,
             proofs,
         })
     })
@@ -716,13 +749,35 @@ fn dependency_path_error(s: &str) -> Option<&'static str> {
 
 pub(super) const WORKSPACE_HINT: &str = "Workspaces are not supported. Each root qrate has its own Qlirgo.lock. Select a member with --manifest-path=app/Qlirgo.toml.";
 
+// On a typed decoding failure, attribute the error only if decoding
+// just the dependency entries reproduces it at the same source location.
+#[derive(Deserialize)]
+struct DependencyFields {
+    #[serde(rename = "dependencies")]
+    _entries: BTreeMap<String, Dependency>,
+}
+
 pub(super) fn parse_manifest(
     name: &str,
     bytes: &[u8],
 ) -> Result<(Manifest, Vec<PathBuf>), Diagnostic> {
     let text = crate::support::manifest::text(name, bytes)?;
     let invalid_toml = |error: toml::de::Error, dependency: bool| {
-        let reason = error.message().lines().collect::<Vec<_>>().join(" ");
+        let mut reason = error.message().lines().collect::<Vec<_>>().join(" ");
+        if reason.trim().is_empty() {
+            reason = match error
+                .span()
+                .and_then(|span| text.get(span.start..))
+                .and_then(|tail| tail.chars().next())
+                .filter(|c| c.is_control())
+            {
+                Some(c) => format!(
+                    "Invalid TOML syntax at control character U+{:04X}.",
+                    u32::from(c)
+                ),
+                None => "Invalid TOML syntax.".into(),
+            };
+        }
         let diagnostic = if dependency {
             invalid_dependency(reason)
         } else {
@@ -816,8 +871,13 @@ pub(super) fn parse_manifest(
         return Err(diagnostic);
     }
     // Decode the original text to preserve TOML field types; Value converts datetimes to strings.
-    let manifest: Manifest =
-        toml::from_str(text).map_err(|e| invalid_toml(e, parsed.get("dependencies").is_some()))?;
+    let manifest: Manifest = toml::from_str(text).map_err(|e: toml::de::Error| {
+        let dependency = parsed.get("dependencies").is_some()
+            && e.span().is_some()
+            && toml::from_str::<DependencyFields>(text)
+                .is_err_and(|d| d.span() == e.span() && d.message() == e.message());
+        invalid_toml(e, dependency)
+    })?;
     let roots = validate_manifest_fields(&manifest)?;
     for (alias, dep) in &manifest.dependencies {
         let fail = |message: String| invalid_dependency(format!("Dependency {alias:?}: {message}"));
