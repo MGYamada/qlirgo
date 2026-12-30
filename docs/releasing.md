@@ -1,5 +1,14 @@
 # Release checklist
 
+## Preparing the v0.3.6 candidate
+
+Review the [pre-signing rehearsal](../.github/paired/rehearsal-v036.md)
+before freezing either product. Compare both routes and all three host
+families. The v0.3.6 lifetime is 24 hours in each phase. Verify package,
+build and installed identities separately and retain the original receipts.
+The preflight uses test keys. The v0.3.5 public procedure below remains
+specific to its original version.
+
 ## Preparing the v0.3.5 official pair
 
 ### Registry support crate for 0.3.5

@@ -39,6 +39,42 @@ jobs:
           cargo fetch --locked --manifest-path peer/Cargo.toml
           python3 -I -B peer/.github/paired/check_tagged_installer.py
 
+  pair-preflight:
+    name: Rehearse v0.3.6 pair on ${{ matrix.os }}
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04]
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: 9e7b9bd6db51cd1495089b1141c311071ef2d177
+          sparse-checkout: scripts
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          persist-credentials: false
+      - name: Rehearse signed inputs and interruption recovery offline
+        run: |
+          test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I -B peer/.github/paired/test_pair036.py upstream
+      - name: Check the selected helper before signing
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo fetch --locked --manifest-path peer/Cargo.toml
+          python3 -I -B peer/.github/paired/check_installer036.py upstream "$GITHUB_SHA"
+      - name: Compare two clean builds without transferring any qualification
+        run: python3 -I -B peer/.github/paired/compare_builds036.py "$GITHUB_SHA"
+
   agent-guidelines:
     name: Check agent guidelines
     runs-on: ubuntu-latest
