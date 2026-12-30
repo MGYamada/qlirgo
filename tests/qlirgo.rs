@@ -81,6 +81,16 @@ fn expanded_lints_are_opt_in_and_policy_denial_survives_transport() {
             "observe fn read(q: Q<Bit>) -> Bit",
             "measure_z(h(z(q)))",
         ),
+        (
+            "bit_masked_parity",
+            "fn masked(a: Bit, b: Bit) -> Bit",
+            "(a and b) and (b xor a)",
+        ),
+        (
+            "measure_after_reset",
+            "observe fn read(q: Q<Bit>) -> Bit",
+            "measure_z(std::state::reset(q))",
+        ),
     ] {
         let source = format!("{signature} {{ {expression} }}");
         fs::write(qrate.path().join("src/example.qli"), &source).unwrap();

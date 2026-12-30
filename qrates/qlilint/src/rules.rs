@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CATALOG_VERSION: u32 = 13;
+pub const CATALOG_VERSION: u32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1322,8 +1322,154 @@ pub const Z_BEFORE_X_MEASUREMENT: Rule = Rule {
     suggestion: "If the label swap is intentional, consider negating the measured Bit. Keep the Hadamard and measure the original input once.",
 };
 
+pub const BIT_MASKED_PARITY: Rule = Rule {
+    id: "bit_masked_parity",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a and b) and (b xor a) }",
+    corrected_example: Some("fn sample(_a: Bit, _b: Bit) -> Bit { 0 }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A product is masked by the parity of the same two local Bits.",
+    rationale: "The product admits just one assignment. The parity is fixed on that assignment even when either input is negated.",
+    suggestion: "Use zero when the parity excludes the product. Otherwise keep just the product.",
+};
+
+pub const BIT_OPPOSITE_PARITIES: Rule = Rule {
+    id: "bit_opposite_parities",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a xor b) xor (not b xor a) }",
+    corrected_example: Some("fn sample(_a: Bit, _b: Bit) -> Bit { 1 }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two parities of the same local Bits are opposite.",
+    rationale: "An odd number of polarity changes complements a parity. Combining the two results gives a constant.",
+    suggestion: "Check the polarities. Opposite parities have conjunction zero and exclusive disjunction one.",
+};
+
+pub const BIT_OVERLAPPING_PRODUCTS: Rule = Rule {
+    id: "bit_overlapping_products",
+    example: "fn sample(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) and (c and a) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit, c: Bit) -> Bit { (a and b) and c }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Two conjoined products test one shared local Bit with the same polarity.",
+    rationale: "A repeated test of the same local Bit cannot narrow the set of accepted assignments.",
+    suggestion: "Keep the common test once and retain both other conditions.",
+};
+
+pub const BIT_PRODUCT_XOR_PARITY: Rule = Rule {
+    id: "bit_product_xor_parity",
+    example: "fn sample(a: Bit, b: Bit) -> Bit { (a and b) xor (a xor b) }",
+    corrected_example: Some("fn sample(a: Bit, b: Bit) -> Bit { not (not a and not b) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A product is combined with a parity of the same two local Bits by xor.",
+    rationale: "With matching polarities this selects either or both product literals. Complementing the parity reverses the result.",
+    suggestion: "Review the reported disjunction or its complement. Use a direct expression if that makes the intended test clearer.",
+};
+
+pub const DISCARD_AFTER_RESET: Rule = Rule {
+    id: "discard_after_reset",
+    example: "observe fn sample(q: Q<Bit>) -> Unit { discard(std::state::reset(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Unit { discard(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A newly reset Bit is immediately discarded.",
+    rationale: "Reset consumes its input and prepares an independent zero. The second discard only consumes that new zero.",
+    suggestion: "Discard the original input once. Preserve any work that produces it.",
+};
+
+pub const GATE_BEFORE_RESET: Rule = Rule {
+    id: "gate_before_reset",
+    example: "observe fn sample(q: Q<Bit>) -> Q<Bit> { std::state::reset(h(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Q<Bit> { std::state::reset(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A known one-wire gate acts immediately before reset.",
+    rationale: "Reset discards the entire input wire. A local unitary on that wire cannot change the reduced state of the retained wires.",
+    suggestion: "Check whether the gate belongs after reset. If it is redundant, keep the reset and evaluate its original input once.",
+};
+
+pub const HADAMARD_BETWEEN_PAULIS: Rule = Rule {
+    id: "hadamard_between_paulis",
+    example: "unitary fn sample(q: Q<Bit>) -> Q<Bit> { x(h(z(q))) }",
+    corrected_example: Some("unitary fn sample(q: Q<Bit>) -> Q<Bit> { h(q) }"),
+    group: Group::Complexity,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Hadamard is enclosed by one bundled X and one bundled Z.",
+    rationale: "The identities X H Z = H and Z H X = H hold with the exact scalar phase. Equal outer gates do not obey this identity.",
+    suggestion: "Keep the single Hadamard on the original input if the outer gates are unnecessary.",
+};
+
+pub const MEASURE_AFTER_RESET: Rule = Rule {
+    id: "measure_after_reset",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(std::state::reset(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { discard(q); 0 }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Z measurement immediately consumes a reset Bit.",
+    rationale: "Reset discards the incoming wire and prepares an independent zero. Its Z readout is always zero, even for an entangled input.",
+    suggestion: "Check whether the incoming state was meant to be measured. For a fixed zero, explicitly discard the input once before returning zero.",
+};
+
+pub const PAULI_BEFORE_Y_MEASUREMENT: Rule = Rule {
+    id: "pauli_before_y_measurement",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(h(std::gate::sdg(x(q)))) }",
+    corrected_example: Some(
+        "observe fn sample(q: Q<Bit>) -> Bit { not measure_z(h(std::gate::sdg(q))) }",
+    ),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A bundled X or Z immediately precedes a Y-basis readout.",
+    rationale: "X and Z both exchange the labels of a Y measurement. The same holds for the opposite convention using S in place of Sdg.",
+    suggestion: "Keep the phase gate and Hadamard in their original order. To preserve the labels, negate the single measured Bit if removing the Pauli.",
+};
+
+pub const REPEATED_RESET: Rule = Rule {
+    id: "repeated_reset",
+    example: "observe fn sample(q: Q<Bit>) -> Q<Bit> { std::state::reset(std::state::reset(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Q<Bit> { std::state::reset(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "A Bit is reset repeatedly with no intervening use.",
+    rationale: "Only the first reset discards the original input. Each following reset replaces a fresh zero with another independent zero.",
+    suggestion: "Keep one reset of the original input, including its discard.",
+};
+
+pub const RESET_ON_FRESH_ZERO: Rule = Rule {
+    id: "reset_on_fresh_zero",
+    example: "observe fn sample() -> Q<Bit> { std::state::reset(init0()) }",
+    corrected_example: Some("isometry fn sample() -> Q<Bit> { init0() }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "Reset immediately consumes a fresh standard zero.",
+    rationale: "The freshly prepared wire is already an independent zero. Reset would discard it and prepare another.",
+    suggestion: "Consider preparing the zero once. Review the declared effect and resource contract before changing the function.",
+};
+
+pub const SCALAR_BEFORE_OBSERVATION: Rule = Rule {
+    id: "scalar_before_observation",
+    example: "observe fn sample(q: Q<Bit>) -> Bit { measure_z(global_phase_eighth(q)) }",
+    corrected_example: Some("observe fn sample(q: Q<Bit>) -> Bit { measure_z(q) }"),
+    group: Group::Resource,
+    promotion: Promotion::Advisory,
+    default_severity: "allow",
+    description: "An unconditional scalar phase immediately precedes measurement, discard or reset.",
+    rationale: "A whole-state phase cancels in each observation branch. A controlled phase can change interference and falls outside this rule.",
+    suggestion: "Keep the observation and its input. Only consider removing the immediate unconditional scalar. Preserve phases inside coherent operations.",
+};
+
 // Sorted by diagnostic ID for deterministic enumeration and lookup.
-pub const RULES: [Rule; 106] = [
+pub const RULES: [Rule; 118] = [
     ABSOLUTE_PATHS,
     ADJOINT_OF_STANDARD_INVOLUTION,
     ADJOINT_OF_STANDARD_PHASE,
@@ -1337,14 +1483,19 @@ pub const RULES: [Rule; 106] = [
     BIT_FACTOR_COMMON_OPERAND,
     BIT_IDENTITY,
     BIT_INEQUALITY_PRODUCTS,
+    BIT_MASKED_PARITY,
     BIT_MIXED_ABSORPTION,
     BIT_NESTED_COMPLEMENT,
+    BIT_OPPOSITE_PARITIES,
+    BIT_OVERLAPPING_PRODUCTS,
+    BIT_PRODUCT_XOR_PARITY,
     BIT_REPEATED_PAIR,
     BIT_XOR_NEGATED_OPERANDS,
     BIT_XOR_NESTED_COMPLEMENT,
     BIT_XOR_ONE,
     BIT_XOR_SHARED_OPERAND,
     COHERENT_SAME_ARMS,
+    DISCARD_AFTER_RESET,
     DOUBLE_INVERSE,
     DOUBLE_NEGATION,
     EMPTY_STATIC_FOLD,
@@ -1352,6 +1503,8 @@ pub const RULES: [Rule; 106] = [
     FINISH_UNIT_ROUND_TRIP,
     FRESH_BIT_IMMEDIATELY_CONSUMED,
     GATE_BEFORE_DISCARD,
+    GATE_BEFORE_RESET,
+    HADAMARD_BETWEEN_PAULIS,
     HADAMARD_CONJUGATION,
     IF_BIT_MASK,
     IF_BIT_OR,
@@ -1375,11 +1528,13 @@ pub const RULES: [Rule; 106] = [
     LITERAL_STATIC_IF_CONDITION,
     MATCH_SAME_ARMS,
     MATCH_VARIANT_IDENTITY,
+    MEASURE_AFTER_RESET,
     MERGE_ADJACENT_IMPORTS,
     MIXED_STANDARD_PHASES,
     NEEDLESS_BOOL,
     NESTED_BIT_REPETITION,
     NESTED_LITERAL_STATIC_ARITHMETIC,
+    PAULI_BEFORE_Y_MEASUREMENT,
     PHASE_BEFORE_Z_MEASUREMENT,
     PHASE_ON_FRESH_ONE,
     PHASE_ON_FRESH_ZERO,
@@ -1395,8 +1550,11 @@ pub const RULES: [Rule; 106] = [
     REDUNDANT_UNIT_STATEMENT,
     REFLEXIVE_STATIC_REQUIREMENT,
     REPEATED_HADAMARD,
+    REPEATED_RESET,
     REPEATED_STANDARD_INVOLUTION,
     REPEATED_STANDARD_PHASE,
+    RESET_ON_FRESH_ZERO,
+    SCALAR_BEFORE_OBSERVATION,
     SCALED_STATIC_COMPARISON,
     SHADOWED_BY_LITERAL_BINDING,
     SINGLE_ARM_MATCH,
@@ -1443,13 +1601,18 @@ impl Rule {
             "absolute_paths"
                 | "adjoint_of_standard_involution"
                 | "adjoint_of_standard_phase"
+                | "discard_after_reset"
                 | "finish_unit_round_trip"
                 | "fresh_bit_immediately_consumed"
                 | "gate_before_discard"
+                | "gate_before_reset"
+                | "hadamard_between_paulis"
                 | "hadamard_conjugation"
                 | "inverse_standard_phases"
                 | "let_unit_value"
+                | "measure_after_reset"
                 | "mixed_standard_phases"
+                | "pauli_before_y_measurement"
                 | "phase_before_z_measurement"
                 | "phase_on_fresh_one"
                 | "phase_on_fresh_zero"
@@ -1458,8 +1621,11 @@ impl Rule {
                 | "power_of_standard_phase"
                 | "redundant_standard_identity"
                 | "repeated_hadamard"
+                | "repeated_reset"
                 | "repeated_standard_involution"
                 | "repeated_standard_phase"
+                | "reset_on_fresh_zero"
+                | "scalar_before_observation"
                 | "split_join_round_trip"
                 | "unit_arg"
                 | "x_before_x_measurement"

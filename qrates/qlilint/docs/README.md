@@ -10,7 +10,7 @@ to select that mode explicitly. The Qleisli step reports
 `not_run/syntax_only` on nonempty inputs. Use `qlirgo check --trial` for
 full graph checking. Ordinary lint still requires the native checker.
 
-`qlilint --list-rules --format=json` returns rule catalog version 13.
+`qlilint --list-rules --format=json` returns rule catalog version 14.
 Each rule has a `requires_check` flag. Syntax-only results list the enabled
 check-only settings in `skipped_rules`. Use `qlirgo lint --review` to
 evaluate these rules on a checked graph. The
@@ -35,6 +35,13 @@ The [readout and masks policy](../../../docs/qlilint-readout-and-masks.json)
 checks X-basis readout, the scalar phase of a fresh one, contradictory
 or repeated masks, and complementary terms in a three-Bit xor.
 Only the three Bit rules in this policy run in syntax-only mode.
+
+The [reset and parity policy](../../../docs/qlilint-reset-and-parity.json)
+adds four syntax rules for products and parity and eight checked rules
+for resets, readout and exact gate identities. For example, run
+`qlilint --explain measure_after_reset` to see why the measurement
+always returns zero and how to preserve the discard of the input.
+
 Lint diagnostics join to catalog entries by diagnostic ID. See
 [lint settings and rules](../../../docs/specification.md#lint-settings-and-rules).
 

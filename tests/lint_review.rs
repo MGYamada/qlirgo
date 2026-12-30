@@ -216,6 +216,74 @@ fn review_explains_quantum_identity_and_local_suppression_without_losing_a_names
 }
 
 #[test]
+fn reset_and_parity_policy_distinguishes_syntax_from_checked_reexports() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path();
+    let source = r#"
+fn masked(a: Bit, b: Bit) -> Bit { (a and b) and (b xor a) }
+observe fn read(q: Q<Bit>) -> Bit { measure_z(@kit::lib::reset(q)) }
+observe fn other(q: Q<Bit>) -> Bit { measure_z(@kit::lib::keep(q)) }
+"#;
+    qrate(
+        path,
+        "app",
+        source,
+        "[dependencies]\nkit = { path = \"../kit\" }",
+    );
+    qrate(
+        path,
+        "kit",
+        "pub use std::state::reset;\npub unitary fn keep(q: Q<Bit>) -> Q<Bit> { q }",
+        "",
+    );
+    fs::write(
+        path.join("app/rules.json"),
+        include_str!("../docs/qlilint-reset-and-parity.json"),
+    )
+    .unwrap();
+    let policy = "--lint-config=rules.json";
+    let output = cli(path, &[policy, "--format=json"]);
+    let syntax: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(output.status.success(), "{syntax}");
+    assert_eq!(syntax["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(syntax["diagnostics"][0]["id"], "bit_masked_parity");
+    assert_eq!(
+        syntax["result"]["skipped_rules"],
+        json!([
+            "discard_after_reset",
+            "gate_before_reset",
+            "hadamard_between_paulis",
+            "measure_after_reset",
+            "pauli_before_y_measurement",
+            "repeated_reset",
+            "reset_on_fresh_zero",
+            "scalar_before_observation"
+        ])
+    );
+
+    let checked = review(path, &[policy, "--preview", "--deny-warnings"], 1);
+    assert_eq!(checked["result"]["qleisli_check"]["status"], "passed");
+    let record = &checked["result"]["review"];
+    let findings = record["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 2, "{record}");
+    assert_eq!(findings[0]["rule"], "bit_masked_parity");
+    assert_eq!(findings[1]["rule"], "measure_after_reset");
+    assert_eq!(findings[1]["enclosing"], "read");
+    assert_eq!(findings[1]["owner"], "app");
+    let proposals = record["repair_plan"]["proposals"].as_array().unwrap();
+    assert_eq!(proposals.len(), findings.len());
+    for proposal in proposals {
+        assert_eq!(proposal["applicability"], "review_only");
+        assert!(proposal.get("edit").is_none());
+        assert!(
+            findings
+                .iter()
+                .any(|f| f["finding_id"] == proposal["finding_id"])
+        );
+    }
+}
+
+#[test]
 fn qualified_operations_use_the_checked_origin_and_never_a_matching_module_suffix() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path();

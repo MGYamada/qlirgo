@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "settings": [
+    {"kind": "rule", "id": "bit_masked_parity", "level": "warn"},
+    {"kind": "rule", "id": "bit_opposite_parities", "level": "warn"},
+    {"kind": "rule", "id": "bit_overlapping_products", "level": "warn"},
+    {"kind": "rule", "id": "bit_product_xor_parity", "level": "warn"},
+    {"kind": "rule", "id": "discard_after_reset", "level": "warn"},
+    {"kind": "rule", "id": "gate_before_reset", "level": "warn"},
+    {"kind": "rule", "id": "hadamard_between_paulis", "level": "warn"},
+    {"kind": "rule", "id": "measure_after_reset", "level": "warn"},
+    {"kind": "rule", "id": "pauli_before_y_measurement", "level": "warn"},
+    {"kind": "rule", "id": "repeated_reset", "level": "warn"},
+    {"kind": "rule", "id": "reset_on_fresh_zero", "level": "warn"},
+    {"kind": "rule", "id": "scalar_before_observation", "level": "warn"}
+  ]
+}

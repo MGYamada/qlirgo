@@ -64,7 +64,7 @@ def additional_lint_rules(source_root, product_version):
     }
     if product_version == "0.3.4" and digest == PUBLISHED_034_RULES_SHA256:
         return gate_context
-    return {
+    readout_and_masks = {
         **gate_context,
         "bit_conflicting_products": "allow",
         "bit_repeated_pair": "allow",
@@ -72,6 +72,23 @@ def additional_lint_rules(source_root, product_version):
         "phase_on_fresh_one": "allow",
         "x_before_x_measurement": "allow",
         "z_before_x_measurement": "allow",
+    }
+    if product_version == "0.3.5" and digest == PUBLISHED_035_RULES_SHA256:
+        return readout_and_masks
+    return {
+        **readout_and_masks,
+        "bit_masked_parity": "allow",
+        "bit_opposite_parities": "allow",
+        "bit_overlapping_products": "allow",
+        "bit_product_xor_parity": "allow",
+        "discard_after_reset": "allow",
+        "gate_before_reset": "allow",
+        "hadamard_between_paulis": "allow",
+        "measure_after_reset": "allow",
+        "pauli_before_y_measurement": "allow",
+        "repeated_reset": "allow",
+        "reset_on_fresh_zero": "allow",
+        "scalar_before_observation": "allow",
     }
 
 
@@ -753,11 +770,11 @@ def _verify(source_root, bin_dir, qleisli_source_root, versions, *, rehearsal):
         rules_sha = hashlib.sha256((source_root / "qrates/qlilint/src/rules.rs").read_bytes()).hexdigest()
         frozen = versions.qlirgo in {"0.3.2", "0.3.3", "0.3.4"} or (
             versions.qlirgo == "0.3.5" and rules_sha == PUBLISHED_035_RULES_SHA256)
-        require(policy["catalog_version"] == (12 if frozen else 13) and policy["tool"] == tools["qlilint"],
+        require(policy["catalog_version"] == (12 if frozen else 14) and policy["tool"] == tools["qlilint"],
                 "Incorrect catalog identity")
         if not frozen:
             require(all(type(rule.get("requires_check")) is bool for rule in policy["rules"])
-                    and sum(rule["requires_check"] for rule in policy["rules"]) == 27,
+                    and sum(rule["requires_check"] for rule in policy["rules"]) == 35,
                     "Incorrect checked rule coverage")
         require([group["id"] for group in policy["groups"]] == ["idiom", "complexity", "resource"], "Incorrect rule groups")
         defaults = {

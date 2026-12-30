@@ -1139,12 +1139,14 @@ impl<'a> Visitor<'a> {
             "finish",
             "unit",
             "h",
+            "global_phase_eighth",
         ]
         .into_iter()
         .filter(|name| !imports.contains_key(*name) && !has_declaration(name))
         .collect();
         let bare_std_functions = [
             ("std::state", "init0"),
+            ("std::state", "reset"),
             ("std::gate", "id"),
             ("std::gate", "x"),
             ("std::gate", "z"),
@@ -1853,6 +1855,8 @@ impl<'a> Visitor<'a> {
     }
 
     fn bit_idioms(&mut self, span: Span, is_and: bool, [left, right]: [BitExpr<'a>; 2]) {
+        let parity = self.paired_parity(span, is_and, left, right);
+        self.findings.extend(parity);
         if is_and {
             let finding = self.paired_masks(span, left, right);
             self.findings.extend(finding);
@@ -2545,6 +2549,8 @@ impl<'a> Visitor<'a> {
             } => {
                 let finding = self.resource_pattern(expression);
                 self.findings.extend(finding);
+                let observation = self.observation_pattern(expression, parent);
+                self.findings.extend(observation);
                 let mixed = self.mixed_phases(expression, parent);
                 self.findings.extend(mixed);
                 let nested = self.nested_gates(expression, parent);
