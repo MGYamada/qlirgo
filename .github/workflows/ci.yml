@@ -231,7 +231,7 @@ jobs:
     # The two source branches have unpublished locks. Use their source workflows on push.
     if: >-
       github.event_name != 'push' ||
-      (github.ref != 'refs/heads/codex/v035-source-pair' && github.ref != 'refs/heads/codex/v036-source-pair')
+      (github.ref != 'refs/heads/codex/v035-source-pair' && github.ref != 'refs/heads/codex/v036-source-pair-r2')
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

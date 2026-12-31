@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the original width location and the entry and call locations in
+  documentation limit diagnostics. Separate the sentences with one period
+  even when the compiler already supplied it.
+
 - [Verify the selected v0.3.6 pair](docs/releasing.md#check-the-frozen-v036-source-pair)
   from the original source and documentation replay commits. Compare all
   four locks and the tooling archive before running native installation
