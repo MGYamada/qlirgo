@@ -207,7 +207,8 @@ jobs:
           # check_qlirgo_support.py already ran cargo test in all four workspaces.
           # Exercise the two example targets as tests without rerunning every suite.
           cargo test --frozen --workspace --examples
-          for name in doctor_and_nonempty_qrate_use_the_qualified_checker installed_cli::installed_cli_uses_only_the_acquired_pair; do
+          for name in doctor_and_nonempty_qrate_use_the_qualified_checker installed_cli::installed_cli_uses_only_the_acquired_pair \
+              installed_cli::cargo_install_uses_registry_records_without_a_build_binding; do
             cargo test --frozen --lib "qlirgo::qualification::tests::$name" -- --exact --ignored --test-threads=1 | tee "$WORK/trial.log"
             grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/trial.log"
           done
@@ -238,11 +239,14 @@ jobs:
           cargo build --manifest-path "$WORK/linked/companion/Cargo.toml" --frozen --release --bins --example review_pair_trial --target "$TARGET"
           QLIRGO_SECOND_BUILD="$bins/qlirgo" python3 -B companion/scripts/verify_qrate_graph.py \
             "$CARGO_TARGET_DIR/debug/qlirgo" GraphCLI.test_same_version_different_build
-          QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$bins" cargo test --frozen --lib \
-            --manifest-path "$WORK/linked/companion/Cargo.toml" --target "$TARGET" \
-            qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_prebuilt_pair \
-            -- --exact --ignored --test-threads=1 | tee "$WORK/prebuilt.log"
-          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/prebuilt.log"
+          # The doctor test locates tools next to the test profile. The installer
+          # test consumes the separately selected four-executable bundle.
+          for name in doctor_and_nonempty_qrate_use_the_prebuilt_pair installed_cli::prebuilt_install_uses_only_its_own_records; do
+            QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$bins" cargo test --frozen --release --lib \
+              --manifest-path "$WORK/linked/companion/Cargo.toml" --target "$TARGET" \
+              "qlirgo::qualification::tests::$name" -- --exact --ignored --test-threads=1 | tee "$WORK/prebuilt.log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/prebuilt.log"
+          done
           python3 -B companion/scripts/rehearse_qualification_trial.py --bin-dir="$bins" --target="$TARGET" --route=prebuilt
           python3 -B - "$bins" "$TARGET" "$WORK" <<'PY'
           from pathlib import Path
