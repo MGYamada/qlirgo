@@ -6,7 +6,7 @@ of the checkouts and current owner approval independently of downloaded data.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 import os
 import re
@@ -44,7 +44,7 @@ class State:
     revisions: dict
     documents: dict
     approval: review.Signed
-    previous: tuple
+    history: tuple[review.Interrupted, ...]
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,16 @@ class Authority:
     observer_key: bytes
     refresh: Callable[[], State]
     verify_original: Callable[[bytes, dict, dict], bool]
+    run: int
+    _started: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def claim(self, target, mode, runner, events):
+        """One acquisition per selected job in this controller. Failures also consume it."""
+        cell = (target, mode)
+        if cell in self._started or runner in self._started.values():
+            events.append(dict(stage="acquisition", target=target, mode=mode, outcome="duplicate"))
+            raise ValueError("reused runner or job has already started")
+        self._started[cell] = runner
 
     def inspect(self, events, *, final=None):
         """Rebuild from current signed files. Neither the matrix nor a prior success is trusted."""
@@ -63,6 +73,7 @@ class Authority:
         commit = state.revisions["qlirgo_controller"]
         require(all(env.get(k) == v for k, v in OWNER.items())
                 and re.fullmatch("[1-9][0-9]{0,18}", env.get("GITHUB_RUN_ID", ""))
+                and type(self.run) is int and int(env["GITHUB_RUN_ID"]) == self.run
                 and env.get("GITHUB_SHA") == env.get("GITHUB_WORKFLOW_SHA") == commit,
                 "expected original owner dispatch and protected checkouts")
         limits = self.plan["reads"]
@@ -70,18 +81,25 @@ class Authority:
                               **{k: limits[k] for k in ("resources", "attempts", "seconds")})
         require(identity(current) == identity(self.plan), "plan, revision or approval inputs changed")
         decision = review.authorize(current, state.approval, self.owner_key, self.approval_id, int(time.time()))
-        received = list(state.previous)
+        history_audit = []
+        try:
+            scope = review.recovery(current, state.history, self.owner_key, self.observer_key,
+                                    self.verify_original, int(time.time()), history_audit)
+        finally:
+            # Separate historical verification from this run's skips and measurements.
+            events.extend(e for e in history_audit
+                          if e.get("stage") == "history" or e["outcome"] in {"failed", "duplicate"})
+        received = [row for prior in state.history for row in prior.records]
         complete = final is not None
         if complete:
             require({digest(s.raw) for s, _ in received} == set(decision["accepted"]),
                     "previous observations changed")
             received.extend(final)
         missing = review.verify_set(current, decision, received, self.observer_key, self.verify_original,
-                                    int(time.time()), events, complete=complete)
-        run = int(env["GITHUB_RUN_ID"])
+                                    int(time.time()), events, scope=scope, complete=complete)
         for entry in events:
             if entry.get("outcome") == "accepted":
-                require((entry["run"] == run) == (entry["record"] not in decision["accepted"]),
+                require((entry["run"] == self.run) == (entry["record"] not in decision["accepted"]),
                         "wrong or reused dispatch")
         require(decision["issued_at"] <= time.time() < decision["expires_at"], "validation expired")
         return state, decision, missing
@@ -135,6 +153,7 @@ class Acquisition:
         self.job = tuple(os.environ.get(k, "") for k in ("TARGET", "MODE", "PHASE", "ROUTE", "GITHUB_RUN_ID", "RUNNER_NAME"))
         self.last_wall, self.last_tick = time.time(), time.monotonic()
         self.check(initial=True)
+        authority.claim(self.job[0], self.job[1], self.job[-1], events)
 
     def now(self):
         wall, tick = time.time(), time.monotonic()
@@ -232,8 +251,12 @@ class Acquisition:
         target, _, phase, route, _, _ = self.job
         event = dict(stage="seal", outcome="failed")
         self.events.append(event)
-        state, _ = self.check()
+        state, expiry = self.check()
         verified = verify_pair(state.documents[target], phase=phase, route=route, target=target)
-        self.check()
+        _, latest = self.check()
+        # expires_at is the derived handoff deadline, not a signed file. A
+        # shorter owner window must reach the actual installer as well.
+        verified["expires_at"] = min(verified["expires_at"], expiry, latest)
+        require(verified["acquired_at"] < verified["expires_at"], "handoff already expired")
         event["outcome"] = "verified"
         return verified

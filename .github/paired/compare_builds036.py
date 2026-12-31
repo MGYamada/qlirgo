@@ -117,13 +117,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("commit")
     parser.add_argument("--tag-object")
+    parser.add_argument("--output", type=Path)
     settings = parser.add_mutually_exclusive_group()
     settings.add_argument("--remap", action="store_true")
     settings.add_argument("--also-remap", action="store_true",
                           help="repeat both clean builds with the same inputs and remapped paths")
     parser.add_argument("--shared-cache", action="store_true")
-    for report in compare_settings(parser.parse_args()):
+    options = parser.parse_args()
+    reports = []
+    for report in compare_settings(options):
+        reports.append(report)
         print(json.dumps(report, indent=2, sort_keys=True), flush=True)
+    if options.output:
+        with options.output.open("x", encoding="utf-8") as out:
+            json.dump(reports, out, sort_keys=True, indent=2)
+            out.write("\n")
 
 
 if __name__ == "__main__":

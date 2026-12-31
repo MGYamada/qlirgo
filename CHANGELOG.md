@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Check [all 30 single-job interruptions](.github/paired/rehearsal-v036.md#recovery-across-every-job)
+  against original approvals and receipts. Carry the earliest deadline
+  into the selected provisioning helper. Retain the rehearsal and clean
+  [build comparisons](.github/paired/rehearsal-v036.md#both-settings-on-three-hosts)
+  for review on all three CI hosts. Use the upstream verifier to reserve
+  interrupted job and runner identities through final coverage.
+
 - Stage an [unpublished v0.3.6 source pair](docs/releasing.md#preparing-the-v036-candidate)
   with all four dependency locks. Replay the standard library examples
   and theorem, then check the native bundle in a temporary installation.

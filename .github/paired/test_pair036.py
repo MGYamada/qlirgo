@@ -44,13 +44,18 @@ class Reproducibility(unittest.TestCase):
 
 
 class Session(Fixture):
-    def __init__(self, phase="installed", route="prebuilt", *, recover=False, **options):
+    def __init__(self, phase="installed", route="prebuilt", *, missing=None, expires=None, **options):
         super().__init__(phase, route)
         self.plan = self.rebuild(resources=RESOURCES, **options)
-        prior = tuple(self.record(i, started=131, completed=134) for i in range(6) if i != 1) if recover else ()
-        decision = self.decision(prior)
-        self.state = pair.State(dict(PINS), {t: f.args for t, f in self.inputs.items()}, decision, prior)
-        self.guard = pair.Authority(self.plan, digest(decision.raw), self.key, self.key, lambda: self.state, self.verify)
+        history = ()
+        if missing is not None:
+            prior = [self.record(i, started=131, completed=134)
+                     for i in range(len(pair.review.cells(self.plan))) if i not in missing]
+            history = (self.interrupted(prior, missing),)
+        decision = self.decision(history, **({} if expires is None else {"expires_at": expires}))
+        self.state = pair.State(dict(PINS), {t: f.args for t, f in self.inputs.items()}, decision, history)
+        self.guard = pair.Authority(self.plan, digest(decision.raw), self.owner, self.observer, lambda: self.state,
+                                    self.verify, run=456)
         self.enter_context(patch.dict(os.environ, pair.OWNER | dict(
             TARGET=TARGETS[0], MODE="replay" if phase == "pair_replay" else "online",
             PHASE=phase, ROUTE=route, RUNNER_NAME="new-worker", RUNNER_ARCH="ARM64", RUNNER_OS="macOS",
@@ -70,7 +75,8 @@ class Session(Fixture):
 
     def select(self, row):
         _, system, arch = pair.HOSTS[row["target"]]
-        os.environ.update(TARGET=row["target"], MODE=row["mode"], RUNNER_OS=system, RUNNER_ARCH=arch)
+        os.environ.update(TARGET=row["target"], MODE=row["mode"], RUNNER_OS=system, RUNNER_ARCH=arch,
+                          RUNNER_NAME="fresh-" + row["target"] + "-" + row["mode"])
         return self.job()
 
     def job(self):
@@ -97,7 +103,7 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(total, 30)
 
     def test_recover_read_and_only_missing_observation(self):
-        with Session(recover=True) as fx:
+        with Session(missing=[1]) as fx:
             audit = []
             rows = fx.guard.matrix(audit)
             self.assertEqual(rows, [dict(target=TARGETS[0], mode="fresh_offline", runner="macos-15",
@@ -155,11 +161,10 @@ class Rehearsal(unittest.TestCase):
                 job.seal()
 
     def test_invalid_http_and_changed_bytes_stop(self):
-        with Session() as fx:
-            for response in (Response(22, None), Response(22, 403), Response(56, 404), Response(0, 302),
-                             Response(60, 503), Response(22, 429, retry_after="bad-secret"),
-                             Response(22, 503, retry_after="30"), Response(0, 200, b"different")):
-                fx.get.reset_mock()
+        for response in (Response(22, None), Response(22, 403), Response(56, 404), Response(0, 302),
+                         Response(60, 503), Response(22, 429, retry_after="bad-secret"),
+                         Response(22, 503, retry_after="30"), Response(0, 200, b"different")):
+            with Session() as fx:
                 fx.get.side_effect = [response, OK]
                 job = fx.job()
                 with self.assertRaises(ValueError):
@@ -168,8 +173,8 @@ class Rehearsal(unittest.TestCase):
                 self.assertEqual(fx.events[-1]["outcome"], "failed")
                 with self.assertRaisesRegex(ValueError, "closed"):
                     job.read("approval", URLS["approval"])
-            self.assertNotIn("secret", json.dumps(fx.events))
-            fx.sleep.assert_not_called()
+                self.assertNotIn("secret", json.dumps(fx.events))
+                fx.sleep.assert_not_called()
 
     def test_attempt_limit_budget_and_expiry(self):
         with Session(attempts=2) as fx:
@@ -177,6 +182,15 @@ class Rehearsal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "terminal"):
                 fx.job().read("artifact", URLS["artifact"])
             self.assertEqual(fx.get.call_count, 2)
+            with self.assertRaisesRegex(ValueError, "already started"):
+                fx.job()
+            self.assertEqual(fx.events[-1]["outcome"], "duplicate")
+            with patch.dict(os.environ, MODE="fresh_offline"), self.assertRaisesRegex(ValueError, "reused"):
+                fx.job()
+            with patch.dict(os.environ, RUNNER_NAME="replacement"), self.assertRaisesRegex(ValueError, "started"):
+                fx.job()
+            self.assertEqual(fx.get.call_count, 2)
+        with Session(attempts=2) as fx:
             fx.clock.return_value = 100 + DAY - 2
             fx.get.side_effect = [Response(22, 429, retry_after="2")]
             with self.assertRaisesRegex(ValueError, "outside"):
@@ -225,12 +239,14 @@ class Rehearsal(unittest.TestCase):
             for key in ("TARGET", "MODE", "PHASE", "ROUTE", "RUNNER_NAME", "RUNNER_OS", "RUNNER_ARCH"):
                 with patch.dict(os.environ, {key: "!"}), self.assertRaises(ValueError):
                     fx.job()
-            for category, url in [("install?secret", URLS["approval"]), ("latest", URLS["release"]),
-                                  ("latest", URLS["latest"] + "?secret")]:
+        for category, url in [("install?secret", URLS["approval"]), ("latest", URLS["release"]),
+                              ("latest", URLS["latest"] + "?secret")]:
+            with Session() as fx:
                 with self.assertRaises(ValueError):
                     fx.job().read(category, url)
                 self.assertEqual(fx.events[-1]["outcome"], "failed")
                 self.assertNotIn("secret", json.dumps(fx.events))
+        with Session() as fx:
             job = fx.job()
             fx.state.documents[TARGETS[0]].companion.write_bytes(b"changed")
             with self.assertRaises(ValueError):
@@ -239,8 +255,38 @@ class Rehearsal(unittest.TestCase):
             with self.assertRaises(ValueError):
                 job.seal()
 
+    def test_transient_read_refreshes_the_original_dispatch_and_respects_shorter_owner_expiry(self):
+        with Session(missing=[1], expires=147) as fx:
+            job = fx.select(fx.guard.matrix([])[0])
+            fx.get.side_effect = [Response(56, None), OK]
+            job.read("approval", URLS["approval"])
+            self.assertEqual([c.args[2] for c in fx.get.call_args_list], [7, 6])
+            self.assertEqual(job.seal()["expires_at"], 147)
+        with Session(missing=[1]) as fx:
+            job = fx.select(fx.guard.matrix([])[0])
+            def withdraw(delay):
+                fx.advance(delay)
+                prior, = fx.state.history
+                fx.state = replace(fx.state, history=(replace(prior, approval_id=digest(b"withdrawn")),))
+            fx.get.side_effect = [Response(56, None), OK]
+            fx.sleep.side_effect = withdraw
+            with self.assertRaisesRegex(ValueError, "withdrawn"):
+                job.read("approval", URLS["approval"])
+            self.assertEqual(fx.get.call_count, 1)
+            with self.assertRaisesRegex(ValueError, "closed"):
+                job.seal()
+        with Session() as fx, patch.dict(os.environ, GITHUB_RUN_ID="789"):
+            with self.assertRaisesRegex(ValueError, "owner dispatch"):
+                fx.guard.matrix([])
+
     def test_final_coverage_requires_originals_and_current_run(self):
-        with Session(recover=True) as fx:
+        with Session(missing=[1]) as fx:
+            stopped, = fx.state.history[0].unmeasured
+            for field in ("job", "runner"):
+                events = []
+                with self.subTest(reused=field), self.assertRaisesRegex(ValueError, "duplicate"):
+                    fx.guard.finish([fx.record(1, run=456, **{field: stopped[field]})], events)
+                self.assertEqual(events[-1]["outcome"], "duplicate")
             for changes in (dict(run=987), dict(run=123), dict(run=456, runner="host-0"),
                             dict(run=456, phase="pair_initial"), dict(run=456, build_id=digest(b"new"))):
                 with self.assertRaises(ValueError):
@@ -260,6 +306,8 @@ class Rehearsal(unittest.TestCase):
             with patch.dict(os.environ, GITHUB_RUN_ID="123"), self.assertRaises(ValueError):
                 fx.guard.matrix([])
             with patch.dict(os.environ, RUNNER_NAME="host-0", MODE="fresh_offline"), self.assertRaises(ValueError):
+                fx.job()
+            with patch.dict(os.environ, RUNNER_NAME="stopped-123-1", MODE="fresh_offline"), self.assertRaises(ValueError):
                 fx.job()
 
 
