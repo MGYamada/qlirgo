@@ -204,15 +204,30 @@ jobs:
             python3 -B scripts/test_install.py
             python3 -B scripts/test_distribution.py
           fi
-          cargo test --frozen --workspace --all-targets
+          # check_qlirgo_support.py already ran cargo test in all four workspaces.
+          # Exercise the two example targets as tests without rerunning every suite.
+          cargo test --frozen --workspace --examples
           for name in doctor_and_nonempty_qrate_use_the_qualified_checker installed_cli::installed_cli_uses_only_the_acquired_pair; do
             cargo test --frozen --lib "qlirgo::qualification::tests::$name" -- --exact --ignored --test-threads=1 | tee "$WORK/trial.log"
             grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/trial.log"
           done
           cargo build --frozen --bins --example review_pair_trial
-          cargo install --locked --offline --debug --path . --bins --target-dir "$CARGO_TARGET_DIR" --root "$WORK/install"
-          python3 -B scripts/rehearse_qualification_trial.py --bin-dir="$CARGO_TARGET_DIR/debug" \
-            --target="$(rustc -vV | sed -n 's/^host: //p')" --route=crates_io --registry-bin "$WORK/install/bin"
+          # The receiver checks every parent of the registry installation.
+          # A shared temporary directory cannot hold the acquired tools.
+          python3 -B - "$CARGO_TARGET_DIR" "$(rustc -vV | sed -n 's/^host: //p')" <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          target = Path(sys.argv[1])
+          with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".qlirgo-source-trial-") as root:
+              subprocess.run(["cargo", "install", "--locked", "--offline", "--debug", "--path", ".",
+                              "--bins", "--target-dir", target, "--root", root], check=True)
+              subprocess.run([sys.executable, "-B", "scripts/rehearse_qualification_trial.py",
+                              "--bin-dir", target / "debug", "--target", sys.argv[2], "--route=crates_io",
+                              "--registry-bin", Path(root) / "bin"], check=True)
+          PY
           python3 -B scripts/test_qrate_graph_cases.py --local-controls "$CARGO_TARGET_DIR/debug/qlirgo"
           python3 -B scripts/verify_qrate_graph.py "$CARGO_TARGET_DIR/debug/qlirgo"
       - name: Build four release binaries and test an offline archive installation
@@ -221,6 +236,8 @@ jobs:
         run: |
           bins="$CARGO_TARGET_DIR/$TARGET/release"
           cargo build --manifest-path "$WORK/linked/companion/Cargo.toml" --frozen --release --bins --example review_pair_trial --target "$TARGET"
+          QLIRGO_SECOND_BUILD="$bins/qlirgo" python3 -B companion/scripts/verify_qrate_graph.py \
+            "$CARGO_TARGET_DIR/debug/qlirgo" GraphCLI.test_same_version_different_build
           QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$bins" cargo test --frozen --lib \
             --manifest-path "$WORK/linked/companion/Cargo.toml" --target "$TARGET" \
             qlirgo::qualification::tests::doctor_and_nonempty_qrate_use_the_prebuilt_pair \
