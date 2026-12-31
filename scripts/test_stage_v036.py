@@ -1,7 +1,9 @@
 """Keep the release checkout intact while testing a disposable source link."""
 
 from argparse import Namespace
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +19,26 @@ import verify_stdlib_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "a" * 40
+
+
+class RehearsalOutput(unittest.TestCase):
+    def test_report_is_one_json_document_even_when_checks_print_progress(self):
+        def check(args):
+            print("source comparison")
+            print("installation checks")
+            return {"target": args.target, "publication": False}
+
+        out, err = StringIO(), StringIO()
+        target = "aarch64-apple-darwin"
+        argv = ["rehearse_v036.py", "--target", target, "--companion", PIN, "--upstream", PIN,
+                "--archive-sha256", "b" * 64]
+        for option in ("source-root", "qleisli-root", "receipt", "crate", "bin-dir", "archive"):
+            argv.extend(["--" + option, str(ROOT)])
+        with patch("sys.argv", argv), patch.object(exercise, "exercise", check):
+            with redirect_stdout(out), redirect_stderr(err):
+                exercise.main()
+        self.assertEqual(json.loads(out.getvalue()), {"target": target, "publication": False})
+        self.assertEqual(err.getvalue().splitlines(), ["source comparison", "installation checks"])
 
 
 class SourcePair(unittest.TestCase):

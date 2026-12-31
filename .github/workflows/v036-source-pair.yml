@@ -260,6 +260,7 @@ jobs:
             --qleisli-root upstream --upstream "$UPSTREAM" --receipt "$WORK/linked/receipt.json" \
             --crate "$CRATE" --bin-dir "$bins" --target "$TARGET" --archive "$archive" \
             --archive-sha256 "$(shasum -a 256 "$archive" | cut -d' ' -f1)" > "$WORK/exercise.json"
+          python3 -m json.tool "$WORK/exercise.json" > /dev/null
           git -C upstream diff --exit-code
           git -C companion diff --exit-code
       - name: Retain only test reports and workspace logs
