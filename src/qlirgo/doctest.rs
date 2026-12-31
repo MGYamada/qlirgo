@@ -526,6 +526,18 @@ fn mismatch(example: &Example, observed: &BTreeMap<String, f64>) -> Diagnostic {
     diagnostic
 }
 
+fn append_entry_location(
+    message: &mut String,
+    entry: &str,
+    label: &str,
+    (line, column): (usize, usize),
+) {
+    if !message.ends_with('.') {
+        message.push('.');
+    }
+    message.push_str(&format!(" Entry {entry} at {label}:{line}:{column}"));
+}
+
 fn compile(
     suite: &Suite,
     example: &Example,
@@ -595,11 +607,12 @@ fn compile(
         if diagnostic.id == "doc_test_limit" {
             if let Some(text) = parsed.source(module) {
                 let label = format!("{}.qli", module.replace("::", "/"));
-                let (line, column) = crate::report::coordinates(text, entry.name.span.start);
-                diagnostic.message.push_str(&format!(
-                    ". Entry {} at {label}:{line}:{column}",
-                    example.entry
-                ));
+                append_entry_location(
+                    &mut diagnostic.message,
+                    &example.entry,
+                    &label,
+                    crate::report::coordinates(text, entry.name.span.start),
+                );
                 let calls = dependencies::entry_calls(&entry.body)
                     .into_iter()
                     .map(|(name, offset)| {
@@ -749,4 +762,27 @@ fn simulate(
         return Err("The simulator returned a distribution with invalid support or mass.".into());
     }
     Ok(observed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_entry_location;
+
+    #[test]
+    fn entry_location_follows_a_single_period_with_or_without_a_width_location() {
+        for (detail, expected) in [
+            (
+                "word limit exceeded",
+                "word limit exceeded. Entry main::main at main.qli:20:16",
+            ),
+            (
+                "Width checked at main.qli:4:24.",
+                "Width checked at main.qli:4:24. Entry main::main at main.qli:20:16",
+            ),
+        ] {
+            let mut message = detail.to_owned();
+            append_entry_location(&mut message, "main::main", "main.qli", (20, 16));
+            assert_eq!(message, expected);
+        }
+    }
 }
