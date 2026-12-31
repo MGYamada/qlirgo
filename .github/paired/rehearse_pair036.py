@@ -18,9 +18,9 @@ from v036_public_read import Response
 from v036_review import PHASES, READS, ROUTES, TARGETS, cells, digest, identity, require
 
 
-def exercise(phase, route, missing, resource, on_seal):
+def exercise(phase, route, missing, resource, on_seal, revisions=None):
     """Keep the initial successes. Only the absent cell gets a new runner."""
-    with Session(phase, route, missing=[missing], expires=147) as fx:
+    with Session(phase, route, missing=[missing], expires=147, revisions=revisions) as fx:
         prior, = fx.state.history
         target, mode = cells(fx.plan)[missing]
         review, complete = [], []
@@ -44,6 +44,11 @@ def exercise(phase, route, missing, resource, on_seal):
         for category, url in URLS.items():
             require(job.read(category, url) == BODY, "different response")
         verified = job.seal()
+        seal, = [e for e in fx.events if e.get("stage") == "seal"]
+        require(seal == dict(stage="seal", outcome="verified", run=fx.guard.run,
+                             decision=fx.guard.approval_id, runner=os.environ["RUNNER_NAME"],
+                             target=target, mode=mode, at=141, handoff=identity(verified)),
+                "missing or different acquisition seal")
         require(verified["target"] == target and verified["route"] == route
                 and (verified["acquired_at"], verified["expires_at"]) == (141, 147),
                 "wrong archive selection or handoff deadline")
@@ -77,17 +82,17 @@ def exercise(phase, route, missing, resource, on_seal):
         require(fx.get.call_count == len(expected), "read after seal")
         return dict(phase=phase, route=route, target=target, mode=mode, plan=identity(fx.plan),
                     previous=dict(run=prior.run, decision=prior.approval_id, unmeasured=prior.unmeasured),
-                    review=review, attempts=attempts, complete=accepted, recovered=resource,
+                    review=review, attempts=attempts, seal=seal, complete=accepted, recovered=resource,
                     handoff=identity(verified), acquired_at=verified["acquired_at"],
                     expires_at=verified["expires_at"])
 
 
-def rehearse(on_seal=None):
+def rehearse(on_seal=None, *, revisions=None):
     results = []
     for phase, modes in PHASES.items():
         for route in ROUTES:
             for index in range(len(TARGETS) * len(modes)):
-                results.append(exercise(phase, route, index, READS[len(results) % len(READS)], on_seal))
+                results.append(exercise(phase, route, index, READS[len(results) % len(READS)], on_seal, revisions))
     required = {(p, r, t, m) for p, modes in PHASES.items() for r in ROUTES for t in TARGETS for m in modes}
     require({tuple(row[k] for k in ("phase", "route", "target", "mode")) for row in results}
             == required and len(results) == 30, "incomplete rehearsal")

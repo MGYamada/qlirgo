@@ -50,9 +50,7 @@ def registry(home, lock):
                 (cache / archive.name).write_bytes(data)
 
 
-def build(root, commit, tag, remap, shared_cache):
-    source = root / "input"
-    selection = extract(source, commit, tag)
+def build_environment(root, source, remap, shared_cache=False):
     target = root / "target"
     env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(target), CARGO_NET_OFFLINE="true")
     for key in ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS"):
@@ -62,6 +60,14 @@ def build(root, commit, tag, remap, shared_cache):
         env["CARGO_HOME"] = str(root / "cargo")
     if remap:
         env["CARGO_ENCODED_RUSTFLAGS"] = f"--remap-path-prefix={root}=/build"
+    return env
+
+
+def build(root, commit, tag, remap, shared_cache):
+    source = root / "input"
+    selection = extract(source, commit, tag)
+    target = root / "target"
+    env = build_environment(root, source, remap, shared_cache)
     subprocess.run(["cargo", "package", "--frozen", "--no-verify"], cwd=source, env=env, check=True)
     package = target / "package" / f"qlirgo-{VERSION}.crate"
     with tarfile.open(package, "r:gz") as tar:

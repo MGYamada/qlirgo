@@ -9,6 +9,12 @@ build and installed identities separately and retain the original receipts.
 The preflight uses test keys. The v0.3.5 public procedure below remains
 specific to its original version.
 
+Use the [three-host source comparison](../.github/paired/rehearsal-v036.md#rehearse-the-unpublished-pair-on-native-hosts)
+to inspect both product and controller pins and the selected helper before
+requesting a signature. Verify the actual package, executable and archive
+digests for the selected target. A successful fixture installation gives
+no authority to carry forward a production receipt.
+
 ### Local link and documentation replay
 
 Keep the published 0.3.5 manifests and locks in the development checkout

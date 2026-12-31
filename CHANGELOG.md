@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- [Test the matching unpublished 0.3.6 pair](.github/paired/rehearsal-v036.md#rehearse-the-unpublished-pair-on-native-hosts)
+  on both Mac architectures and Linux. Compare clean builds and native
+  archives, exercise the installer with local responses and retain all
+  six review plans. Require a matching [acquisition record](.github/paired/rehearsal-v036.md#binding-a-measurement-to-its-acquisition)
+  for every new result in the simulated recovery.
+
 - Check [all 30 single-job interruptions](.github/paired/rehearsal-v036.md#recovery-across-every-job)
   against original approvals and receipts. Carry the earliest deadline
   into the selected provisioning helper. Retain the rehearsal and clean

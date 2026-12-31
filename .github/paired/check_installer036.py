@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from source036 import HELPER, VERSION, extract
+from source036 import HELPER, VERSION, extract, sha
 
 HARNESS = r'''
 
@@ -90,6 +90,54 @@ def requests(fixture, target, sealed=None):
     return cases
 
 
+def check(commit, tag=None, *, with_recovery=False, revisions=None, link=None, targets=()):
+    """Run the exact selected helper on the requests from each reviewed chain."""
+    from test_v036_review import Fixture
+    from v036_review import PHASES, ROUTES, TARGETS, encode, identity, require, review_set
+
+    cases, plans = [], []
+    for route in ROUTES:
+        with Fixture(route=route, revisions=revisions) as fixture:
+            for phase in PHASES:
+                if phase != "pair_initial":
+                    fixture.advance_phase()
+                require(fixture.phase == phase, "inconsistent review phase")
+                plans.append(fixture.plan)
+                for target in TARGETS:
+                    cases.extend(requests(fixture, target))
+    reviews = dict(review_set(plans), synthetic=True, installed_qualified=False)
+    require(len(cases) == 306 and sum(c[-1] for c in cases) == 12, "incomplete ordinary request set")
+    recovery = None
+    if with_recovery:
+        from rehearse_pair036 import rehearse
+        recovery = rehearse(lambda fx, target, sealed: cases.extend(requests(fx, target, sealed)),
+                            revisions=revisions)
+        require(len(cases) == 816 and sum(c[-1] for c in cases) == 36, "incomplete recovery request set")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        source = root / "source"
+        selected = extract(source, commit, tag)
+        require(tag is None or link is None, "a tagged installer requires registry support")
+        command, env = link(root, source, selected) if link else (["cargo"], None)
+        helper = source / HELPER
+        helper.with_name("requests.json").write_bytes(encode(cases))
+        instrumented = helper.read_bytes() + HARNESS.encode()
+        helper.write_bytes(instrumented)
+        for target in targets or (None,):
+            flags = ["--target", target] if target else []
+            subprocess.run([*command, "test", "--frozen", "--example", "provision_verified_pair", *flags],
+                           cwd=source, env=env, check=True)
+        require(helper.read_bytes() == instrumented and sha((source / "Cargo.lock").read_bytes()) == selected["lock"],
+                "selected installer or lock changed during rehearsal")
+    result = dict(selection=selected, requests=len(cases), authorized=sum(c[-1] for c in cases),
+                  request_set=identity(cases), installed_qualified=False)
+    if recovery:
+        result["recovery"] = identity(recovery)
+    if targets:
+        result["targets"] = list(targets)
+    return result, reviews, recovery
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -100,34 +148,11 @@ def main():
                         help="include all 30 interrupted jobs and write their rehearsal report")
     options = parser.parse_args()
     sys.path.insert(0, str(options.upstream.resolve() / "scripts"))
-    from test_v036_review import Fixture
-    from v036_review import PHASES, ROUTES, TARGETS, encode, identity, require
-
-    cases = []
-    for phase in PHASES:
-        for route in ROUTES:
-            with Fixture(phase, route) as fixture:
-                for target in TARGETS:
-                    cases.extend(requests(fixture, target))
-    require(len(cases) == 306 and sum(c[-1] for c in cases) == 12, "incomplete ordinary request set")
-    if options.with_recovery:
-        from rehearse_pair036 import rehearse
-        recovery = rehearse(lambda fx, target, sealed: cases.extend(requests(fx, target, sealed)))
-        require(len(cases) == 816 and sum(c[-1] for c in cases) == 36, "incomplete recovery request set")
-    with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / "source"
-        selected = extract(source, options.commit, options.tag_object)
-        helper = source / HELPER
-        helper.with_name("requests.json").write_bytes(encode(cases))
-        with helper.open("a") as out:
-            out.write(HARNESS)
-        subprocess.run(["cargo", "test", "--frozen", "--example", "provision_verified_pair"], cwd=source, check=True)
-    result = dict(selection=selected, requests=len(cases), authorized=sum(c[-1] for c in cases),
-                  request_set=identity(cases), installed_qualified=False)
+    from v036_review import encode
+    result, _, recovery = check(options.commit, options.tag_object, with_recovery=bool(options.with_recovery))
     if options.with_recovery:
         with options.with_recovery.open("xb") as out:
             out.write(encode(recovery))
-        result["recovery"] = identity(recovery)
     if options.output:
         with options.output.open("xb") as out:
             out.write(encode(result))
