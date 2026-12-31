@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Verify the selected v0.3.6 pair](docs/releasing.md#check-the-frozen-v036-source-pair)
+  from the original source and documentation replay commits. Compare all
+  four locks and the tooling archive before running native installation
+  checks on Linux and both Mac architectures.
+
 - [Test the matching unpublished 0.3.6 pair](.github/paired/rehearsal-v036.md#rehearse-the-unpublished-pair-on-native-hosts)
   on both Mac architectures and Linux. Compare clean builds and native
   archives, exercise the installer with local responses and retain all

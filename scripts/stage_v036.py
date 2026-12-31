@@ -155,16 +155,38 @@ def stage(root, source, *, upstream=None, replay=None):
         return child(bootstrap, (PLAN, RECORD), "Record local standard library replay for " + upstream)
 
 
+def verify_companion(root, source, candidate, product):
+    """Reconstruct the two exact commits, without treating the stored replay as a new test."""
+    for oid in (source, candidate, product):
+        check_hex(oid)
+    raw = subprocess.check_output(
+        ["git", "--no-replace-objects", "show", candidate + ":" + RECORD], cwd=root)
+    # Reject duplicate keys and different encodings of the replay output.
+    canonical = (json.dumps(json.loads(raw), sort_keys=True, ensure_ascii=False,
+                            allow_nan=False, indent=2) + "\n").encode()
+    require(raw == canonical, "Expected the canonical replay record")
+    expected = stage(root, source, upstream=product, replay=lambda path, driver: raw)
+    require(candidate == expected, "Different source companion or replay parent")
+    return companion(candidate)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("source", help="Exact qlirgo commit")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--verify")
+    parser.add_argument("--product", help="Verify the evidence child against the exact Qleisli replay commit")
     args = parser.parse_args()
-    commit = stage(args.root, args.source)
-    require(args.verify is None or args.verify == commit, "Different candidate commit")
-    print(json.dumps(companion(commit), indent=2) if args.json else commit)
+    if args.product is not None:
+        if args.verify is None:
+            parser.error("--product requires --verify")
+        pin = verify_companion(args.root, args.source, args.verify, args.product)
+    else:
+        commit = stage(args.root, args.source)
+        require(args.verify is None or args.verify == commit, "Different candidate commit")
+        pin = companion(commit)
+    print(json.dumps(pin, indent=2) if args.json else pin["commit"])
 
 
 if __name__ == "__main__":

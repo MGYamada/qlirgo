@@ -1,7 +1,9 @@
 """Keep the release checkout intact while testing a disposable source link."""
 
 from argparse import Namespace
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +19,26 @@ import verify_stdlib_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "a" * 40
+
+
+class RehearsalOutput(unittest.TestCase):
+    def test_report_is_one_json_document_even_when_checks_print_progress(self):
+        def check(args):
+            print("source comparison")
+            print("installation checks")
+            return {"target": args.target, "publication": False}
+
+        out, err = StringIO(), StringIO()
+        target = "aarch64-apple-darwin"
+        argv = ["rehearse_v036.py", "--target", target, "--companion", PIN, "--upstream", PIN,
+                "--archive-sha256", "b" * 64]
+        for option in ("source-root", "qleisli-root", "receipt", "crate", "bin-dir", "archive"):
+            argv.extend(["--" + option, str(ROOT)])
+        with patch("sys.argv", argv), patch.object(exercise, "exercise", check):
+            with redirect_stdout(out), redirect_stderr(err):
+                exercise.main()
+        self.assertEqual(json.loads(out.getvalue()), {"target": target, "publication": False})
+        self.assertEqual(err.getvalue().splitlines(), ["source comparison", "installation checks"])
 
 
 class SourcePair(unittest.TestCase):
@@ -103,6 +125,29 @@ class SourcePair(unittest.TestCase):
         record = json.loads(self.git("show", result + ":" + candidate.RECORD))
         self.assertEqual(record["plan_sha256"], "sha256:" + sha256(plan).hexdigest())
         self.assertEqual(self.git("status", "--porcelain"), b"")
+
+    def test_frozen_selection_checks_the_entire_commit_and_both_parents(self):
+        selected = candidate.stage(self.root, self.source, upstream=PIN, replay=self.replay)
+        before = (self.git("show-ref"), self.git("write-tree"))
+        self.assertEqual(candidate.verify_companion(self.root, self.source, selected, PIN),
+                         candidate.companion(selected))
+        self.assertEqual((self.git("show-ref"), self.git("write-tree")), before)
+        tree = self.git("rev-parse", selected + "^{tree}").decode().strip()
+        changed_parent = self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                                  "commit-tree", "--no-gpg-sign", tree, "-p", self.source,
+                                  "-m", "Same tree, missing bootstrap").decode().strip()
+        with self.assertRaisesRegex(ValueError, "Different source companion"):
+            candidate.verify_companion(self.root, self.source, changed_parent, PIN)
+        with self.assertRaisesRegex(ValueError, "Different replay"):
+            candidate.verify_companion(self.root, self.source, selected, "b" * 40)
+        with self.assertRaises(ValueError):
+            candidate.verify_companion(self.root, self.source, "HEAD", PIN)
+        self.git("read-tree", selected)
+        data = self.git("show", selected + ":" + candidate.RECORD)
+        (self.root / candidate.RECORD).write_bytes(data.replace(b"{", b'{"version": 1,', 1))
+        self.git("add", candidate.RECORD)
+        with self.assertRaisesRegex(ValueError, "canonical replay"):
+            candidate.verify_companion(self.root, self.source, self.commit(), PIN)
 
     def test_modified_replay_never_yields_a_companion(self):
         def change_plan(path, driver):

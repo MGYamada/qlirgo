@@ -36,7 +36,9 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           rustup toolchain install 1.99.1 --profile minimal
-          cargo fetch --locked --manifest-path peer/Cargo.toml
+          # Resolve the historic helper from its own release even on an unpublished branch.
+          git -C peer worktree add --detach "$RUNNER_TEMP/tagged-helper" 76fd038fb35f9ee33919ce30c7fcc9c132c65ac4
+          cargo fetch --locked --manifest-path "$RUNNER_TEMP/tagged-helper/Cargo.toml"
           python3 -I -B peer/.github/paired/check_tagged_installer.py
 
   pair-preflight:
@@ -226,8 +228,10 @@ jobs:
           lake env lean -DwarningAsError=true "$RUNNER_TEMP/MathlibSmoke.lean"
 
   rust:
-    # This one unpublished source branch is validated by the source pair workflow.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/v035-source-pair'
+    # The two source branches have unpublished locks. Use their source workflows on push.
+    if: >-
+      github.event_name != 'push' ||
+      (github.ref != 'refs/heads/codex/v035-source-pair' && github.ref != 'refs/heads/codex/v036-source-pair')
     name: ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

@@ -2,10 +2,12 @@
 """Check an unpublished source pair and its temporary, offline installer fixture."""
 
 import argparse
+from contextlib import redirect_stdout
 from hashlib import file_digest
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import tomllib
 
@@ -87,7 +89,11 @@ def main():
     for name in ("companion", "upstream", "archive-sha256"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--target", choices=TARGETS, required=True)
-    print(json.dumps(exercise(parser.parse_args()), indent=2, sort_keys=True))
+    args = parser.parse_args()
+    # The workflow saves stdout as exercise.json. Keep shared verifier logs visible.
+    with redirect_stdout(sys.stderr):
+        report = exercise(args)
+    print(json.dumps(report, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

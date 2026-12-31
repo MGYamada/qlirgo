@@ -1,0 +1,275 @@
+name: Verify the unpublished v0.3.6 pair
+
+on:
+  push:
+    branches: [codex/v036-source-pair]
+  workflow_dispatch:
+    inputs:
+      companion:
+        description: Exact staged qlirgo commit including the reviewed qlidoc replay
+        type: string
+        required: true
+      upstream:
+        description: Exact Qleisli main commit selecting this companion
+        type: string
+        required: true
+      archive_sha256:
+        description: SHA-256 of the qleisli-tooling 0.3.6 source archive
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  selection:
+    name: Compare the generated source and replay commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COMPANION: ${{ inputs.companion || github.sha }}
+      UPSTREAM: ${{ inputs.upstream }}
+      SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
+    steps:
+      - name: Limit full rehearsals to reviewed commits from main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          test "$GITHUB_REPOSITORY" = MGYamada/qlirgo
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$COMPANION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$UPSTREAM" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SUPPORT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: peer
+      - name: Check both parent links, all staged files and the replay record
+        working-directory: peer
+        env:
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -t "$COMPANION")" = commit
+          if [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
+            git merge-base --is-ancestor "$COMPANION" origin/codex/v036-source-pair
+          fi
+          base=$(git rev-parse "$COMPANION~2")
+          git merge-base --is-ancestor "$base" origin/main
+          product=$(git show "$COMPANION:qrates/qlidoc/src/evidence/stdlib-plan.json" | jq -er '.qleisli_commit')
+          [[ "$product" =~ ^[0-9a-f]{40}$ ]]
+          python3 -B scripts/stage_v036.py "$base" --verify "$COMPANION" --product "$product" --json
+          echo "PRODUCT=$product" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          repository: MGYamada/Qleisli
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Require a matching upstream selection before running either product
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: upstream
+        env:
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          test "$(git cat-file -t "$UPSTREAM")" = commit
+          git merge-base --is-ancestor "$UPSTREAM" HEAD
+          git merge-base --is-ancestor "$PRODUCT" "$UPSTREAM"
+          git diff --exit-code "$PRODUCT" "$UPSTREAM" -- Cargo.lock Cargo.toml build.rs lean lean-kernel qptl rinf-gmp src stdlib
+          git show "$UPSTREAM:.github/ci/qleisli-companion.toml" > "$RUNNER_TEMP/pin.toml"
+          python3 -B - "$RUNNER_TEMP/pin.toml" "$COMPANION" <<'PY'
+          from pathlib import Path
+          import sys, tomllib
+          sys.path.insert(0, "../peer/scripts")
+          from stage_v036 import VERSION, companion, require
+          pins = tomllib.loads(Path(sys.argv[1]).read_text())
+          require(pins["format"] == 1 and pins["support-pair"][VERSION] == companion(sys.argv[2]),
+                  "Different upstream selection or locks")
+          PY
+
+  source:
+    if: github.event_name == 'workflow_dispatch'
+    needs: selection
+    name: Frozen pair / ${{ matrix.os }} / Rust ${{ matrix.toolchain }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        toolchain: ["1.85.0", "1.99.1"]
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            toolchain: "1.99.1"
+            target: x86_64-apple-darwin
+    env:
+      COMPANION: ${{ inputs.companion }}
+      UPSTREAM: ${{ inputs.upstream }}
+      SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+      TARGET: ${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: companion
+          ref: ${{ inputs.companion }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          path: upstream
+          ref: ${{ inputs.upstream }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package the selected support inputs and verify the exact archive
+        run: |
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM"
+          test "$(git -C companion rev-parse HEAD)" = "$COMPANION"
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+          work="$RUNNER_TEMP/source-pair"
+          mkdir "$work"
+          python3 -B upstream/scripts/stage_qlirgo_support.py stage --root upstream --commit "$UPSTREAM" "$work/stage"
+          cargo +1.99.1 package --manifest-path "$work/stage/Cargo.toml" --locked --no-verify
+          crate="$work/stage/target/package/qleisli-tooling-0.3.6.crate"
+          test "$(shasum -a 256 "$crate" | cut -d' ' -f1)" = "$SUPPORT_SHA256"
+          python3 -B upstream/scripts/stage_qlirgo_support.py verify --root upstream --commit "$UPSTREAM" "$crate"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "CRATE=$crate" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: controller
+          sparse-checkout: .github/actions/pinned-elan
+          persist-credentials: false
+      - uses: ./controller/.github/actions/pinned-elan
+        with:
+          toolchain: upstream/lean-kernel/lean-toolchain
+      - name: Build and check the matching native kernel
+        working-directory: upstream/lean-kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat lean-toolchain)" = leanprover/lean4:v4.35.0
+          lake build
+          lake env lean -DwarningAsError=true Audit.lean
+          printf 'QLEISLI_KERNEL=%s/.lake/build/bin/qleisli-kernel\n' "$PWD" >> "$GITHUB_ENV"
+      - name: Prepare the static Linux companion
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" "$TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools strace
+          echo CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc >> "$GITHUB_ENV"
+      - name: Check locked all-workspace builds against the selected checker
+        run: |
+          cmp companion/tests/fixtures/source_edit_v1/cases.json upstream/tests/fixtures/source_edit_v1/cases.json
+          cargo fetch --locked --manifest-path "$WORK/stage/Cargo.toml"
+          for root in . rust/qlifmt rust/qlilint rust/qlidoc; do
+            cargo --config "patch.crates-io.qleisli-tooling.path='$WORK/stage'" fetch --locked --manifest-path "companion/$root/Cargo.toml"
+          done
+          python3 -B upstream/scripts/check_qlirgo_support.py --root upstream --commit "$UPSTREAM" \
+            --companion-root companion --companion-commit "$COMPANION" --crate "$CRATE" \
+            --kernel "$QLEISLI_KERNEL" --work "$WORK/linked"
+          echo "QLEISLI_SOURCE_ROOT=$WORK/linked/support" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$WORK/linked/target" >> "$GITHUB_ENV"
+      - name: Verify lint, documentation, graph and offline source trials
+        working-directory: ${{ runner.temp }}/source-pair/linked/companion
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" = Linux && "$RUSTUP_TOOLCHAIN" = 1.99.1 ]]; then
+            bash .github/paired/audit.sh Cargo.toml rust/qlilint/Cargo.toml rust/qlifmt/Cargo.toml rust/qlidoc/Cargo.toml
+          fi
+          for root in . rust/qlifmt rust/qlilint rust/qlidoc; do
+            if [[ "$RUSTUP_TOOLCHAIN" = 1.99.1 ]]; then
+              cargo fmt --manifest-path "$root/Cargo.toml" --all --check
+            fi
+            cargo clippy --frozen --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
+            RUSTDOCFLAGS='-D warnings' cargo doc --frozen --manifest-path "$root/Cargo.toml" --no-deps
+          done
+          if [[ "$RUSTUP_TOOLCHAIN" = 1.99.1 ]]; then
+            python3 -B scripts/test_install.py
+            python3 -B scripts/test_distribution.py
+          fi
+          # check_qlirgo_support.py already ran cargo test in all four workspaces.
+          # Exercise the two example targets as tests without rerunning every suite.
+          cargo test --frozen --workspace --examples
+          for name in doctor_and_nonempty_qrate_use_the_qualified_checker installed_cli::installed_cli_uses_only_the_acquired_pair \
+              installed_cli::cargo_install_uses_registry_records_without_a_build_binding; do
+            cargo test --frozen --lib "qlirgo::qualification::tests::$name" -- --exact --ignored --test-threads=1 | tee "$WORK/trial.log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/trial.log"
+          done
+          cargo build --frozen --bins --example review_pair_trial
+          # The receiver checks every parent of the registry installation.
+          # A shared temporary directory cannot hold the acquired tools.
+          python3 -B - "$CARGO_TARGET_DIR" "$(rustc -vV | sed -n 's/^host: //p')" <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          target = Path(sys.argv[1])
+          with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".qlirgo-source-trial-") as root:
+              subprocess.run(["cargo", "install", "--locked", "--offline", "--debug", "--path", ".",
+                              "--bins", "--target-dir", target, "--root", root], check=True)
+              subprocess.run([sys.executable, "-B", "scripts/rehearse_qualification_trial.py",
+                              "--bin-dir", target / "debug", "--target", sys.argv[2], "--route=crates_io",
+                              "--registry-bin", Path(root) / "bin"], check=True)
+          PY
+          python3 -B scripts/test_qrate_graph_cases.py --local-controls "$CARGO_TARGET_DIR/debug/qlirgo"
+          python3 -B scripts/verify_qrate_graph.py "$CARGO_TARGET_DIR/debug/qlirgo"
+      - name: Build four release binaries and test an offline archive installation
+        if: matrix.toolchain == '1.99.1'
+        shell: bash
+        run: |
+          bins="$CARGO_TARGET_DIR/$TARGET/release"
+          cargo build --manifest-path "$WORK/linked/companion/Cargo.toml" --frozen --release --bins --example review_pair_trial --target "$TARGET"
+          QLIRGO_SECOND_BUILD="$bins/qlirgo" python3 -B companion/scripts/verify_qrate_graph.py \
+            "$CARGO_TARGET_DIR/debug/qlirgo" GraphCLI.test_same_version_different_build
+          # The doctor test locates tools next to the test profile. The installer
+          # test consumes the separately selected four-executable bundle.
+          for name in doctor_and_nonempty_qrate_use_the_prebuilt_pair installed_cli::prebuilt_install_uses_only_its_own_records; do
+            QLIRGO_QUALIFICATION_TEST_BUNDLE_BIN="$bins" cargo test --frozen --release --lib \
+              --manifest-path "$WORK/linked/companion/Cargo.toml" --target "$TARGET" \
+              "qlirgo::qualification::tests::$name" -- --exact --ignored --test-threads=1 | tee "$WORK/prebuilt.log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$WORK/prebuilt.log"
+          done
+          python3 -B companion/scripts/rehearse_qualification_trial.py --bin-dir="$bins" --target="$TARGET" --route=prebuilt
+          python3 -B - "$bins" "$TARGET" "$WORK" <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "companion/scripts")
+          from distribution import write_archive
+          write_archive(Path("companion"), Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]))
+          PY
+          archive="$WORK/qlirgo-0.3.6-$TARGET.tar.gz"
+          python3 -B companion/scripts/rehearse_v036.py --source-root companion --companion "$COMPANION" \
+            --qleisli-root upstream --upstream "$UPSTREAM" --receipt "$WORK/linked/receipt.json" \
+            --crate "$CRATE" --bin-dir "$bins" --target "$TARGET" --archive "$archive" \
+            --archive-sha256 "$(shasum -a 256 "$archive" | cut -d' ' -f1)" > "$WORK/exercise.json"
+          python3 -m json.tool "$WORK/exercise.json" > /dev/null
+          git -C upstream diff --exit-code
+          git -C companion diff --exit-code
+      - name: Retain only test reports and workspace logs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: frozen-036-${{ matrix.os }}-${{ matrix.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/source-pair/linked/receipt.json
+            ${{ runner.temp }}/source-pair/linked/*.log
+            ${{ runner.temp }}/source-pair/exercise.json
+          if-no-files-found: error
+          retention-days: 14
