@@ -15,10 +15,37 @@ requesting a signature. Verify the actual package, executable and archive
 digests for the selected target. A successful fixture installation gives
 no authority to carry forward a production receipt.
 
+### Check the frozen v0.3.6 source pair
+
+Keep the registry manifests at the latest published pair until the
+Qleisli 0.3.6 support package is available. Prepare the two child commits
+below from a reviewed main revision. Preserve the replayed Qleisli commit
+in the candidate history. Push the generated companion to the separate
+`codex/v036-source-pair` branch in qlirgo. Leave it unmerged. The push runs the
+[selection job](../.github/workflows/v036-source-pair.yml), which reconstructs
+both commits using the stored record. That comparison checks the selected
+bytes. Replay the examples and theorem separately before selecting them.
+
+```sh
+python3 -B scripts/stage_v036.py "$source" --verify "$companion" --product "$product" --json
+```
+
+After both main CI runs pass, select the same workflow on qlirgo main
+with the exact `companion`, the merged Qleisli commit `upstream` that
+pins it, and `archive_sha256` for the tooling crate made from `upstream`.
+The workflow checks ancestry, the unchanged Qleisli build and proof inputs,
+the four locks and a newly built support package. It runs Rust 1.85.0 and
+1.99.1 on Linux x86_64 and Apple Silicon, plus 1.99.1 on Intel macOS.
+Review all five jobs, including local Cargo installs and the three native
+archives on 1.99.1. Retain the receipts and logs with the source selection.
+The checkout, installation directory and archive are temporary. Neither a
+successful source build nor a simulated handoff qualifies published bytes.
+The post-publication registry checks still require new evidence.
+
 ### Local link and documentation replay
 
 Keep the published 0.3.5 manifests and locks in the development checkout
-until registry migration. For this experiment use a clean qlirgo checkout,
+until registry migration. Use a clean qlirgo checkout,
 the reviewed Qleisli 0.3.6 source revision, Python 3.11 or newer, Git,
 Cargo 1.99.1 and provisioned caches. Use absolute paths for `qroot` and
 the new external work directories. All test revisions below are local.
