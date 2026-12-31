@@ -85,7 +85,6 @@ class Authority:
         try:
             scope = review.recovery(current, state.history, self.owner_key, self.observer_key,
                                     self.verify_original, int(time.time()), history_audit)
-            review.check_recovery(scope, decision)
         finally:
             # Separate historical verification from this run's skips and measurements.
             events.extend(e for e in history_audit
@@ -97,9 +96,7 @@ class Authority:
                     "previous observations changed")
             received.extend(final)
         missing = review.verify_set(current, decision, received, self.observer_key, self.verify_original,
-                                    int(time.time()), events, complete=complete,
-                                    unavailable=[j for p in state.history for j in p.unmeasured
-                                                 if j["reason"] == "acquisition_interrupted"])
+                                    int(time.time()), events, scope=scope, complete=complete)
         for entry in events:
             if entry.get("outcome") == "accepted":
                 require((entry["run"] == self.run) == (entry["record"] not in decision["accepted"]),

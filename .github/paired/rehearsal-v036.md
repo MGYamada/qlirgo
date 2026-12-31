@@ -2,7 +2,7 @@
 
 This is the pre-freeze experiment for [#407](https://github.com/MGYamada/qlirgo/issues/407)
 and [Qleisli #1494](https://github.com/MGYamada/Qleisli/issues/1494).
-The [controller review](https://github.com/MGYamada/Qleisli/blob/018b7c8eedd43e6ae072703d771383599d7f1a18/release/v0.3.6-pair-review.md)
+The [controller review](https://github.com/MGYamada/Qleisli/blob/1db6b17a174b61aa7bf2401ab792a795b5188b75/release/v0.3.6-pair-review.md)
 defines the plans and the proposed authority for resuming work. This rehearsal
 uses test keys and no production dispatch. The draft controller has no live
 workflow, installer invocation or publication permission.
@@ -47,8 +47,10 @@ The controller checks the earlier decision, actual receipt bytes through
 its verifier, original job identities, the interruption and the new owner
 decision. A changed approval during backoff closes the acquisition.
 An unstarted job can be selected again. An interrupted acquisition also
-reserves its old job number and runner. A product failure cannot be
-reclassified as an acquisition failure.
+reserves its old job number and runner. Pass the verified scope to
+the upstream coverage check on each inspection. It checks the original
+history digest and derives the reservations again at final coverage.
+A product failure cannot be reclassified as an acquisition failure.
 
 | Missing mode | Scenarios | Successful observations retained | New observations | Repeated successes |
 | --- | ---: | ---: | ---: | ---: |
@@ -153,10 +155,44 @@ and checks that the selected source, package, locks, compiler, Cargo,
 strip setting and cache policy stayed the same between experiments.
 The job records byte differences even when the comparison itself succeeds.
 
+### Both settings on three hosts
+
+[PR #411, attempt one](https://github.com/MGYamada/qlirgo/actions/runs/52730757666)
+tested merge `6bf3becef408374e775509eed0c726df90dbda73` with Rust 1.99.1,
+the manifest strip setting and separate Cargo caches. Each host built the
+version-staged package twice per setting with published 0.3.5 support.
+All twelve packages had SHA-256
+`ea085cc28d3b8d16450fe132956ccc58b2feee439162f0dc8c701da693648f72`.
+Compare executable bytes within each host and setting. Size changes
+below are second minus first in bytes for qlidoc, qlifmt, qlilint and
+qlirgo, in that order.
+
+| Host | Original paths | Original size changes | Remapped to `/build` | Artifact ID |
+| --- | ---: | --- | ---: | ---: |
+| [Apple Silicon](https://github.com/MGYamada/qlirgo/actions/runs/52730757666/job/163199409533) | 0/4 | 0 / 0 / 0 / 0 | 4/4 | 18231854121 |
+| [Intel Mac](https://github.com/MGYamada/qlirgo/actions/runs/52730757666/job/163199409494) | 0/4 | 0 / 0 / 0 / 0 | 4/4 | 18234862461 |
+| [Ubuntu x86-64 GNU](https://github.com/MGYamada/qlirgo/actions/runs/52730757666/job/163199409661) | 0/4 | +336 / +296 / −912 / −616 | 4/4 | 18231953465 |
+
+All three artifact digests matched the downloaded archives. Each host
+reported 36 authorizations across 816 synthetic inputs and the 30
+interruption scenarios above. This run preceded the move of final job
+and runner reservation checks into the upstream verifier.
+
+The [unpublished source rehearsal](../../docs/releasing.md#preparing-the-v036-candidate)
+uses a local Cargo path override. On Apple Silicon with both versions
+at 0.3.6, moving the support path between two fresh builds changed
+Cargo's `-C metadata` values for the support library and its consumers.
+All four tools differed even when rustc removed the temporary paths.
+Holding only the verified support directory fixed gave 0/4 matches
+with original paths and 4/4 with remapping. The corresponding native
+archives matched only in the latter pair. Keep this control separate
+from the registry comparison. Neither experiment grants installed
+qualification or changes the release build flags.
+
 ## Reproduce
 
 Select the matching upstream checkout at
-`018b7c8eedd43e6ae072703d771383599d7f1a18`. From the qlirgo root, use
+`1db6b17a174b61aa7bf2401ab792a795b5188b75`. From the qlirgo root, use
 Rust 1.99.1 and a populated Cargo cache. The local comparison above used
 `CARGO_PROFILE_RELEASE_STRIP=none` and `commit=992e642f4deeae57c906b2ac8626cce0f5a434cf`.
 CI compares the actual tested revision with the normal strip setting.

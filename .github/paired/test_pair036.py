@@ -281,8 +281,13 @@ class Rehearsal(unittest.TestCase):
 
     def test_final_coverage_requires_originals_and_current_run(self):
         with Session(missing=[1]) as fx:
+            stopped, = fx.state.history[0].unmeasured
+            for field in ("job", "runner"):
+                events = []
+                with self.subTest(reused=field), self.assertRaisesRegex(ValueError, "duplicate"):
+                    fx.guard.finish([fx.record(1, run=456, **{field: stopped[field]})], events)
+                self.assertEqual(events[-1]["outcome"], "duplicate")
             for changes in (dict(run=987), dict(run=123), dict(run=456, runner="host-0"),
-                            dict(run=456, runner="stopped-123-1"), dict(run=456, job=1231),
                             dict(run=456, phase="pair_initial"), dict(run=456, build_id=digest(b"new"))):
                 with self.assertRaises(ValueError):
                     fx.guard.finish([fx.record(1, **changes)], [])

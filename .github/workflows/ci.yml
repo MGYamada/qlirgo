@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MGYamada/Qleisli
-          ref: 018b7c8eedd43e6ae072703d771383599d7f1a18
+          ref: 1db6b17a174b61aa7bf2401ab792a795b5188b75
           sparse-checkout: scripts
           path: upstream
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
       - name: Rehearse signed inputs and interruption recovery offline
         run: |
           test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C upstream rev-parse HEAD)" = "018b7c8eedd43e6ae072703d771383599d7f1a18"
+          test "$(git -C upstream rev-parse HEAD)" = "1db6b17a174b61aa7bf2401ab792a795b5188b75"
           python3 -I -B peer/.github/paired/test_pair036.py upstream
       - name: Check the selected helper before signing and after each simulated interruption
         run: |
