@@ -14,7 +14,7 @@ if __name__ == "__main__":
     upstream = Path(sys.argv.pop(1)).resolve()
     sys.path[:0] = [str(Path(__file__).resolve().parent), str(upstream / "scripts")]
 
-from test_v036_review import Fixture, PINS
+from test_v036_review import Fixture
 import pair036 as pair
 from v036_public_read import Response
 from v036_review import DAY, PHASES, READS, ROUTES, TARGETS, Signed, digest
@@ -44,8 +44,8 @@ class Reproducibility(unittest.TestCase):
 
 
 class Session(Fixture):
-    def __init__(self, phase="installed", route="prebuilt", *, missing=None, expires=None, **options):
-        super().__init__(phase, route)
+    def __init__(self, phase="installed", route="prebuilt", *, missing=None, expires=None, revisions=None, **options):
+        super().__init__(phase, route, revisions=revisions)
         self.plan = self.rebuild(resources=RESOURCES, **options)
         history = ()
         if missing is not None:
@@ -53,14 +53,14 @@ class Session(Fixture):
                      for i in range(len(pair.review.cells(self.plan))) if i not in missing]
             history = (self.interrupted(prior, missing),)
         decision = self.decision(history, **({} if expires is None else {"expires_at": expires}))
-        self.state = pair.State(dict(PINS), {t: f.args for t, f in self.inputs.items()}, decision, history)
+        self.state = pair.State(dict(self.revisions), {t: f.args for t, f in self.inputs.items()}, decision, history)
         self.guard = pair.Authority(self.plan, digest(decision.raw), self.owner, self.observer, lambda: self.state,
                                     self.verify, run=456)
         self.enter_context(patch.dict(os.environ, pair.OWNER | dict(
             TARGET=TARGETS[0], MODE="replay" if phase == "pair_replay" else "online",
             PHASE=phase, ROUTE=route, RUNNER_NAME="new-worker", RUNNER_ARCH="ARM64", RUNNER_OS="macOS",
-            GITHUB_RUN_ID="456", GITHUB_SHA=PINS["qlirgo_controller"],
-            GITHUB_WORKFLOW_SHA=PINS["qlirgo_controller"])))
+            GITHUB_RUN_ID="456", GITHUB_SHA=self.revisions["qlirgo_controller"],
+            GITHUB_WORKFLOW_SHA=self.revisions["qlirgo_controller"])))
         self.events = []
         self.tick = 2.0
         self.get = self.enter_context(patch.object(pair.web, "get", side_effect=[OK]))
@@ -118,8 +118,13 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual([call.args[0] for call in fx.get.call_args_list],
                              [URLS["approval"], *URLS.values()])
             job.seal()
+            seal, = [e for e in fx.events if e.get("stage") == "seal"]
+            self.assertEqual((seal["at"], seal["decision"], seal["run"], seal["runner"]),
+                             (141, fx.guard.approval_id, 456, os.environ["RUNNER_NAME"]))
             final = []
-            fx.guard.finish([fx.record(1, run=456)], final)
+            fx.advance(1)
+            fx.guard.finish([fx.record(1, run=456, runner=os.environ["RUNNER_NAME"],
+                                       started=141, completed=142)], final)
             reads = [e for e in fx.events if e.get("stage") == "acquisition"]
             self.assertEqual([(e["attempt"], e["outcome"]) for e in reads],
                              [(1, "retry"), (2, "verified")] + [(1, "verified")] * 3)
@@ -278,6 +283,31 @@ class Rehearsal(unittest.TestCase):
         with Session() as fx, patch.dict(os.environ, GITHUB_RUN_ID="789"):
             with self.assertRaisesRegex(ValueError, "owner dispatch"):
                 fx.guard.matrix([])
+
+    def test_final_coverage_needs_this_jobs_successful_handoff(self):
+        for refusal in ("unstarted", "reading", "failed", "runner", "early", "fresh"):
+            with self.subTest(refusal=refusal), Session(missing=[1]) as fx:
+                runner = "unused"
+                if refusal != "unstarted":
+                    job = fx.select(fx.guard.matrix([])[0])
+                    runner = os.environ["RUNNER_NAME"]
+                    if refusal == "failed":
+                        fx.get.side_effect = [Response(22, 404)]
+                        with self.assertRaisesRegex(ValueError, "terminal"):
+                            job.read("artifact", URLS["artifact"])
+                    elif refusal != "reading":
+                        job.seal()
+                fx.advance(2)
+                result = fx.record(1, run=456, runner="other-fresh" if refusal == "runner" else runner,
+                                   started=139 if refusal == "early" else 141, completed=142)
+                audit = []
+                if refusal == "fresh":
+                    fx.guard.finish([result], audit)
+                    self.assertEqual(sum(e["outcome"] == "accepted" for e in audit), 6)
+                else:
+                    with self.assertRaisesRegex(ValueError, "acquisition seal"):
+                        fx.guard.finish([result], audit)
+                    self.assertEqual(audit[-1], dict(stage="coverage", outcome="failed"))
 
     def test_final_coverage_requires_originals_and_current_run(self):
         with Session(missing=[1]) as fx:

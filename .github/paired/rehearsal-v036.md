@@ -2,7 +2,7 @@
 
 This is the pre-freeze experiment for [#407](https://github.com/MGYamada/qlirgo/issues/407)
 and [Qleisli #1494](https://github.com/MGYamada/Qleisli/issues/1494).
-The [controller review](https://github.com/MGYamada/Qleisli/blob/1db6b17a174b61aa7bf2401ab792a795b5188b75/release/v0.3.6-pair-review.md)
+The [controller review](https://github.com/MGYamada/Qleisli/blob/513750e52ac9cf6c001dcdb020aa34dddc4ce5d0/release/v0.3.6-pair-review.md)
 defines the plans and the proposed authority for resuming work. This rehearsal
 uses test keys and no production dispatch. The draft controller has no live
 workflow, installer invocation or publication permission.
@@ -37,6 +37,22 @@ receipt set lacked Apple Silicon prebuilt `fresh_offline`. The test
 refused a new `online` job and a final report without the offline result.
 It accepted the union only after a fresh observation in the selected run.
 Reusing a runner, job, result or different executable fails.
+
+### Binding a measurement to its acquisition
+
+Five negative fixtures originally passed final coverage. They presented
+fresh-looking signed results for an unstarted job, an unfinished read,
+a failed read, a different runner and a measurement that began too early.
+The [controller](pair036.py) now records the verified handoff for each
+target and mode. Final coverage checks the dispatch, decision, plan, runner
+and earliest possible measurement time. The retained event identifies the
+handoff and omits response bodies and URLs. Earlier successes still need
+their original receipts and the explicit follow-up decision.
+
+The rehearsal stores these bindings in the same process. A production
+matrix would need independently authenticated records from the actual
+workers. A locally generated event cannot authorize a job on another host.
+The proposed read limits and combinations across runs remain on hold.
 
 ## Recovery across every job
 
@@ -189,10 +205,65 @@ archives matched only in the latter pair. Keep this control separate
 from the registry comparison. Neither experiment grants installed
 qualification or changes the release build flags.
 
+## Rehearse the unpublished pair on native hosts
+
+The [source job](../workflows/ci.yml) tests matching 0.3.6 inputs in
+parallel with the registry control. It stages the 19-file companion edit,
+reconstructs the upstream support tree from the reviewed Git base and
+verifies all 311 files in the Cargo package. The companion stays
+unpublished. Both lockfiles supply the public dependency cache. Every
+build has a new working tree, Cargo home and target directory.
+
+[The source comparison](check_candidate036.py) puts verified support
+inside each workspace. Cargo can then identify it relative to the workspace
+without sharing a directory across builds. Check the exact resolved manifest
+and frozen lock, compare the compiler metadata for both libraries and all
+four tools, and compare two clean builds under each path setting. The
+remapped pair uses `--remap-path-prefix=<fresh root>=/build`. Original bytes
+determine equality. Differences after replacing path strings are diagnostic.
+Release build flags stay unchanged.
+
+On each Mac build for the native architecture with a deployment target of
+11.0. On Linux run the provisioning tests for both GNU and musl and package
+the static musl executables. Verify the platform, archive inventory and
+exact bytes and version reports of each unpacked and temporarily installed
+tool. Repeat the actual `install.sh` invocation with local fixture responses.
+No installed receipt can transfer across different executable bytes.
+
+The artifact `pair-source-036-<runner>-<commit>-<attempt>` retains four
+JSON files for 14 days. Check the artifact digest before opening it.
+
+| Record | Review |
+| --- | --- |
+| `plans.json` | Six synthetic plans with selected product and controller commits, four phase links and 30 required observations. The signed host inputs use disposable fixtures. |
+| `installer.json` | The selected helper and linked package, tested targets, request digest, authorization counts and recovery digest. |
+| `recovery.json` | Each simulated interruption, attempted reads, verified acquisition and final coverage. |
+| `source.json` | Three record digests, actual support package, compiler and build metadata, executable and archive identities and temporary installation checks. |
+
+Use the original, clean 0.3.5 development checkout as `peer` and the
+upstream controller below as `upstream`. Include at least four commits of
+upstream history. Prepare the native Rust 1.99.1 toolchain and the
+distribution target as in the workflow. Use fresh external paths.
+
+```sh
+source=$(git -C "$peer" rev-parse HEAD)
+cargo fetch --locked --manifest-path "$peer/Cargo.toml"
+cargo fetch --locked --manifest-path "$upstream/Cargo.toml"
+candidate=$(python3 -B "$peer/scripts/stage_v036.py" "$source" --root "$peer")
+git -C "$peer" worktree add --detach "$work" "$candidate"
+MACOSX_DEPLOYMENT_TARGET=11.0 CARGO_NET_OFFLINE=true \
+  python3 -I -B "$work/.github/paired/check_candidate036.py" \
+  "$upstream" "$source" "$target" "$reports"
+```
+
+The support projection lacks the final proof and release records. Repeat
+the [complete local source procedure](../../docs/releasing.md#local-link-and-documentation-replay)
+and later qualify the signed products and published packages separately.
+
 ## Reproduce
 
 Select the matching upstream checkout at
-`1db6b17a174b61aa7bf2401ab792a795b5188b75`. From the qlirgo root, use
+`513750e52ac9cf6c001dcdb020aa34dddc4ce5d0`. From the qlirgo root, use
 Rust 1.99.1 and a populated Cargo cache. The local comparison above used
 `CARGO_PROFILE_RELEASE_STRIP=none` and `commit=992e642f4deeae57c906b2ac8626cce0f5a434cf`.
 CI compares the actual tested revision with the normal strip setting.

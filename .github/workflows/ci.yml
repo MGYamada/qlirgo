@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MGYamada/Qleisli
-          ref: 1db6b17a174b61aa7bf2401ab792a795b5188b75
+          ref: 513750e52ac9cf6c001dcdb020aa34dddc4ce5d0
           sparse-checkout: scripts
           path: upstream
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
       - name: Rehearse signed inputs and interruption recovery offline
         run: |
           test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C upstream rev-parse HEAD)" = "1db6b17a174b61aa7bf2401ab792a795b5188b75"
+          test "$(git -C upstream rev-parse HEAD)" = "513750e52ac9cf6c001dcdb020aa34dddc4ce5d0"
           python3 -I -B peer/.github/paired/test_pair036.py upstream
       - name: Check the selected helper before signing and after each simulated interruption
         run: |
@@ -87,6 +87,69 @@ jobs:
             pair-review/installer.json
             pair-review/recovery.json
             pair-review/builds.json
+          if-no-files-found: error
+          retention-days: 14
+
+  pair-source:
+    name: Compare unpublished v0.3.6 tools on ${{ matrix.os }}
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: 513750e52ac9cf6c001dcdb020aa34dddc4ce5d0
+          # Includes the exact Git base of the support-only version plan.
+          fetch-depth: 4
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          persist-credentials: false
+      - name: Check controllers and fetch both locked dependency sets
+        run: |
+          test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C upstream rev-parse HEAD)" = "513750e52ac9cf6c001dcdb020aa34dddc4ce5d0"
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" "$TARGET"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install --yes musl-tools
+            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc' >> "$GITHUB_ENV"
+          fi
+          cargo fetch --locked --manifest-path peer/Cargo.toml
+          cargo fetch --locked --manifest-path upstream/Cargo.toml
+      - name: Verify the helper, build twice per setting and exercise the offline installer fixture
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          candidate=$(python3 -B peer/scripts/stage_v036.py "$GITHUB_SHA" --root peer)
+          python3 -B peer/scripts/stage_v036.py "$GITHUB_SHA" --root peer --verify "$candidate" --json
+          git -C peer worktree add --detach "$RUNNER_TEMP/companion" "$candidate"
+          python3 -I -B "$RUNNER_TEMP/companion/.github/paired/check_candidate036.py" \
+            upstream "$GITHUB_SHA" "$TARGET" source-review
+      - name: Retain only the source comparison and synthetic reviews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pair-source-036-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: source-review/*.json
           if-no-files-found: error
           retention-days: 14
 

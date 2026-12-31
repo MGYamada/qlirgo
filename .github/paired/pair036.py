@@ -57,6 +57,7 @@ class Authority:
     verify_original: Callable[[bytes, dict, dict], bool]
     run: int
     _started: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    _sealed: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def claim(self, target, mode, runner, events):
         """One acquisition per selected job in this controller. Failures also consume it."""
@@ -65,6 +66,12 @@ class Authority:
             events.append(dict(stage="acquisition", target=target, mode=mode, outcome="duplicate"))
             raise ValueError("reused runner or job has already started")
         self._started[cell] = runner
+
+    def _record_seal(self, target, mode, runner, at):
+        """Bind this simulation's final observations to successful local handoffs."""
+        cell = (target, mode)
+        require(self._started.get(cell) == runner and cell not in self._sealed, "unclaimed or duplicate seal")
+        self._sealed[cell] = (self.run, self.approval_id, identity(self.plan), runner, at)
 
     def inspect(self, events, *, final=None):
         """Rebuild from current signed files. Neither the matrix nor a prior success is trusted."""
@@ -95,12 +102,24 @@ class Authority:
             require({digest(s.raw) for s, _ in received} == set(decision["accepted"]),
                     "previous observations changed")
             received.extend(final)
-        missing = review.verify_set(current, decision, received, self.observer_key, self.verify_original,
+        observed = {}
+
+        def recheck(raw, record, host):
+            if record["run"] == self.run:
+                observed[record["target"], record["mode"]] = record["runner"], record["started"]
+            return self.verify_original(raw, record, host)
+
+        missing = review.verify_set(current, decision, received, self.observer_key, recheck,
                                     int(time.time()), events, scope=scope, complete=complete)
         for entry in events:
             if entry.get("outcome") == "accepted":
                 require((entry["run"] == self.run) == (entry["record"] not in decision["accepted"]),
                         "wrong or reused dispatch")
+        if complete:
+            for cell, (runner, started) in observed.items():
+                seal = self._sealed.get(cell)
+                require(seal and seal[:4] == (self.run, self.approval_id, identity(current), runner)
+                        and seal[4] <= started, "measurement lacks a matching prior acquisition seal")
         require(decision["issued_at"] <= time.time() < decision["expires_at"], "validation expired")
         return state, decision, missing
 
@@ -257,6 +276,9 @@ class Acquisition:
         # expires_at is the derived handoff deadline, not a signed file. A
         # shorter owner window must reach the actual installer as well.
         verified["expires_at"] = min(verified["expires_at"], expiry, latest)
-        require(verified["acquired_at"] < verified["expires_at"], "handoff already expired")
-        event["outcome"] = "verified"
+        at = int(self.now()[0])
+        require(verified["acquired_at"] <= at < verified["expires_at"], "handoff already expired")
+        self.authority._record_seal(target, self.job[1], self.job[-1], at)
+        event.update(outcome="verified", target=target, mode=self.job[1], runner=self.job[-1], at=at,
+                     run=self.authority.run, decision=self.authority.approval_id, handoff=identity(verified))
         return verified
