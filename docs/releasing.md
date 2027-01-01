@@ -21,10 +21,14 @@ Keep the registry manifests at the latest published pair until the
 Qleisli 0.3.6 support package is available. Prepare the two child commits
 below from a reviewed main revision. Preserve the replayed Qleisli commit
 in the candidate history. Push the generated companion to the separate
-`codex/v036-source-pair-r2` branch in qlirgo. Leave it unmerged. Preserve
-the first selection on `codex/v036-source-pair` for comparison. Its
-documentation limit messages repeated a period before the entry location.
-The push to the new branch runs the
+`codex/v036-source-pair-r3` branch in qlirgo. Leave it unmerged. Generate
+both commits again from main after the January Actions updates in both
+repositories. Preserve `codex/v036-source-pair` and
+`codex/v036-source-pair-r2` for comparison. The first selection repeated
+a period before the entry location in documentation limit messages.
+The second predates the Actions updates.
+
+Pushing the new branch runs the
 [selection job](../.github/workflows/v036-source-pair.yml), which reconstructs
 both commits using the stored record. That comparison checks the selected
 bytes. Replay the examples and theorem separately before selecting them.
