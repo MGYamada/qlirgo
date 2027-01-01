@@ -2,7 +2,7 @@ name: Verify the unpublished v0.3.6 pair
 
 on:
   push:
-    branches: [codex/v036-source-pair-r2]
+    branches: [codex/v036-source-pair-r3]
   workflow_dispatch:
     inputs:
       companion:
@@ -52,7 +52,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git cat-file -t "$COMPANION")" = commit
           if [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
-            git merge-base --is-ancestor "$COMPANION" origin/codex/v036-source-pair-r2
+            git merge-base --is-ancestor "$COMPANION" origin/codex/v036-source-pair-r3
           fi
           base=$(git rev-parse "$COMPANION~2")
           git merge-base --is-ancestor "$base" origin/main
