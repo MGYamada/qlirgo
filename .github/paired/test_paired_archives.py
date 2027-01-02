@@ -86,7 +86,7 @@ class PairedArtifacts(unittest.TestCase):
     def test_published_tags_select_their_own_installer_and_legal_files(self):
         peer = HERE.parents[1]
         records = []
-        for versions in (checked.VERSIONS, checked.V035):
+        for versions in (checked.VERSIONS, checked.V035, checked.V036):
             oid = checked.SIGNED_RELEASES[versions.qlirgo]
             commit = subprocess.check_output(["git", "--no-replace-objects", "rev-parse",
                                               oid + "^{commit}"], cwd=peer, text=True).strip()
@@ -96,9 +96,10 @@ class PairedArtifacts(unittest.TestCase):
             for name in ("LICENSE", "NOTICE", "install.sh"):
                 self.assertEqual(documents[name], subprocess.check_output(
                     ["git", "--no-replace-objects", "show", commit + ":" + name], cwd=peer))
-            other = checked.V035 if versions == checked.VERSIONS else checked.VERSIONS
-            with self.assertRaisesRegex(RuntimeError, "companion version"):
-                checked.tag(peer, approval, versions=other)
+            for other in (checked.VERSIONS, checked.V035, checked.V036):
+                if other != versions:
+                    with self.assertRaisesRegex(RuntimeError, "companion version"):
+                        checked.tag(peer, approval, versions=other)
             with self.assertRaisesRegex(RuntimeError, "companion tag"):
                 checked.tag(peer, dict(approval, commit="a" * 40), versions=versions)
         for name in ("NOTICE", "install.sh"):
