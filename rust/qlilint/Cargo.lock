@@ -258,9 +258,9 @@ dependencies = [
 
 [[package]]
 name = "qleisli-tooling"
-version = "0.3.5"
+version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b96021617b157feff84ad1f17b3cd935b0d69916fb13b36a1e2a528d91ffa82e"
+checksum = "fd9ae7e0d26793eab9610dc32aab076a0d1043ac08ac03879e547a5e408a0bf4"
 dependencies = [
  "rustix",
  "toml",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "qlilint-engine"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "libc",
  "libproc",

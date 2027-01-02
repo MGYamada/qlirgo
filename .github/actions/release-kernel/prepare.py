@@ -74,6 +74,20 @@ RELEASES = {
             "68cadf12e4cf03663c91c6dd4f90e3766e04a5b266e9aa5d2923ba4efbf4c931",
         ),
     },
+    "0.3.6": {  # Qleisli 7b8cbc37c
+        "x86_64-unknown-linux-gnu": (
+            "55b01f06290d25319d6797a9abf7a51f88fc3606946fbf62aadfb9e52b3316bd",
+            "f52d385f57976133771611a735f2d735377071aab0b9123bd2c9a43434ade889",
+        ),
+        "aarch64-apple-darwin": (
+            "a71949fcf08c27baa3c202a5ac19b41ce5eb123a6c4d8e27a952dea35baee9c4",
+            "15d60b2f7a345027bd6dbf696fe2b719a5a58c2d77ab1639ffcdcb92c7f0d44c",
+        ),
+        "x86_64-apple-darwin": (
+            "aafb4282b56e5140c9c94c19a961dbaa3e7dbc9009061b3c39cf0cf1e4a6e629",
+            "5fd72b943be02ba1e1f62e28927aed64d8b98b627d2c717dad2f70d219f6d645",
+        ),
+    },
 }
 
 

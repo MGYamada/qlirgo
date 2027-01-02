@@ -19,8 +19,8 @@ from registry_handoff import RECEIPT, check_handoff, check_tracking, main as han
 from release_version import RegistryVersions
 from verify_published_registry import REGISTRY, TARGETS, TOOLS, installed_tools, main as registry_main, sha256, verify
 
-QLIRGO_CRATE = "qlirgo-0.3.5.crate"
-SUPPORT_CRATE = "qleisli-tooling-0.3.5.crate"
+QLIRGO_CRATE = "qlirgo-0.3.6.crate"
+SUPPORT_CRATE = "qleisli-tooling-0.3.6.crate"
 
 
 class DependencyAssociationTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class DependencyAssociationTests(unittest.TestCase):
             self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
         else:
             self.assertEqual(manifest["workspace"]["dependencies"]["qleisli"],
-                             {"package": "qleisli-tooling", "version": "=0.3.5"})
+                             {"package": "qleisli-tooling", "version": "=0.3.6"})
             with self.assertRaisesRegex(RuntimeError, "Expected the matching normalized qlirgo release root"):
                 dependency_root(self.metadata, self.manifest)
         self.manifest.write_text('[dependencies]\nqleisli={workspace=true}\n'
@@ -88,13 +88,12 @@ class DependencyAssociationTests(unittest.TestCase):
         self.assertEqual(dependency_root(self.metadata, self.manifest), self.source)
 
     def test_source_pair_rejects_compiler_substitution_and_overrides(self):
-        support = {"package": "qleisli-tooling", "version": "=0.3.2"}
-        candidate = dict(support, version="=0.3.3")
-        previous = dict(support, version="=0.3.4")
-        for version, expected, wrong in (("0.3.1", "=0.3.1", support), ("0.3.2", support, "=0.3.1"),
-                                         ("0.3.3", candidate, support),
-                                         ("0.3.4", previous, candidate),
-                                         ("0.3.5", dict(support, version="=0.3.5"), previous)):
+        pins = {"0.3.1": "=0.3.1"}
+        for version in ("0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6"):
+            pins[version] = {"package": "qleisli-tooling", "version": "=" + version}
+        for version, other in (("0.3.1", "0.3.2"), ("0.3.2", "0.3.1"), ("0.3.3", "0.3.2"),
+                               ("0.3.4", "0.3.3"), ("0.3.5", "0.3.4"), ("0.3.6", "0.3.5")):
+            expected, wrong = pins[version], pins[other]
             for name in ("qlirgo", "qlilint-engine"):
                 deps = {"qleisli": expected}
                 data = {"package": {"name": name, "version": version}, "dependencies": deps}
@@ -103,7 +102,7 @@ class DependencyAssociationTests(unittest.TestCase):
                 check_product_pin(data)
                 with self.assertRaises(RuntimeError):
                     check_product_pin(dict(data, patch={}))
-                exact = expected if isinstance(expected, dict) else support
+                exact = expected if isinstance(expected, dict) else wrong
                 for pin in (wrong, exact["version"], dict(exact, path="../local"),
                             dict(exact, version=exact["version"].removeprefix("="))):
                     deps["qleisli"] = pin
@@ -316,7 +315,7 @@ class DependencyAssociationTests(unittest.TestCase):
 
 class SupportRegistryTests(unittest.TestCase):
     def setUp(self):
-        self.prepare_registry("0.3.5", "0.3.5")
+        self.prepare_registry("0.3.6", "0.3.6")
 
     def prepare_registry(self, product, support):
         self.versions = RegistryVersions(product, support)
@@ -775,7 +774,7 @@ class SupportRegistryTests(unittest.TestCase):
         prefix = self.manifest.parent / "installed"
         prefix.mkdir()
         (prefix / ".crates2.json").write_text(json.dumps({
-            "installs": {"qlirgo 0.3.5 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
+            "installs": {"qlirgo 0.3.6 (path+file:///fixture)": {"target": TARGETS[0], "bins": list(TOOLS)}}
         }))
         with self.assertRaisesRegex(RuntimeError, "exact crates.io qlirgo installation"):
             installed_tools(prefix, TARGETS[0], "fixture compiler", {})

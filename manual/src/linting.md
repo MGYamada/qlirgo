@@ -4,7 +4,7 @@ For a qrate without dependencies, `qlirgo lint` checks the source with
 Qleisli before reporting advisories. Use the same native checker as
 `qlirgo check`. The lint catalog and explanations also work outside a project.
 
-In 0.3.5, a root with local dependencies gets
+In 0.3.6, a root with local dependencies gets
 [syntax-only linting](commands.md#local-dependencies). The same policy and
 warning controls apply. Rules that need resolved imports or checked gate
 identities are skipped. In `qlilint --list-rules` these rules carry

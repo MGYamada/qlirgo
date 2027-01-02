@@ -19,6 +19,9 @@ import verify_stdlib_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "a" * 40
+# Rebuild the original local link from the last 0.3.5 registry tree.
+REHEARSAL_PARENT = "72b65c89a7c2a6498e3ec15e3b2e3f53db0a403b"
+PRODUCT = "7b8cbc37c04b86e091ea411fb245b13b49c8184e"
 
 
 class RehearsalOutput(unittest.TestCase):
@@ -41,6 +44,34 @@ class RehearsalOutput(unittest.TestCase):
         self.assertEqual(err.getvalue().splitlines(), ["source comparison", "installation checks"])
 
 
+class RegistryReplay(unittest.TestCase):
+    def test_signed_product_replays_the_selected_examples_and_proof_with_new_tools(self):
+        # Preserve the evidence from the separate source branch even in a main-only checkout.
+        source = ROOT / "docs/v036"
+        old_plan = (source / "stdlib-plan.json").read_bytes()
+        old_record = (source / "stdlib-record.json").read_bytes()
+        self.assertEqual(sha256(old_plan).hexdigest(),
+                         "ad64cde607302af6f2523f6594914b57f4a16b7f9999b33fae65e475291c201b")
+        self.assertEqual(sha256(old_record).hexdigest(),
+                         "0d2a62ee2055295d86cea571c366fe899e420340a94d889d4d6fc9ad5dff1bd8")
+        expected = json.loads(old_plan)
+        expected["qleisli_commit"] = expected["proof"]["qleisli_commit"] = PRODUCT
+        plan = (ROOT / candidate.PLAN).read_bytes()
+        self.assertEqual(json.loads(plan), expected)
+
+        trial = json.loads(old_record)
+        trial["qleisli_commit"] = trial["proof"]["qleisli_commit"] = PRODUCT
+        trial["plan_sha256"] = "sha256:" + sha256(plan).hexdigest()
+        record = json.loads((ROOT / candidate.RECORD).read_bytes())
+        tools = record.pop("tools")
+        previous = trial.pop("tools")
+        self.assertEqual(set(tools), {"checker", "qleisli", "qlirgo"})
+        for name, digest in tools.items():
+            self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
+            self.assertNotEqual(digest, previous[name])
+        self.assertEqual(record, trial)
+
+
 class SourcePair(unittest.TestCase):
     def git(self, *command):
         return subprocess.check_output(["git", "--no-replace-objects", *command], cwd=self.root)
@@ -53,7 +84,9 @@ class SourcePair(unittest.TestCase):
         for name in candidate.INPUTS + candidate.GUARDS:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes((ROOT / name).read_bytes())
+            path.write_bytes(subprocess.check_output(
+                ["git", "--no-replace-objects", "show", f"{REHEARSAL_PARENT}:{name}"], cwd=ROOT,
+            ))
             path.chmod(0o644)
         self.git("add", ".")
         self.source = self.commit()

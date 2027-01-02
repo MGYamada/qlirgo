@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## qlirgo 0.3.6 — 2027-01-02
+
+- Pin all four workspaces to [qleisli-tooling 0.3.6](https://crates.io/crates/qleisli-tooling/0.3.6).
+  Match each native checker to the [Qleisli 0.3.6 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.6).
+  The public package contains `qlirgo`, `qlilint`, `qlifmt` and `qlidoc`.
+  The three engine crates remain development-only.
+- Replay the two standard library examples and the Fourier theorem against
+  the released Qleisli tools and registry-linked qlirgo. Preserve the
+  [source rehearsal](docs/v036/stdlib-record.json) for comparison.
 
 - Keep the original width location and the entry and call locations in
   documentation limit diagnostics. Separate the sentences with one period

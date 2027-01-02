@@ -183,7 +183,7 @@ def verify_latest(version, previous, latest_tag, before_promotion=False, *, pinn
     if not latest_tag:
         raise ValueError("Strict verification requires the observed Latest tag")
     if before_promotion:
-        retained = {"0.3.3": "0.3.2", "0.3.4": "0.3.3", "0.3.5": "0.3.4"}
+        retained = {"0.3.3": "0.3.2", "0.3.4": "0.3.3", "0.3.5": "0.3.4", "0.3.6": "0.3.5"}
         if version not in retained or previous != retained[version] or latest_tag != "v" + previous:
             raise ValueError("Before promotion verify the release against its retained default")
     elif (latest_tag == "v" + version) == is_prerelease(version):
