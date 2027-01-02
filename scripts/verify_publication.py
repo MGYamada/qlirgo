@@ -48,6 +48,7 @@ SIGNER_INVENTORIES = {
 SIGNED_RELEASES = {
     "0.3.4": "c20ab5554ca20adcec4218ac1c89dc1f9d5e853d",
     "0.3.5": "f45b0c1e29b7b5a1bf4844133d81dcf79d03bb5d",
+    "0.3.6": "8b6a3160627124b6273c032c6ede4802c2c872aa",
 }
 
 

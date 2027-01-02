@@ -66,6 +66,13 @@ authorizations for each phase. Keep the 24-hour limit. The 0.3.5
 workflow and the offline recovery experiments confer no authority on
 a new release. Repeat the default checks after separate promotion.
 
+The [published package](https://crates.io/crates/qlirgo/0.3.6) has SHA-256
+`ee74092a6574909baf45fe60044642983095ea46f5f5d1abed13e8c08af7c3e2`.
+Compare the retained [installation checks](https://github.com/MGYamada/qlirgo/actions/runs/53281074500)
+and [signed source](https://github.com/MGYamada/qlirgo/tree/20695332aa5516852f56332d4c82b4bdf27ba496).
+Follow the [public pair procedure](../.github/paired/v036.md) to verify
+both routes against the original Qleisli public replay on each host.
+
 ### Reproduce the pre-publication checks
 
 Review the [pre-signing rehearsal](../.github/paired/rehearsal-v036.md)

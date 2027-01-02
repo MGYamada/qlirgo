@@ -41,6 +41,25 @@ jobs:
           cargo fetch --locked --manifest-path "$RUNNER_TEMP/tagged-helper/Cargo.toml"
           python3 -I -B peer/.github/paired/check_tagged_installer.py
 
+  published-pair-036:
+    name: Check published v0.3.6 pair inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MGYamada/Qleisli
+          ref: ac051cf77a6e00dafb42f62d5476f6af8ef3ecf2
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: peer
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the inventory and exercise signed fixtures without installing a package
+        run: python3 -I -B peer/.github/paired/test_published036.py
+
   pair-preflight:
     name: Rehearse v0.3.6 pair on ${{ matrix.os }}
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'

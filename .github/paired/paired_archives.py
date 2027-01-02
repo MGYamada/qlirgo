@@ -30,10 +30,12 @@ RELEASES = "https://api.github.com/repos/" + REPO + "/releases/"
 ORIGIN = "https://github.com/" + REPO + "/releases/"
 VERSIONS = RegistryVersions(VERSION, VERSION)
 V035 = RegistryVersions("0.3.5", "0.3.5")
+V036 = RegistryVersions("0.3.6", "0.3.6")
+DEFAULTS = {V035: (490308360, "v0.3.4"), V036: (499974892, "v0.3.5")}
 
 
 def layout(versions):
-    require(versions in (VERSIONS, V035), "Unsupported published pair")
+    require(versions in (VERSIONS, V035, V036), "Unsupported published pair")
     label = "v" + versions.qlirgo
     names = {"install.sh", "SHA256SUMS", *(bundle_name(t, versions.qlirgo) + ".tar.gz" for t in PREBUILT)}
     return label, RELEASES + "tags/" + label, ORIGIN + "download/" + label + "/", names
@@ -76,7 +78,7 @@ def archive_identity(data):
 def tag(root, approval, *, versions=None):
     # The plan supplies a tag object. Never infer the product from the
     # controller's Cargo.toml or allow a plan to cross workflow versions.
-    selected = next((pair for pair in (VERSIONS, V035)
+    selected = next((pair for pair in (VERSIONS, V035, V036)
                      if SIGNED_RELEASES[pair.qlirgo] == approval["tag_object"]), None)
     require(selected is not None and versions in (None, selected), "Wrong signed companion version")
     versions = selected
@@ -106,15 +108,20 @@ def public_read(operation, *args, **kwargs):
 def anonymous(url, limit, *, versions=VERSIONS):
     _, api, download, names = layout(versions)
     allowed = {api, *(download + name for name in names)}
-    if versions == V035:
+    if versions in DEFAULTS:
         allowed.add(RELEASES + "latest")
     require(url in allowed and 0 < limit <= LIMIT,
             "Unexpected anonymous release request")
-    raw = public_read(subprocess.check_output, [
+    request = [
         "/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", "--location",
         "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "4", "--connect-timeout", "20",
-        "--max-time", "270", "--max-filesize", str(limit), "--user-agent", f"qlirgo-{versions.qlirgo}-verification", url],
-        env={"LC_ALL": "C"}, timeout=280)
+        "--max-time", "270", "--max-filesize", str(limit), "--user-agent", f"qlirgo-{versions.qlirgo}-verification", url]
+    options = dict(env={"LC_ALL": "C"}, timeout=280)
+    # Preserve historical read handling without opting v0.3.6 into any retry policy.
+    if versions == V036:
+        raw = subprocess.check_output(request, **options)
+    else:
+        raw = public_read(subprocess.check_output, request, **options)
     require(0 < len(raw) <= limit, "Bad public download length")
     return raw
 
@@ -122,11 +129,13 @@ def anonymous(url, limit, *, versions=VERSIONS):
 def release(root, directory, approval, *, versions=VERSIONS):
     documents = tag(root, approval, versions=versions)
     label, api, download, names = layout(versions)
-    if versions == V035:
+    if versions in DEFAULTS:
+        previous, label_before = DEFAULTS[versions]
         latest = decode(anonymous(RELEASES + "latest", 2 << 20, versions=versions))
-        require(latest["id"] == 490308360 and latest["tag_name"] == "v0.3.4"
-                and latest["html_url"] == ORIGIN + "tag/v0.3.4"
-                and latest["draft"] is latest["prerelease"] is False, "Different qlirgo default")
+        require(latest["id"] == previous and latest["tag_name"] == label_before
+                and latest["html_url"] == ORIGIN + "tag/" + label_before
+                and latest["draft"] is latest["prerelease"] is False
+                and (versions != V036 or latest.get("immutable") is True), "Different qlirgo default")
     metadata = decode(anonymous(api, 2 << 20, versions=versions))
     expected = approval["assets"]
     require(set(expected) == names and type(approval["id"]) is int and approval["id"] > 0

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Record the [qlirgo 0.3.6 publication](https://crates.io/crates/qlirgo/0.3.6)
+  and [three-host installation checks](https://github.com/MGYamada/qlirgo/actions/runs/53281074500).
+  Pin the signed tag, Cargo builds and native archives for
+  [public pair trials](.github/paired/v036.md) with a 24-hour limit.
+  Keep replay, issuance, activation and promotion separate.
+
 ## qlirgo 0.3.6 — 2027-01-02
 
 - Pin all four workspaces to [qleisli-tooling 0.3.6](https://crates.io/crates/qleisli-tooling/0.3.6).
