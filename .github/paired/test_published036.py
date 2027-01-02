@@ -1,9 +1,12 @@
 """Exercise authenticated pair inputs with disposable keys and synthetic payloads."""
 import base64
+from contextlib import redirect_stderr
 from copy import deepcopy
 from email.utils import formatdate
+import io
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pair036_inputs as selected
 import pair036_run as native
 from pair036_inputs import assets, clock, common, digest, encode, pair, pin, public
+from check_ratification_packet import PacketError
 import test_v033_acquisition as fixtures
 from native_companion import ARCHIVE, GNU, TARGETS
 from v036_pair import SUPPORT, VERSION
@@ -28,6 +32,72 @@ def matrix(plan):
 
 
 class PublishedInputs(unittest.TestCase):
+    def read_comment(self, code, metadata, *, version=None):
+        body = b'{"example":"sentinel"}\r\n'
+        if version is None:
+            version = subprocess.CompletedProcess([], 0, b"curl 8.7.1 (test)\n", b"")
+        result = subprocess.CompletedProcess([], code, body, metadata)
+        log = io.StringIO()
+        with patch.object(subprocess, "run", side_effect=[version, result]) as run, redirect_stderr(log):
+            if code:
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    selected.comment(selected.REVIEW)
+                self.assertEqual(error.exception.returncode, code)
+                self.assertEqual(error.exception.cmd, "approval GET")
+            else:
+                self.assertEqual(selected.comment(selected.REVIEW), body)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0].args[0], ["/usr/bin/curl", "--disable", "--version"])
+        command = run.call_args.args[0]
+        self.assertEqual(command[:-3], [
+            "/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", "--proto", "=https",
+            "--max-time", "25", "--max-filesize", "1048576"])
+        self.assertEqual(command[-3], "--write-out")
+        self.assertEqual(command[-2], "%{stderr}%{http_code}\n%{http_version}\n%header{x-ratelimit-remaining}\n"
+                                      "%header{x-ratelimit-reset}\n%header{retry-after}\n")
+        self.assertEqual(command[-1], "https://api.github.com/" + selected.REVIEW)
+        self.assertEqual(run.call_args.kwargs, dict(timeout=30, env={"LC_ALL": "C"}, capture_output=True))
+        self.assertEqual(len(log.getvalue().splitlines()), 1)
+        self.assertNotIn("sentinel", log.getvalue())
+        self.assertNotIn("https:", log.getvalue())
+        return log.getvalue()
+
+    def test_approval_one_get_preserves_exact_response(self):
+        log = self.read_comment(0, b"200\n2\n59\n1800000000\n\n")
+        self.assertIn("curl=8.7.1 exit=0 http_status=200 http_version=2", log)
+        self.assertRegex(log, r"elapsed_ms=\d+ remaining=59 reset_utc_epoch=1800000000 retry_after_seconds=unknown")
+
+    def test_approval_reports_http_and_curl_failures_without_retry(self):
+        for code, status in [(56, "403"), (22, "404"), (56, "429"), (56, "503"), (56, "000"), (56, "200")]:
+            with self.subTest(code=code, status=status):
+                log = self.read_comment(code, status.encode() + b"\n2\n0\n1800000000\n60\n")
+                self.assertIn(f"exit={code} http_status={status} ", log)
+                self.assertIn("remaining=0 reset_utc_epoch=1800000000 retry_after_seconds=60", log)
+
+    def test_approval_diagnostics_never_decide_or_echo_untrusted_text(self):
+        for version in (OSError("sentinel"), subprocess.TimeoutExpired(["sentinel"], 5),
+                        subprocess.CompletedProcess([], 1, b"curl sentinel", b"sentinel")):
+            log = self.read_comment(0, b"", version=version)
+            self.assertIn("curl=unknown exit=0 http_status=unknown", log)
+        self.read_comment(0, b"302\n1.1\n\n\n\n")
+        self.read_comment(0, b"200\n2\nsentinel\n0\n\nextra\n")
+        log = self.read_comment(56, b"403\n2\nsentinel\nsentinel\n::error::sentinel\n")
+        self.assertIn("remaining=unknown reset_utc_epoch=unknown retry_after_seconds=unknown", log)
+        with patch.object(subprocess, "run") as run, self.assertRaises(PacketError):
+            selected.comment(selected.REVIEW + "?other")
+        run.assert_not_called()
+
+    def test_approval_timeout_hides_payload(self):
+        version = subprocess.CompletedProcess([], 0, b"curl 8.7.1 (test)", b"")
+        timeout = subprocess.TimeoutExpired(["sentinel"], 30, output=b"sentinel")
+        log = io.StringIO()
+        with patch.object(subprocess, "run", side_effect=[version, timeout]) as run, redirect_stderr(log):
+            with self.assertRaises(subprocess.TimeoutExpired) as error:
+                selected.comment(selected.REVIEW)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("exit=timeout http_status=unknown", log.getvalue())
+        self.assertNotIn("sentinel", str(error.exception) + log.getvalue())
+
     def test_original_inventory_and_controller(self):
         fixed = selected.publication()
         self.assertEqual(fixed["peer"]["id"], 507446445)

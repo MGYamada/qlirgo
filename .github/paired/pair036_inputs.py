@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,12 +47,53 @@ def publication():
     return fixed
 
 
+def _curl_version(curl, env):
+    try:
+        version = subprocess.run(curl + ["--version"], env=env, timeout=5, capture_output=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+    match = re.match(rb"curl ([0-9]+\.[0-9]+\.[0-9]+) ", version.stdout)
+    return match[1].decode("ascii") if version.returncode == 0 and match else "unknown"
+
+
+def _report_approval_get(client, code, start, metadata):
+    """Keep diagnostics separate from the approval bytes and decision."""
+    def number(value, pattern=rb"[0-9]{1,12}"):
+        return value.decode("ascii") if re.fullmatch(pattern, value) else "unknown"
+
+    elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
+    parts = metadata.split(b"\n")
+    if len(parts) != 6 or parts[-1]:
+        parts = [b""] * 5
+    status = number(parts[0], rb"[0-9]{3}")
+    protocol = number(parts[1], rb"[0-9](?:\.[0-9])?")
+    print(f"approval_get curl={client} exit={code} http_status={status} "
+          f"http_version={protocol} elapsed_ms={elapsed_ms} remaining={number(parts[2])} "
+          f"reset_utc_epoch={number(parts[3])} retry_after_seconds={number(parts[4])}",
+          file=sys.stderr, flush=True)
+
+
 def comment(path):
     require(path == REVIEW, "Different requirements review")
-    return subprocess.check_output([
-        "/usr/bin/curl", "--disable", "--no-netrc", "--silent", "--fail", "--proto", "=https",
-        "--max-time", "25", "--max-filesize", "1048576", "https://api.github.com/" + REVIEW],
-        timeout=30, env={"LC_ALL": "C"})
+    env = {"LC_ALL": "C"}
+    curl = ["/usr/bin/curl", "--disable"]
+    client = _curl_version(curl, env)
+    # curl 8.7.1 can report exit 56 for an HTTP/2 error under --fail.
+    fields = ("%{stderr}%{http_code}\n%{http_version}\n%header{x-ratelimit-remaining}\n"
+              "%header{x-ratelimit-reset}\n%header{retry-after}\n")
+    start = time.monotonic_ns()
+    try:
+        result = subprocess.run(curl + [
+            "--no-netrc", "--silent", "--fail", "--proto", "=https",
+            "--max-time", "25", "--max-filesize", "1048576", "--write-out", fields,
+            "https://api.github.com/" + REVIEW], timeout=30, env=env, capture_output=True)
+    except subprocess.TimeoutExpired as exc:
+        _report_approval_get(client, "timeout", start, b"")
+        raise subprocess.TimeoutExpired("approval GET", exc.timeout) from None
+    _report_approval_get(client, result.returncode, start, result.stderr)
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, "approval GET")
+    return result.stdout
 
 
 def approval(plan):
