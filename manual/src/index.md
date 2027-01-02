@@ -1,6 +1,9 @@
 # qlirgo User Manual
 
-For this workshop, install the [standalone 0.3.5 bundle](installation.md#install-the-binary-bundle)
+Check the [release list](https://github.com/MGYamada/qlirgo/releases) before
+starting. Until 0.3.6 is available, use the [0.3.5 instructions](https://github.com/MGYamada/qlirgo/blob/v0.3.5/README.md#installation).
+
+For this workshop, install the [standalone 0.3.6 bundle](installation.md#install-the-binary-bundle)
 and [select the matching Qleisli checker](installation.md#select-the-native-checker).
 If you installed with Cargo, read the [pairing requirements](installation.md#install-with-cargo)
 before your first check.
@@ -34,7 +37,7 @@ The other three executables also work on explicitly selected inputs.
 | `qlilint` | Inspect the lint catalog or check Qleisli source under a policy. |
 | `qlidoc` | Generate Markdown and searchable HTML references, including a reference for the bundled standard library. |
 
-This manual follows the 0.3.5 release. The
+This manual follows the 0.3.6 release. The
 [installation guide](installation.md#choose-a-version) describes the
 available bundle versions and checker pairing.
 

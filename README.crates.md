@@ -19,8 +19,8 @@ for Clang and libclang. A versioned installation prefix keeps the tools together
 and avoids collisions with older installations.
 
 ```sh
-cargo install qlirgo --version '=0.3.5' --locked --bins --root "$HOME/.local/qlirgo-0.3.5"
-export PATH="$HOME/.local/qlirgo-0.3.5/bin:$PATH"
+cargo install qlirgo --version '=0.3.6' --locked --bins --root "$HOME/.local/qlirgo-0.3.6"
+export PATH="$HOME/.local/qlirgo-0.3.6/bin:$PATH"
 qlirgo --version
 ```
 
@@ -28,18 +28,18 @@ This command installs `qlirgo`, `qlilint`, `qlifmt`, and `qlidoc`.
 
 ### Pair with Qleisli before checking
 
-This crate links [qleisli-tooling 0.3.5](https://crates.io/crates/qleisli-tooling/0.3.5).
-Native checking with `qlirgo doctor` and `qlirgo check` requires [Qleisli 0.3.5](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.5)
+This crate links [qleisli-tooling 0.3.6](https://crates.io/crates/qleisli-tooling/0.3.6).
+Native checking with `qlirgo doctor` and `qlirgo check` requires [Qleisli 0.3.6](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.6)
 and authenticated registry records for your installation. Cargo installs the
 four tools. It cannot create these records. Follow the
-[registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.5/docs/offline-pair-qualification.md#ordinary-cargo-installation)
+[registry pairing procedure](https://github.com/MGYamada/qlirgo/blob/v0.3.6/docs/offline-pair-qualification.md#ordinary-cargo-installation)
 before running `doctor` or `check`. Both commands select the verified checker
 automatically. If you see `pair_qualification`, check the installation with
 the distributor. A checker override cannot repair missing or expired records.
 
 The tracked Cargo installation currently limits qualified native operations
-to `qlirgo doctor` and `qlirgo check`. Qlirgo 0.3.5 also binds
-[offline graph locks](https://github.com/MGYamada/qlirgo/blob/v0.3.5/docs/qrate-graph-contract.md)
+to `qlirgo doctor` and `qlirgo check`. Qlirgo 0.3.6 also binds
+[offline graph locks](https://github.com/MGYamada/qlirgo/blob/v0.3.6/docs/qrate-graph-contract.md)
 to this selected pair. It refuses native `qlirgo lint`, `qlirgo build`
 and `qlirgo doc --test`. Syntax-only linting of a graph root is available. Standalone `qlilint` checks nonempty sources with
 the matching native checker you select through `QLEISLI_KERNEL`. It operates
@@ -103,9 +103,9 @@ checker for these operations. QLT execution remains unavailable.
 The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerable artifacts. You can remove those two directories manually when no commands are writing to them.
 
 - [qlirgo User Manual](https://mgyamada.github.io/qlirgo/)
-- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.5/docs/specification.md)
-- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5)
-- [Rust API documentation](https://docs.rs/qlirgo/0.3.5) and [source repository](https://github.com/MGYamada/qlirgo)
+- [CLI and manifest specification](https://github.com/MGYamada/qlirgo/blob/v0.3.6/docs/specification.md)
+- [Binary bundles and Cargo-free installer](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.6)
+- [Rust API documentation](https://docs.rs/qlirgo/0.3.6) and [source repository](https://github.com/MGYamada/qlirgo)
 
 ## License
 

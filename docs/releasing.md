@@ -2,6 +2,72 @@
 
 ## Preparing the v0.3.6 candidate
 
+### Registry support crate for 0.3.6
+
+The bundle and each development engine pin [qleisli-tooling 0.3.6](https://crates.io/crates/qleisli-tooling/0.3.6)
+under the `qleisli` alias. The published library contains 311 files in
+1,181,067 bytes. Its SHA-256 is
+`fd9ae7e0d26793eab9610dc32aab076a0d1043ac08ac03879e547a5e408a0bf4`.
+Compare the [index](https://index.crates.io/ql/ei/qleisli-tooling), the
+[download](https://static.crates.io/crates/qleisli-tooling/qleisli-tooling-0.3.6.crate)
+and the [packaging inputs](https://github.com/MGYamada/Qleisli/tree/7b8cbc37c04b86e091ea411fb245b13b49c8184e/packaging/qleisli-tooling)
+at the signed [Qleisli v0.3.6 release](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.6).
+Verify every extracted file, including both manifests and the lockfile.
+The library has no CLI target. Keep the three engine crates private.
+
+Check all four locks with `cargo metadata --frozen --format-version=1` and
+`scripts/qleisli_dependency.py`. Each workspace must resolve the same
+registry archive without a local override. Preserve rustix 1.1.6 and
+libc 0.2.191. Audit the four manifests independently. On each host,
+the [checker action](../.github/actions/release-kernel/prepare.py)
+verifies the pinned download and the extracted checker. On macOS verify
+the code signature before execution.
+
+Replay the [two examples and Fourier theorem](#replaying-the-stdlib-verification-record)
+with the same clean Qleisli commit for runtime and proof,
+`7b8cbc37c04b86e091ea411fb245b13b49c8184e`. Use the Apple Silicon CLI and
+checker from that signed package. Build qlirgo with the registry locks,
+Cargo 1.99.1, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_DEV_STRIP=none`
+and `CARGO_INCREMENTAL=0`. Preserve this executable for the replay.
+Pass `--qleisli-version 0.3.6` and all three binary digests, including
+`--qlirgo-sha256`. Compare the outputs, theorem, premises, axioms and
+standard library identities with the [source rehearsal](v036/stdlib-record.json),
+then repeat with `--check` against the embedded record.
+
+### Qualify the 0.3.6 registry build
+
+Keep the release commit fixed from [qualification](#formal-release-and-dependency-pairing)
+through publication. Compare the GitHub source archive separately with
+the selected Git tree. Check the normalized package and perform a clean
+Cargo installation of all four executables outside the checkout.
+Run local graph, stale lock, nested dependency and checker tests.
+Verify every native archive, platform linkage, installer, repeated
+installation and checksum on both Mac architectures and Linux x86_64.
+Run the following from the clean candidate and compare the resulting
+archive byte for byte with the package checked at that same commit.
+
+```sh
+cargo +1.99.1 publish --dry-run --locked -p qlirgo --registry crates-io
+```
+
+Follow the [signed tag and release order](#tag-and-release-order).
+Obtain separate authorization for the tag, registry publication and
+GitHub publication. Keep both GitHub Latest selections at v0.3.5
+through public verification. Do not promote or activate ordinary use
+on the strength of a rehearsal.
+
+After publication run **Verify published release** with `version=0.3.6`,
+`previous_version=0.3.5` and `before_promotion` enabled. Bind the approved
+commit, the two registry digests and the digest of `SHA256SUMS`.
+Check the pinned and default paths and upgrade from 0.3.5. Retain
+both Cargo tracking files. Require new [pair trials](pair-trials.md)
+on the registry and prebuilt routes on all three hosts, with separate
+authorizations for each phase. Keep the 24-hour limit. The 0.3.5
+workflow and the offline recovery experiments confer no authority on
+a new release. Repeat the default checks after separate promotion.
+
+### Reproduce the pre-publication checks
+
 Review the [pre-signing rehearsal](../.github/paired/rehearsal-v036.md)
 before freezing either product. Compare both routes and all three host
 families. The v0.3.6 lifetime is 24 hours in each phase. Verify package,
@@ -17,42 +83,36 @@ no authority to carry forward a production receipt.
 
 ### Check the frozen v0.3.6 source pair
 
-Keep the registry manifests at the latest published pair until the
-Qleisli 0.3.6 support package is available. Prepare the two child commits
-below from a reviewed main revision. Preserve the replayed Qleisli commit
-in the candidate history. Push the generated companion to the separate
-`codex/v036-source-pair-r3` branch in qlirgo. Leave it unmerged. Generate
-both commits again from main after the January Actions updates in both
-repositories. Preserve `codex/v036-source-pair` and
-`codex/v036-source-pair-r2` for comparison. The first selection repeated
-a period before the entry location in documentation limit messages.
-The second predates the Actions updates.
-
-Pushing the new branch runs the
-[selection job](../.github/workflows/v036-source-pair.yml), which reconstructs
-both commits using the stored record. That comparison checks the selected
-bytes. Replay the examples and theorem separately before selecting them.
+Preserve the [reviewed base](https://github.com/MGYamada/qlirgo/commit/72b65c89a7c2a6498e3ec15e3b2e3f53db0a403b),
+the bootstrap commit `8b7f00b95f7a28f4014f4f0b926916ff91b32de3`
+and the [replayed companion](https://github.com/MGYamada/qlirgo/commit/24a5bb4a993f624caa12bbc411c093fb88d66ccc)
+on `codex/v036-source-pair-r3`. Leave the branch unmerged.
+Earlier selections predate the diagnostic fix or January Actions updates.
+Keep the [original plan](v036/stdlib-plan.json) and [replay](v036/stdlib-record.json)
+separate from the embedded registry evidence.
 
 ```sh
+source=72b65c89a7c2a6498e3ec15e3b2e3f53db0a403b
+companion=24a5bb4a993f624caa12bbc411c093fb88d66ccc
+product=78986321746148b473bd9d143102d4e7fcc388dd
 python3 -B scripts/stage_v036.py "$source" --verify "$companion" --product "$product" --json
 ```
 
-After both main CI runs pass, select the same workflow on qlirgo main
-with the exact `companion`, the merged Qleisli commit `upstream` that
-pins it, and `archive_sha256` for the tooling crate made from `upstream`.
+The [source workflow](../.github/workflows/v036-source-pair.yml)
+uses this companion, the exact released Qleisli commit as `upstream`
+and the published library digest as `archive_sha256`.
 The workflow checks ancestry, the unchanged Qleisli build and proof inputs,
 the four locks and a newly built support package. It runs Rust 1.85.0 and
 1.99.1 on Linux x86_64 and Apple Silicon, plus 1.99.1 on Intel macOS.
 Review all five jobs, including local Cargo installs and the three native
 archives on 1.99.1. Retain the receipts and logs with the source selection.
-The checkout, installation directory and archive are temporary. Neither a
-successful source build nor a simulated handoff qualifies published bytes.
-The post-publication registry checks still require new evidence.
+The checkout, installation directory and archive are temporary. Qualify the [published library](#registry-support-crate-for-036)
+independently of the source comparison and simulated handoffs.
 
 ### Local link and documentation replay
 
-Keep the published 0.3.5 manifests and locks in the development checkout
-until registry migration. Use a clean qlirgo checkout,
+To repeat this historical rehearsal, use a clean qlirgo checkout at the
+reviewed base above, with its original 0.3.5 manifests and locks,
 the reviewed Qleisli 0.3.6 source revision, Python 3.11 or newer, Git,
 Cargo 1.99.1 and provisioned caches. Use absolute paths for `qroot` and
 the new external work directories. All test revisions below are local.

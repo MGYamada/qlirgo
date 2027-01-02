@@ -108,6 +108,8 @@ jobs:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
     env:
+      # Preserve the original input to the unpublished source comparison.
+      SOURCE_PARENT: 72b65c89a7c2a6498e3ec15e3b2e3f53db0a403b
       RUSTUP_TOOLCHAIN: "1.99.1"
       CARGO_PROFILE_TEST_DEBUG: "0"
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -124,10 +126,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: peer
+          ref: ${{ env.SOURCE_PARENT }}
           persist-credentials: false
       - name: Check controllers and fetch both locked dependency sets
         run: |
-          test "$(git -C peer rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C peer rev-parse HEAD)" = "$SOURCE_PARENT"
           test "$(git -C upstream rev-parse HEAD)" = "513750e52ac9cf6c001dcdb020aa34dddc4ce5d0"
           rustup toolchain install 1.99.1 --profile minimal
           rustup target add --toolchain "$RUSTUP_TOOLCHAIN" "$TARGET"
@@ -142,11 +145,12 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
-          candidate=$(python3 -B peer/scripts/stage_v036.py "$GITHUB_SHA" --root peer)
-          python3 -B peer/scripts/stage_v036.py "$GITHUB_SHA" --root peer --verify "$candidate" --json
+          candidate=$(python3 -B peer/scripts/stage_v036.py "$SOURCE_PARENT" --root peer)
+          test "$candidate" = 8b7f00b95f7a28f4014f4f0b926916ff91b32de3
+          python3 -B peer/scripts/stage_v036.py "$SOURCE_PARENT" --root peer --verify "$candidate" --json
           git -C peer worktree add --detach "$RUNNER_TEMP/companion" "$candidate"
           python3 -I -B "$RUNNER_TEMP/companion/.github/paired/check_candidate036.py" \
-            upstream "$GITHUB_SHA" "$TARGET" source-review
+            upstream "$SOURCE_PARENT" "$TARGET" source-review
       - name: Retain only the source comparison and synthetic reviews
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -243,7 +247,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # The historical source transition uses the original 0.3.4 registry inputs.
+          # The historical source transitions require both original registry commits.
           fetch-depth: ${{ matrix.os == 'ubuntu-latest' && matrix.toolchain == '1.99.1' && '0' || '1' }}
           persist-credentials: false
       - name: Prepare development toolchain
@@ -258,10 +262,10 @@ jobs:
           cargo +${{ matrix.toolchain }} metadata --frozen --format-version=1 --manifest-path=Cargo.toml > "$RUNNER_TEMP/qlirgo-dependencies.json"
           qleisli_source_root="$(python3 scripts/qleisli_dependency.py --metadata="$RUNNER_TEMP/qlirgo-dependencies.json" --manifest-path=Cargo.toml)"
           printf 'QLEISLI_SOURCE_ROOT=%s\n' "$qleisli_source_root" >> "$GITHUB_ENV"
-      - name: Verify the published Qleisli 0.3.5 checker
+      - name: Verify the published Qleisli 0.3.6 checker
         uses: ./.github/actions/release-kernel
         with:
-          version: "0.3.5"
+          version: "0.3.6"
       - name: Check formatting
         if: matrix.toolchain == '1.99.1'
         run: |

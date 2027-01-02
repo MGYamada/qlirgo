@@ -16,19 +16,21 @@ prebuilt pair needs [authenticated records](docs/offline-pair-qualification.md)
 for the exact files before `doctor` or `check` will run. Neither the
 download nor a checker override supplies those records.
 
-The [0.3.5 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.5)
-provides the three archives, the installer and the checksums used below.
+Use these commands once the [0.3.6 release](https://github.com/MGYamada/qlirgo/releases/tag/v0.3.6)
+provides the installer, checksums and three archives. While GitHub Latest is
+0.3.5, use the [0.3.5 installation guide](https://github.com/MGYamada/qlirgo/blob/v0.3.5/README.md#installation)
+for the default bundle.
 
-The 0.3.5 binary bundle supports Linux x86_64 and macOS x86_64/ARM64.
+The 0.3.6 binary bundle supports Linux x86_64 and macOS x86_64/ARM64.
 The commands install it in a version-specific prefix and check the SHA-256 of the
-0.3.5 installer with `shasum`. On Linux you can use `sha256sum -c -`
+0.3.6 installer with `shasum`. On Linux you can use `sha256sum -c -`
 in place of `shasum -a 256 -c -`.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.5/install.sh -o install.sh &&
-printf '%s  %s\n' ff134b45e871a032e8a4868d70adc6bd31e904fc906f60033004553cee62b4ba install.sh | shasum -a 256 -c - &&
-sh install.sh --version 0.3.5 --prefix "$HOME/.local/qlirgo-0.3.5" &&
-export PATH="$HOME/.local/qlirgo-0.3.5/bin:$PATH"
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/MGYamada/qlirgo/releases/download/v0.3.6/install.sh -o install.sh &&
+printf '%s  %s\n' a1d6756d90cc82a706e9b83e2fd00f7cfa02c96e13a53e87ecbde933fd705700 install.sh | shasum -a 256 -c - &&
+sh install.sh --version 0.3.6 --prefix "$HOME/.local/qlirgo-0.3.6" &&
+export PATH="$HOME/.local/qlirgo-0.3.6/bin:$PATH"
 ```
 
 To update, download `install.sh` from the target release and pass the existing
@@ -39,14 +41,14 @@ explicit command option and JSON format, see the [upgrade notes](docs/releasing.
 
 For the standalone bundle, select the matching native checker before
 checking, building or linting nonempty sources or running documentation
-examples. Follow the [Qleisli 0.3.5 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.5)
+examples. Follow the [Qleisli 0.3.6 installation instructions](https://github.com/MGYamada/Qleisli/releases/tag/v0.3.6)
 and [host setup](docs/toolchains.md#native-checker-on-intel-macos).
 On macOS, including Intel, set
-`QLEISLI_KERNEL=/Library/Qleisli/0.3.5/bin/qleisli-kernel` and export it.
+`QLEISLI_KERNEL=/Library/Qleisli/0.3.6/bin/qleisli-kernel` and export it.
 On Linux, export the absolute path to `bin/qleisli-kernel` in the verified
 Qleisli installation.
 
-To install [qlirgo 0.3.5](https://crates.io/crates/qlirgo/0.3.5) with Cargo,
+To install [qlirgo 0.3.6](https://crates.io/crates/qlirgo/0.3.6) with Cargo,
 follow the [crate instructions](README.crates.md).
 
 ## Start a qrate
@@ -76,7 +78,7 @@ to edit a qrate version.
 
 ## Check sibling qrates offline
 
-Qlirgo 0.3.5 supports local dependency graphs. In the
+Qlirgo 0.3.6 supports local dependency graphs. In the
 application's `Qlirgo.toml`, add a dependency on a sibling directory.
 
 ```toml
@@ -101,7 +103,7 @@ all bodies. Edits confined to the application's sources keep its lock valid.
 The [local graph contract](docs/qrate-graph-contract.md) covers direct
 edges, public re-exports, lock drift, diagnostic locations and tool identity.
 
-In 0.3.5, run `qlirgo fmt --check`, `qlirgo lint`
+In 0.3.6, run `qlirgo fmt --check`, `qlirgo lint`
 and `qlirgo doc` in the application even before creating a lock. They process
 only the root qrate. The standalone tools also understand `@gates::api::run`.
 Lint reports `not_run/syntax_only` for the Qleisli check on a graph root.
@@ -172,7 +174,7 @@ The default `target/qlirgo/` and `target/qlidoc/` directories contain regenerabl
 Follow the [qlirgo User Manual](https://mgyamada.github.io/qlirgo/) for
 installation, a first qrate, and command workflows.
 
-Generate both reference formats for the standard library embedded in Qleisli 0.3.5.
+Generate both reference formats for the standard library embedded in Qleisli 0.3.6.
 Open `stdlib-api/index.html` to browse the library and its highlighted source.
 
 ```sh

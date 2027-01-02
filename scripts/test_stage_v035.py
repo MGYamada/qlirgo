@@ -16,8 +16,15 @@ from stage_v035 import DOCS, EVIDENCE_INPUTS, INPUTS, LOCKS, REPLAY, VERSION, ch
 
 ROOT = Path(__file__).resolve().parents[1]
 # Test the frozen transition against its actual inputs, including the old registry
-# locks and the original qlidoc evidence. The release checkout now uses 0.3.5.
+# locks and the original qlidoc evidence. Read the 0.3.5 record at its own commit.
 REHEARSAL_PARENT = "e89eb6fc0b338d586ff7ebff3f9855c522438a4b"
+REGISTRY_COMMIT = "76fd038fb35f9ee33919ce30c7fcc9c132c65ac4"
+
+
+def published_record(name):
+    return subprocess.check_output(
+        ["git", "--no-replace-objects", "show", f"{REGISTRY_COMMIT}:{DOCS}/{name}"], cwd=ROOT,
+    )
 
 
 class DocumentationReplay(unittest.TestCase):
@@ -39,9 +46,9 @@ class DocumentationReplay(unittest.TestCase):
 
     def test_registry_replay_keeps_the_examples_and_theorem_with_its_own_tools(self):
         # Runtime and proof must follow the signed product, not the source rehearsal.
-        plan_bytes = (ROOT / DOCS / "stdlib-plan.json").read_bytes()
+        plan_bytes = published_record("stdlib-plan.json")
         plan = json.loads(plan_bytes)
-        record = json.loads((ROOT / DOCS / "stdlib-record.json").read_bytes())
+        record = json.loads(published_record("stdlib-record.json"))
         original = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-plan.json"]).read_bytes())
         trial = json.loads((ROOT / REPLAY[f"{DOCS}/stdlib-record.json"]).read_bytes())
         product = "4312c24f295ab824b2bade6ecd78b0407a4e13ac"

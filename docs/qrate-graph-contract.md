@@ -1,9 +1,9 @@
 # Captured local qrate graphs
 
-Qlirgo 0.3.4 and 0.3.5 implement the offline workflow in
+Qlirgo 0.3.4 through 0.3.6 implement the offline workflow in
 [issue #178](https://github.com/MGYamada/qlirgo/issues/178) using the
 [shared cases from #177](https://github.com/MGYamada/qlirgo/issues/177).
-Use 0.3.5 for the graph-aware root tools. The 0.3.3 CLI predates this workflow.
+Use 0.3.5 or 0.3.6 for graph-aware root tools. The 0.3.3 CLI predates this workflow.
 
 ## Declare and check local paths
 
@@ -69,7 +69,7 @@ reserved output `Qlirgo.lock` cannot act as a graph manifest.
 | `qlirgo lock --update` | Resolve and record the selected local graph, including changes. Run a separate check to verify bodies. |
 
 A single qrate with no dependencies and no lock uses the existing
-single-project check. In 0.3.5, `fmt`, `lint` and
+single-project check. From 0.3.5, `fmt`, `lint` and
 `doc` accept a root with dependencies. They capture the declared root
 inputs without following edges or consulting a lock. Their source and
 input identities cover the same local inputs as for a single qrate.
@@ -142,8 +142,8 @@ invalid fixtures other filenames.
 
 For example, suppose
 `lib/tests/example` depends on `lib` through `path = "../.."`. With the
-0.3.4 frontend, `check --trial` succeeds for this layout. The 0.3.5 frontend
-rejects dependency declarations in nested `Qlirgo.toml` and `Qargo.toml`
+0.3.4 frontend, `check --trial` succeeds for this layout. The 0.3.5 and 0.3.6 frontends
+reject dependency declarations in nested `Qlirgo.toml` and `Qargo.toml`
 files under all three declared roots, including tests and docs. Both
 `check --trial` and `lock` then report `invalid_graph`.
 
@@ -210,7 +210,7 @@ An identically shaped local enum remains a different type.
 ## Checking and report binding
 
 Qlirgo freezes immutable input tables and passes them to the
-`qrate_graph` module in `qleisli-tooling = "=0.3.5"`. The same library
+`qrate_graph` module in `qleisli-tooling = "=0.3.6"`. The same library
 provides the bundled std and the adapter for the matching native checker.
 The linked code and the caller's release route are
 covered by the host identity. Managed installations use the existing

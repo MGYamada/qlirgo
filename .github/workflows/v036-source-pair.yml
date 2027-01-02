@@ -1,4 +1,4 @@
-name: Verify the unpublished v0.3.6 pair
+name: Reproduce the v0.3.6 source rehearsal
 
 on:
   push:
@@ -31,14 +31,15 @@ jobs:
       UPSTREAM: ${{ inputs.upstream }}
       SUPPORT_SHA256: ${{ inputs.archive_sha256 }}
     steps:
+      - name: Require the frozen source companion
+        run: test "$COMPANION" = 24a5bb4a993f624caa12bbc411c093fb88d66ccc
       - name: Limit full rehearsals to reviewed commits from main
         if: github.event_name == 'workflow_dispatch'
         run: |
           test "$GITHUB_REPOSITORY" = MGYamada/qlirgo
           test "$GITHUB_REF" = refs/heads/main
-          [[ "$COMPANION" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$UPSTREAM" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SUPPORT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$UPSTREAM" = 7b8cbc37c04b86e091ea411fb245b13b49c8184e
+          test "$SUPPORT_SHA256" = fd9ae7e0d26793eab9610dc32aab076a0d1043ac08ac03879e547a5e408a0bf4
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
@@ -55,6 +56,7 @@ jobs:
             git merge-base --is-ancestor "$COMPANION" origin/codex/v036-source-pair-r3
           fi
           base=$(git rev-parse "$COMPANION~2")
+          test "$base" = 72b65c89a7c2a6498e3ec15e3b2e3f53db0a403b
           git merge-base --is-ancestor "$base" origin/main
           product=$(git show "$COMPANION:qrates/qlidoc/src/evidence/stdlib-plan.json" | jq -er '.qleisli_commit')
           [[ "$product" =~ ^[0-9a-f]{40}$ ]]
